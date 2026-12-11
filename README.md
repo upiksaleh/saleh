@@ -8,12 +8,12 @@ Run `saleh` in an interactive terminal to open the library. Use `saleh --lang id
 
 | Screen | Keys |
 |---|---|
-| Library | **↑/↓** select a surah, **Enter** opens it, **e** opens editions, **b** opens bookmarks. |
-| Reader | **↑/↓** change ayah, **PgUp/PgDn** scroll, **t** selects a translation, **a** shows sources, **m** saves a named bookmark, **y** copies the Arabic text. |
+| Library | **↑/↓** select a surah, **/** finds a surah by Latin name or number, **Enter** opens it, **e** opens editions, **b** opens bookmarks. |
+| Reader | **↑/↓** change ayah, **g** jumps to an ayah in the current surah, **PgUp/PgDn** scroll, **t** selects a translation, **a** shows sources, **m** saves a named bookmark, **y** copies the Arabic text. |
 | Editions | **↑/↓** select a package, **Enter** activates it, **i** shows details. Select **Arabic only** to clear the active translation. |
 | Bookmarks | **↑/↓** select a bookmark, **Enter** opens its original ayah and editions. |
 
-Use **Esc** to return and **q** to quit. To copy in source character order, use **y** in a terminal that accepts OSC 52 clipboard requests. If your terminal handles bidirectional layout and Arabic shaping, run `saleh --terminal-bidi` to use its renderer.
+Use **?** for the current screen's shortcuts, **Esc** to return, and **q** to quit. To copy in source character order, use **y** in a terminal that accepts OSC 52 clipboard requests. If your terminal handles bidirectional layout and Arabic shaping, run `saleh --terminal-bidi` to use its renderer.
 
 ## Install an edition for offline reading
 

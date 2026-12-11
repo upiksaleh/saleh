@@ -5,104 +5,107 @@ use ratatui::{
     layout::{Constraint, Layout, Margin, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, List, ListItem, ListState, Padding, Paragraph},
+    widgets::{
+        Block, BorderType, List, ListItem, ListState, Padding, Paragraph, Scrollbar,
+        ScrollbarOrientation, ScrollbarState,
+    },
 };
-use saleh_reader::{Edition, EditionKind};
+use saleh_reader::{Edition, EditionKind, VerseNumbering};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use crate::editions::Installation;
 
-use super::app::{App, BookmarkList, Editions, Home, Page, Reading, Scroll};
+use super::app::{App, BookmarkList, Editions, Home, Page, Reading, ReadingInput, Scroll};
 use super::messages::Messages;
 use super::{surahs, text::VerseLayout};
 
-const ACCENT: Style = Style::new().fg(Color::LightCyan);
-const EMPHASIS: Style = Style::new().add_modifier(Modifier::BOLD);
+const BASE: Style = Style::new()
+    .fg(Color::Rgb(237, 233, 221))
+    .bg(Color::Rgb(16, 24, 22));
+const SURFACE: Style = Style::new().bg(Color::Rgb(26, 38, 34));
+const MUTED: Style = Style::new().fg(Color::Rgb(166, 183, 173));
+const BORDER: Style = Style::new().fg(Color::Rgb(67, 90, 80));
+const ACCENT: Style = Style::new().fg(Color::Rgb(236, 199, 130));
+const LOCAL: Style = Style::new().fg(Color::Rgb(162, 211, 181));
+const BOLD: Style = Style::new().add_modifier(Modifier::BOLD);
+const SELECTED: Style = BOLD.bg(Color::Rgb(45, 65, 56));
 
 pub(super) fn draw(frame: &mut Frame, app: &mut App, verse_layout: &VerseLayout) {
-    let area = frame.area();
-    if area.is_empty() {
+    let screen = frame.area();
+    if screen.is_empty() {
         return;
     }
-    let area = area.inner(Margin {
-        horizontal: u16::from(area.width >= 24),
-        vertical: u16::from(area.height >= 18),
-    });
-    let (page, messages, notice) = app.view();
-    let (title, hints): (_, &[&str]) = match page {
-        Page::Home(_) => (
-            messages.text("library"),
-            &[
-                "keys-move",
-                "keys-open",
-                "keys-editions",
-                "keys-bookmarks",
-                "keys-refresh",
-                "keys-quit",
-            ],
-        ),
-        Page::Editions(editions) => (
-            messages.text(if editions.translations_only {
-                "translations"
-            } else {
-                "editions"
-            }),
-            &["keys-move", "keys-select", "keys-details", "keys-back"],
-        ),
-        Page::Bookmarks(_) => (
-            messages.text("bookmarks"),
-            &["keys-move", "keys-open", "keys-back"],
-        ),
-        Page::Reading(reading) => {
-            let hints: &[&str] = if reading.draft.is_some() {
-                &["keys-confirm", "keys-cancel"]
-            } else if reading.bookmark.is_some() {
-                &[
-                    "keys-scroll",
-                    "keys-sources",
-                    "keys-save-bookmark",
-                    "keys-copy",
-                    "keys-back",
-                ]
-            } else {
-                &[
-                    "keys-ayah",
-                    "keys-translation",
-                    "keys-scroll",
-                    "keys-sources",
-                    "keys-save-bookmark",
-                    "keys-copy",
-                    "keys-back",
-                ]
-            };
-            (
-                format!("{} {}", reading.surah, surahs::name(reading.surah)).into(),
-                hints,
-            )
-        }
-        Page::Text(text) => (messages.text(text.title), &["keys-scroll", "keys-back"]),
+    frame.render_widget(Block::default().style(BASE), screen);
+    let horizontal = match screen.width {
+        0..=15 => 0,
+        16..=47 => 1,
+        _ => 3,
     };
-    let mut footer = help_lines(messages, hints, area.width);
-    footer.truncate(usize::from(area.height / 3));
-    if let Some(notice) = notice.filter(|_| area.height >= 6) {
-        footer.insert(0, Line::styled(notice, ACCENT));
-    }
-    let [top, body, bottom] = Layout::vertical([
-        Constraint::Length(1),
+    let area = centered(
+        screen.inner(Margin {
+            horizontal,
+            vertical: u16::from(screen.height >= 20),
+        }),
+        132,
+    );
+    let (page, messages, notice) = app.view();
+    let title = messages.text(match page {
+        Page::Home(_) => "library",
+        Page::Editions(editions) if editions.translations_only => "translations",
+        Page::Editions(_) => "editions",
+        Page::Bookmarks(_) => "bookmarks",
+        Page::Reading(_) => "reading",
+        Page::Text(text) => text.title,
+    });
+    let footer = if area.height >= 5 {
+        shortcuts(
+            page,
+            messages,
+            area.width,
+            if area.height >= 17 { 2 } else { 1 },
+        )
+    } else {
+        Vec::new()
+    };
+    let header_height = if area.height >= 15 { 3 } else { 1 };
+    let has_footer_rule = area.height >= 10;
+    let notice = notice.filter(|_| area.height >= 7);
+    let [header, body, notice_area, footer_rule, footer_area] = Layout::vertical([
+        Constraint::Length(header_height),
         Constraint::Min(1),
+        Constraint::Length(u16::from(notice.is_some())),
+        Constraint::Length(u16::from(has_footer_rule)),
         Constraint::Length(footer.len() as u16),
     ])
     .areas(area);
-    frame.render_widget(
-        Line::from(vec![
-            Span::styled("Saleh", ACCENT.patch(EMPHASIS)),
-            Span::raw("  /  "),
-            Span::styled(title, EMPHASIS),
-        ]),
-        top,
-    );
-    frame.render_widget(Paragraph::new(footer), bottom);
+
+    let brand = Line::from(vec![
+        Span::styled("Saleh", ACCENT.patch(BOLD)),
+        Span::styled("  /  ", MUTED),
+        Span::styled(title, BOLD),
+    ]);
+    let status = Line::styled(format!("●  {}", messages.text("local")), LOCAL);
+    let header_row = Rect {
+        height: 1,
+        ..header
+    };
+    frame.render_widget(join_row(brand, status, header.width, 3), header_row);
+    if header.height > 1 {
+        rule(
+            frame,
+            Rect {
+                y: header.y + 1,
+                ..header_row
+            },
+        );
+    }
+
+    if let Some(notice) = notice {
+        frame.render_widget(Line::styled(notice, ACCENT), notice_area);
+    }
+    rule(frame, footer_rule);
+    frame.render_widget(Paragraph::new(footer), footer_area);
 
     match page {
         Page::Home(home) => draw_home(frame, body, home, messages, verse_layout),
@@ -112,28 +115,114 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, verse_layout: &VerseLayout)
         }
         Page::Reading(reading) => draw_reading(frame, body, reading, messages, verse_layout),
         Page::Text(text) => {
-            let area = panel(frame, body, "");
-            let lines = verse_layout.lines(&text.body, area.width, false);
+            let area = centered(body, 80);
+            let lines = verse_layout.lines(&text.body, text_width(area), false);
             draw_scrolled(frame, area, lines, &mut text.scroll);
         }
     }
 }
 
-fn help_lines<'a>(messages: &'a Messages, hints: &[&str], width: u16) -> Vec<Line<'a>> {
+fn shortcuts<'a>(page: &Page, messages: &'a Messages, width: u16, rows: usize) -> Vec<Line<'a>> {
+    let width = usize::from(width);
+    let help = if !page.accepts_help() || width < 5 {
+        Line::default()
+    } else if width < 60 {
+        Line::styled("[?]", ACCENT)
+    } else {
+        shortcut("?", messages.text("help"))
+    };
+    let mut budget = width.saturating_sub(help.width() + 2 * usize::from(help.width() > 0));
     let mut lines = Vec::new();
-    let mut line = String::new();
-    for hint in hints {
-        let hint = messages.text(hint);
-        if !line.is_empty() && line.width() + 3 + hint.width() > usize::from(width) {
-            lines.push(Line::from(std::mem::take(&mut line)));
+    let mut line = Line::default();
+    let (primary, _) = page.shortcuts();
+    for &(key, label) in primary {
+        let hint = shortcut(key, messages.text(label));
+        if line.width() + hint.width() + 3 * usize::from(!line.spans.is_empty()) > budget {
+            lines.push(std::mem::take(&mut line));
+            if lines.len() == rows {
+                break;
+            }
+            budget = width;
         }
-        if !line.is_empty() {
-            line.push_str("   ");
+        if !line.spans.is_empty() {
+            line.spans.push(Span::raw("   "));
         }
-        line.push_str(&hint);
+        line.spans.extend(hint.spans);
     }
-    lines.push(Line::from(line));
+    if lines.len() < rows && (!line.spans.is_empty() || lines.is_empty()) {
+        lines.push(line);
+    }
+    if let Some(first) = lines.first_mut() {
+        *first = join_row(std::mem::take(first), help, width as u16, 2);
+    }
     lines
+}
+
+fn shortcut<'a>(key: &'static str, label: Cow<'a, str>) -> Line<'a> {
+    Line::from(vec![
+        Span::styled(format!("[{key}]"), ACCENT),
+        Span::raw(" "),
+        Span::styled(label, MUTED),
+    ])
+}
+
+fn join_row<'a>(mut left: Line<'a>, right: Line<'a>, width: u16, gap: usize) -> Line<'a> {
+    let used = left.width() + right.width();
+    if !right.spans.is_empty() && used + gap <= usize::from(width) {
+        left.spans
+            .push(Span::raw(" ".repeat(usize::from(width) - used)));
+        let style = right.style;
+        left.spans.extend(right.spans.into_iter().map(|mut span| {
+            span.style = style.patch(span.style);
+            span
+        }));
+    }
+    left
+}
+
+fn rule(frame: &mut Frame, area: Rect) {
+    if !area.is_empty() {
+        frame.render_widget(
+            Line::styled("─".repeat(usize::from(area.width)), BORDER),
+            area,
+        );
+    }
+}
+
+fn centered(area: Rect, max_width: u16) -> Rect {
+    let width = area.width.min(max_width);
+    Rect {
+        x: area.x + (area.width - width) / 2,
+        width,
+        ..area
+    }
+}
+
+fn with_sidebar(area: Rect, show: bool) -> (Rect, Option<Rect>) {
+    if !show || area.width < 84 || area.height < 11 {
+        return (area, None);
+    }
+    let [main, _, side] = Layout::horizontal([
+        Constraint::Min(1),
+        Constraint::Length(3),
+        Constraint::Length((area.width / 3).clamp(28, 36)),
+    ])
+    .areas(area);
+    (main, Some(side))
+}
+
+fn sidebar(frame: &mut Frame, area: Rect, title: Cow<'_, str>, lines: Vec<Line<'_>>) {
+    let height = area
+        .height
+        .min(u16::try_from(lines.len() + 4).unwrap_or(u16::MAX));
+    let area = Rect { height, ..area };
+    let block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(BORDER)
+        .style(SURFACE)
+        .title(Line::styled(format!(" {title} "), MUTED.patch(BOLD)))
+        .padding(Padding::new(2, 2, 1, 1));
+    frame.render_widget(Paragraph::new(lines).block(block), area);
 }
 
 fn draw_home(
@@ -143,52 +232,112 @@ fn draw_home(
     messages: &Messages,
     layout: &VerseLayout,
 ) {
-    let (catalog, details) = if area.width >= 66 && !home.editions.is_empty() {
-        let [catalog, details] =
-            Layout::horizontal([Constraint::Percentage(44), Constraint::Min(1)]).areas(area);
-        (catalog, Some(details))
-    } else if area.height >= 13 && !home.editions.is_empty() {
-        let [catalog, details] =
-            Layout::vertical([Constraint::Min(4), Constraint::Length(7)]).areas(area);
-        (catalog, Some(details))
+    let (catalog, details) = with_sidebar(area, !home.editions.is_empty());
+    let count = home.visible_surahs().count();
+    let [heading, search, _, list] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(u16::from(home.has_surahs() && catalog.height >= 3)),
+        Constraint::Length(u16::from(catalog.height >= 10)),
+        Constraint::Min(1),
+    ])
+    .areas(catalog);
+    let title = Line::styled(messages.text("surahs"), BOLD);
+    let count_label = if home.has_surahs() {
+        Line::styled(count.to_string(), MUTED)
     } else {
-        (area, None)
+        Line::default()
     };
-    let catalog = panel(frame, catalog, messages.text("surahs").as_ref());
-    if home.surahs.is_empty() {
-        let prompt = layout.lines(&messages.text("no-arabic"), catalog.width, false);
-        frame.render_widget(Paragraph::new(prompt), catalog);
+    frame.render_widget(join_row(title, count_label, heading.width, 2), heading);
+
+    if home.has_surahs() {
+        draw_search(frame, search, home.query.as_deref(), messages);
+    }
+    let empty = if !home.has_surahs() {
+        Some("no-arabic")
+    } else if count == 0 {
+        Some("no-surahs-found")
     } else {
-        let surahs = home
-            .surahs
-            .iter()
-            .map(|id| ListItem::new(format!("{:>3}   {}", id.number(), surahs::name(*id))));
-        draw_list(frame, catalog, surahs, &mut home.cursor);
+        None
+    };
+    if let Some(key) = empty {
+        let lines = layout.lines(&messages.text(key), list.width, false);
+        frame.render_widget(Paragraph::new(lines), list);
+    } else {
+        let width = list.width.saturating_sub(5);
+        let items: Vec<_> = home
+            .visible_surahs()
+            .map(|id| {
+                let title = Line::from(vec![
+                    Span::styled(format!("{:03}  ", id.number()), MUTED),
+                    Span::raw(surahs::name(id)),
+                ]);
+                let verses = VerseNumbering::Kufan.verse_count(id).to_string();
+                let count = Line::styled(
+                    messages
+                        .format("ayah-count", &[("count", &verses)])
+                        .into_owned(),
+                    MUTED,
+                );
+                ListItem::new(join_row(title, count, width, 2))
+            })
+            .collect();
+        draw_list(frame, list, items, &mut home.cursor);
+        if count > usize::from(list.height) {
+            draw_scrollbar(frame, list, count, home.cursor.offset());
+        }
     }
     if let Some(details) = details {
-        let details = panel(frame, details, messages.text("active-editions").as_ref());
-        let mut lines = Vec::new();
-        for edition in &home.editions {
-            let kind = kind_name(messages, edition.kind);
-            lines.push(Line::styled(
-                format!("{kind} · {}", edition.language),
-                ACCENT,
-            ));
-            let citation = installation_citation(messages, edition);
-            lines.extend(layout.lines(&citation, details.width, false));
-            if !edition.has_files() {
-                lines.push(Line::styled(messages.text("reinstall"), EMPHASIS));
-            }
-        }
-        if !home
-            .editions
-            .iter()
-            .any(|edition| edition.kind == EditionKind::Translation)
-        {
-            lines.push(Line::from(messages.text("arabic-only")));
-        }
-        frame.render_widget(Paragraph::new(lines), details);
+        draw_active_editions(frame, details, &home.editions, messages, layout);
     }
+}
+
+fn draw_search(frame: &mut Frame, area: Rect, query: Option<&str>, messages: &Messages) {
+    let prompt = match query {
+        Some("") => Span::styled(messages.text("search-placeholder"), MUTED),
+        Some(query) => Span::raw(input_tail(query, area.width.saturating_sub(5))),
+        None => Span::styled(messages.text("search-surahs"), MUTED),
+    };
+    let key = if query.is_some() { " / › " } else { " /   " };
+    let line = Line::from(vec![Span::styled(key, ACCENT), prompt]).style(SURFACE);
+    frame.render_widget(line, area);
+}
+
+fn draw_active_editions(
+    frame: &mut Frame,
+    area: Rect,
+    editions: &[Installation],
+    messages: &Messages,
+    layout: &VerseLayout,
+) {
+    let width = area.width.saturating_sub(6);
+    let mut lines = Vec::new();
+    for edition in editions {
+        let kind = kind_name(messages, edition.kind);
+        let label = if edition.kind == EditionKind::Translation {
+            Cow::Owned(format!("{kind} · {}", edition.language.to_uppercase()))
+        } else {
+            kind
+        };
+        lines.push(Line::styled(label, ACCENT));
+        let citation = installation_citation(messages, edition);
+        lines.extend(layout.lines(&citation, width, false));
+        let (status, style) = if edition.has_files() {
+            ("installed", LOCAL)
+        } else {
+            ("reinstall", ACCENT)
+        };
+        lines.push(Line::styled(messages.text(status), style));
+        lines.push(Line::default());
+    }
+    if !editions
+        .iter()
+        .any(|edition| edition.kind == EditionKind::Translation)
+    {
+        lines.push(Line::styled(messages.text("arabic-only"), MUTED));
+    } else {
+        lines.pop();
+    }
+    sidebar(frame, area, messages.text("active-editions"), lines);
 }
 
 fn draw_editions(
@@ -198,7 +347,6 @@ fn draw_editions(
     messages: &Messages,
     layout: &VerseLayout,
 ) {
-    let area = panel(frame, area, "");
     if editions.choices.is_empty() {
         let key = if editions.translations_only {
             "no-translations"
@@ -218,9 +366,9 @@ fn draw_editions(
         let (name, active) = if let Some(edition) = choice {
             let citation = installation_citation(messages, edition);
             let tag = kind_name(messages, edition.kind);
-            let status = if edition.has_files() { "" } else { " !" };
+            let status = if edition.has_files() { "" } else { " ! " };
             (
-                format!("{citation}{status}   ·   {tag} ({})", edition.language),
+                format!("{status}{tag} ({})  ·  {citation}", edition.language),
                 edition.active,
             )
         } else {
@@ -229,9 +377,9 @@ fn draw_editions(
                 !translation_is_active,
             )
         };
-        let marker = if active { "● " } else { "  " };
+        let marker = if active { "●  " } else { "   " };
         ListItem::new(Line::from(vec![
-            Span::styled(marker, ACCENT),
+            Span::styled(marker, LOCAL),
             Span::raw(name),
         ]))
     });
@@ -245,7 +393,6 @@ fn draw_bookmarks(
     messages: &Messages,
     layout: &VerseLayout,
 ) {
-    let area = panel(frame, area, "");
     let Some(selected) = bookmarks.cursor.selected() else {
         let lines = layout.lines(&messages.text("no-bookmarks"), area.width, false);
         frame.render_widget(Paragraph::new(lines), area);
@@ -254,14 +401,19 @@ fn draw_bookmarks(
     let citation = bookmarks.items[selected].1.to_string();
     let lines = layout.lines(&citation, area.width, false);
     let detail_height = lines.len().min(usize::from(area.height / 3)) as u16;
-    let [list, detail] =
-        Layout::vertical([Constraint::Min(1), Constraint::Length(detail_height)]).areas(area);
+    let [list, spacer, detail] = Layout::vertical([
+        Constraint::Min(1),
+        Constraint::Length(u16::from(area.height >= 6)),
+        Constraint::Length(detail_height),
+    ])
+    .areas(area);
     let items = bookmarks
         .items
         .iter()
         .map(|(name, _)| ListItem::new(name.as_str()));
     draw_list(frame, list, items, &mut bookmarks.cursor);
-    frame.render_widget(Paragraph::new(lines), detail);
+    rule(frame, spacer);
+    frame.render_widget(Paragraph::new(lines).style(MUTED), detail);
 }
 
 fn draw_list<'a>(
@@ -271,8 +423,8 @@ fn draw_list<'a>(
     state: &mut ListState,
 ) {
     let list = List::new(items)
-        .highlight_symbol("› ")
-        .highlight_style(EMPHASIS.add_modifier(Modifier::REVERSED));
+        .highlight_symbol("›  ")
+        .highlight_style(SELECTED);
     frame.render_stateful_widget(list, area, state);
 }
 
@@ -283,6 +435,8 @@ fn draw_reading(
     messages: &Messages,
     layout: &VerseLayout,
 ) {
+    let (main, details) = with_sidebar(area, true);
+    let main = centered(main, 72);
     let position = messages.format(
         "ayah-position",
         &[
@@ -290,28 +444,40 @@ fn draw_reading(
             ("total", &reading.total().to_string()),
         ],
     );
-    let area = panel(frame, area, &position);
-    let [verse_area, prompt_area] = Layout::vertical([
+    let [heading, meta, bookmark, divider, text_area, prompt] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(u16::from(reading.bookmark.is_some() && main.height >= 6)),
+        Constraint::Length(u16::from(main.height >= 7)),
         Constraint::Min(1),
-        Constraint::Length(if reading.draft.is_some() { 2 } else { 0 }),
+        Constraint::Length(if reading.input.is_some() { 2 } else { 0 }),
     ])
-    .areas(area);
-    let width = verse_area.width;
-    let mut lines = Vec::new();
+    .areas(main);
+    frame.render_widget(
+        Line::from(vec![
+            Span::styled(format!("{:03}  ", reading.surah.number()), ACCENT),
+            Span::styled(surahs::name(reading.surah), BOLD),
+        ]),
+        heading,
+    );
+    frame.render_widget(Line::styled(position, MUTED), meta);
     if let Some(name) = &reading.bookmark {
-        let title = messages.format("bookmark-reading", &[("name", name)]);
-        lines.extend(layout.lines(&title, width, false));
+        let label = messages.format("bookmark-reading", &[("name", name)]);
+        frame.render_widget(Line::styled(label, ACCENT), bookmark);
+    }
+    rule(frame, divider);
+
+    let width = text_width(text_area);
+    let mut lines = Vec::new();
+    if text_area.height >= 8 {
+        lines.push(Line::default());
     }
     lines.extend(layout.lines(reading.verse().text(), width, true));
-    if let Some((edition, verse)) = reading.translated() {
-        let citation = reader_citation(messages, edition.reader.edition());
+    if let Some((source, verse)) = reading.translated() {
+        let language = source.reader.edition().language.to_uppercase();
+        let label = format!("{} · {language}", messages.text("translation"));
         lines.push(Line::default());
-        lines.extend(
-            layout
-                .lines(&citation, width, false)
-                .into_iter()
-                .map(|line| line.style(ACCENT)),
-        );
+        lines.push(Line::styled(label, ACCENT));
         lines.extend(layout.lines(verse.text(), width, false));
     } else if let Some(message) = &reading.translation_error {
         lines.push(Line::default());
@@ -320,48 +486,119 @@ fn draw_reading(
         lines.push(Line::default());
         lines.extend(layout.lines(&messages.text("no-coverage"), width, false));
     }
-    draw_scrolled(frame, verse_area, lines, &mut reading.scroll);
-    if let Some(draft) = &reading.draft {
-        let visible_width = usize::from(prompt_area.width.saturating_sub(1));
-        let mut used = 0;
-        let mut start = draft.len();
-        for (index, cluster) in draft.grapheme_indices(true).rev() {
-            used += cluster.width();
-            if used > visible_width {
-                break;
-            }
-            start = index;
-        }
+    draw_scrolled(frame, text_area, lines, &mut reading.scroll);
+
+    if let Some(input) = &reading.input {
+        let (label, text) = match input {
+            ReadingInput::Bookmark(name) => (messages.text("bookmark-name"), name),
+            ReadingInput::Jump(number) => (messages.text("jump-ayah"), number),
+        };
         let lines = vec![
-            Line::styled(messages.text("bookmark-name"), ACCENT),
-            Line::raw(format!("{}▏", &draft[start..])),
+            Line::styled(label, ACCENT),
+            Line::raw(input_tail(text, prompt.width)),
         ];
-        frame.render_widget(Paragraph::new(lines), prompt_area);
+        frame.render_widget(Paragraph::new(lines).style(SURFACE), prompt);
     }
+    if let Some(details) = details {
+        draw_reading_sources(frame, details, reading, messages, layout);
+    }
+}
+
+fn draw_reading_sources(
+    frame: &mut Frame,
+    area: Rect,
+    reading: &Reading,
+    messages: &Messages,
+    layout: &VerseLayout,
+) {
+    let width = area.width.saturating_sub(6);
+    let mut lines = Vec::new();
+    let arabic = &reading.arabic.reader;
+    lines.push(Line::styled(messages.text("arabic"), ACCENT));
+    lines.extend(layout.lines(&arabic.edition().attribution.publisher, width, false));
+    let citation = short_citation(messages, arabic.edition());
+    lines.extend(
+        layout
+            .lines(&citation, width, false)
+            .into_iter()
+            .map(|line| line.style(MUTED)),
+    );
+
+    if let Some((translation, _)) = reading.translated() {
+        let reader = &translation.reader;
+        lines.push(Line::default());
+        lines.push(Line::styled(messages.text("translation"), ACCENT));
+        if let Some(translator) = reader.translator() {
+            lines.extend(layout.lines(translator, width, false));
+        }
+        let citation = short_citation(messages, reader.edition());
+        lines.extend(
+            layout
+                .lines(&citation, width, false)
+                .into_iter()
+                .map(|line| line.style(MUTED)),
+        );
+    }
+    lines.push(Line::default());
+    lines.push(shortcut("a", messages.text("action-attribution")));
+    sidebar(frame, area, messages.text("reading-sources"), lines);
+}
+
+fn input_tail(text: &str, width: u16) -> String {
+    let visible_width = usize::from(width.saturating_sub(1));
+    let mut used = 0;
+    let mut start = text.len();
+    for (index, cluster) in text.grapheme_indices(true).rev() {
+        used += cluster.width();
+        if used > visible_width {
+            break;
+        }
+        start = index;
+    }
+    format!("{}▏", &text[start..])
+}
+
+fn text_width(area: Rect) -> u16 {
+    area.width.saturating_sub(u16::from(area.width >= 8))
 }
 
 fn draw_scrolled(frame: &mut Frame, area: Rect, lines: Vec<Line<'_>>, scroll: &mut Scroll) {
     scroll.height = usize::from(area.height);
-    scroll.offset = scroll.offset.min(lines.len().saturating_sub(scroll.height));
+    let count = lines.len();
+    scroll.offset = scroll.offset.min(count.saturating_sub(scroll.height));
     let visible: Vec<_> = lines
         .into_iter()
         .skip(scroll.offset)
         .take(scroll.height)
         .collect();
-    frame.render_widget(Paragraph::new(visible), area);
+    frame.render_widget(
+        Paragraph::new(visible),
+        Rect {
+            width: text_width(area),
+            ..area
+        },
+    );
+    if count > scroll.height {
+        draw_scrollbar(frame, area, count, scroll.offset);
+    }
 }
 
-fn panel(frame: &mut Frame, area: Rect, title: &str) -> Rect {
-    if area.width < 7 || area.height < 3 {
-        return area;
+fn draw_scrollbar(frame: &mut Frame, area: Rect, count: usize, offset: usize) {
+    if area.height < 2 || area.width < 8 {
+        return;
     }
-    let block = Block::bordered()
-        .border_style(Style::new().fg(Color::DarkGray))
-        .title(Line::styled(title, ACCENT.patch(EMPHASIS)))
-        .padding(Padding::horizontal(1));
-    let content = block.inner(area);
-    frame.render_widget(block, area);
-    content
+    let visible = usize::from(area.height);
+    let mut state = ScrollbarState::new(count.saturating_sub(visible) + 1)
+        .position(offset)
+        .viewport_content_length(visible);
+    let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
+        .begin_symbol(None)
+        .end_symbol(None)
+        .track_symbol(Some("│"))
+        .track_style(BORDER)
+        .thumb_symbol("┃")
+        .thumb_style(MUTED);
+    frame.render_stateful_widget(scrollbar, area, &mut state);
 }
 
 fn kind_name(messages: &Messages, kind: EditionKind) -> Cow<'_, str> {
@@ -382,6 +619,15 @@ fn installation_citation(messages: &Messages, edition: &Installation) -> String 
 
 fn reader_citation(messages: &Messages, edition: &Edition) -> String {
     citation(messages, &edition.provider, &edition.id, &edition.revision)
+}
+
+fn short_citation(messages: &Messages, edition: &Edition) -> String {
+    messages
+        .format(
+            "short-citation",
+            &[("edition", &edition.id), ("revision", &edition.revision)],
+        )
+        .into_owned()
 }
 
 fn citation(messages: &Messages, provider: &str, edition: &str, revision: &str) -> String {
