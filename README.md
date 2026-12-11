@@ -2,6 +2,19 @@
 
 Saleh installs and reads local Quran editions from the terminal. The `saleh-reader` library exposes the reader to Rust applications, and `saleh-quran` provides verse references without loading an edition.
 
+## Read interactively
+
+Run `saleh` in an interactive terminal to open the library. Use `saleh --lang id` for the Indonesian interface. Install local packages with `saleh quran install DIR` and press `r` in the library to refresh the list.
+
+| Screen | Keys |
+|---|---|
+| Library | **↑/↓** select a surah, **Enter** opens it, **e** opens editions, **b** opens bookmarks. |
+| Reader | **↑/↓** change ayah, **PgUp/PgDn** scroll, **t** selects a translation, **a** shows sources, **m** saves a named bookmark, **y** copies the Arabic text. |
+| Editions | **↑/↓** select a package, **Enter** activates it, **i** shows details. Select **Arabic only** to clear the active translation. |
+| Bookmarks | **↑/↓** select a bookmark, **Enter** opens its original ayah and editions. |
+
+Use **Esc** to return and **q** to quit. To copy in source character order, use **y** in a terminal that accepts OSC 52 clipboard requests. If your terminal handles bidirectional layout and Arabic shaping, run `saleh --terminal-bidi` to use its renderer.
+
 ## Install an edition for offline reading
 
 Use `quran install` with a directory containing `manifest.json` and `verses.json`. The command validates the package, copies it into your profile, and makes it active for its kind of text.

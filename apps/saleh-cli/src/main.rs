@@ -1,9 +1,10 @@
 mod bookmarks;
 mod editions;
 mod profile;
+mod tui;
 
 use std::fmt;
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -20,6 +21,12 @@ struct Options {
     /// Use only local data.
     #[arg(long, global = true)]
     offline: bool,
+    /// Language of the interactive interface.
+    #[arg(long, value_enum, default_value_t = tui::Language::En, global = true)]
+    lang: tui::Language,
+    /// Let the terminal handle bidirectional text and Arabic shaping.
+    #[arg(long)]
+    terminal_bidi: bool,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -96,9 +103,19 @@ struct ReadOptions {
 }
 
 fn main() -> ExitCode {
-    let result = match Options::parse().command {
+    let options = Options::parse();
+    let result = match options.command {
         Some(Command::Quran { command }) => quran(command),
         Some(Command::Bookmark { command }) => bookmarks::run(command),
+        None if io::stdin().is_terminal() && io::stdout().is_terminal() => {
+            return match tui::run(options.lang, options.terminal_bidi) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("{error}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
         None => return finish_output(Options::command().print_help()),
     };
     match result {

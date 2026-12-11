@@ -48,27 +48,40 @@ impl EditionSource {
 }
 
 pub(crate) struct Installation {
-    installation_id: i64,
+    pub(crate) installation_id: i64,
     digest: String,
-    kind: String,
-    provider: String,
-    edition_id: String,
-    revision: String,
-    language: String,
-    first_surah: u8,
-    last_surah: u8,
-    active: bool,
-    directory: PathBuf,
+    pub(crate) kind: EditionKind,
+    pub(crate) provider: String,
+    pub(crate) edition_id: String,
+    pub(crate) revision: String,
+    pub(crate) language: String,
+    pub(crate) first_surah: u8,
+    pub(crate) last_surah: u8,
+    pub(crate) active: bool,
+    pub(crate) directory: PathBuf,
 }
 
 impl Installation {
     fn from_row(row: &Row<'_>, root: &Path) -> rusqlite::Result<Self> {
         let digest: String = row.get(1)?;
         let directory = root.join(&digest);
+        let kind: String = row.get(2)?;
+        let kind = match kind.as_str() {
+            "arabic_text" => EditionKind::ArabicText,
+            "translation" => EditionKind::Translation,
+            _ => {
+                let error = io::Error::new(io::ErrorKind::InvalidData, "invalid edition kind");
+                return Err(rusqlite::Error::FromSqlConversionFailure(
+                    2,
+                    rusqlite::types::Type::Text,
+                    error.into(),
+                ));
+            }
+        };
         Ok(Self {
             installation_id: row.get(0)?,
             digest,
-            kind: row.get(2)?,
+            kind,
             provider: row.get(3)?,
             edition_id: row.get(4)?,
             revision: row.get(5)?,
@@ -91,20 +104,25 @@ impl Installation {
             )
         };
         let reader = Reader::open_package(&self.directory).map_err(|error| unavailable(&error))?;
-        if self.digest != reader.manifest_sha256() || self.kind != reader.kind().as_str() {
+        if self.digest != reader.manifest_sha256() || self.kind != reader.kind() {
             return Err(unavailable(&"package does not match the registered edition").into());
         }
         Ok(reader)
+    }
+
+    pub(crate) fn has_files(&self) -> bool {
+        PACKAGE_FILES
+            .iter()
+            .all(|name| self.directory.join(name).is_file())
     }
 }
 
 impl fmt::Display for Installation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let selection = if self.active { "active" } else { "installed" };
-        let kind = if self.kind == EditionKind::ArabicText.as_str() {
-            "Arabic text"
-        } else {
-            "Translation"
+        let kind = match self.kind {
+            EditionKind::ArabicText => "Arabic text",
+            EditionKind::Translation => "Translation",
         };
         write!(
             f,
@@ -128,9 +146,12 @@ pub(crate) struct Library {
 
 impl Library {
     pub(crate) fn for_current_profile() -> StoreResult<Self> {
-        let profile = data_directory()?;
+        Ok(Self::new(data_directory()?))
+    }
+
+    pub(crate) fn new(profile: PathBuf) -> Self {
         let root = profile.join("editions");
-        Ok(Self { profile, root })
+        Self { profile, root }
     }
 
     fn database(&self) -> PathBuf {
@@ -168,7 +189,7 @@ impl Library {
         Ok(db)
     }
 
-    fn installations(&self, active_only: bool) -> StoreResult<Vec<Installation>> {
+    pub(crate) fn installations(&self, active_only: bool) -> StoreResult<Vec<Installation>> {
         let Some(db) = self.read_database()? else {
             return Ok(Vec::new());
         };
@@ -200,7 +221,7 @@ impl Library {
         let mut arabic = None;
         let mut translation = None;
         for edition in self.installations(true)? {
-            if edition.kind == EditionKind::ArabicText.as_str() {
+            if edition.kind == EditionKind::ArabicText {
                 arabic = Some(EditionSource::Installed(edition));
             } else if include_translation {
                 translation = Some(EditionSource::Installed(edition));
@@ -220,10 +241,7 @@ impl Library {
         let mut output = String::new();
         for edition in editions {
             write!(output, "{edition}")?;
-            if !PACKAGE_FILES
-                .iter()
-                .all(|name| edition.directory.join(name).is_file())
-            {
+            if !edition.has_files() {
                 output.push_str("\treinstall required");
             }
             output.push('\n');
@@ -242,6 +260,18 @@ impl Library {
         tx.commit()?;
         edition.active = true;
         Ok(edition)
+    }
+
+    pub(crate) fn clear_translation(&self) -> StoreResult<()> {
+        let _lock = self.lock()?;
+        if let Some(db) = self.read_database()? {
+            db.pragma_update(None, "synchronous", "FULL")?;
+            db.execute(
+                "UPDATE installed_editions SET active = 0 WHERE kind = 'translation' AND active",
+                [],
+            )?;
+        }
+        Ok(())
     }
 
     pub(crate) fn install(&self, source: &Path) -> StoreResult<Installation> {

@@ -1,10 +1,10 @@
 use std::ffi::OsString;
-use std::fmt;
-use std::path::Path;
+use std::fmt::{self, Write};
+use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
-use saleh_reader::{EditionKind, Reader, ReaderError, SurahId};
+use saleh_reader::{EditionKind, Reader, ReaderError, SurahId, VerseRef};
 use serde::{Deserialize, Serialize};
 
 use crate::editions::EditionSource;
@@ -42,7 +42,7 @@ fn bookmark_name(value: &str) -> Result<String, String> {
     Ok(value.to_owned())
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct SavedEdition {
     provider: String,
     id: String,
@@ -55,12 +55,17 @@ struct SavedEdition {
 
 type OpenReader = fn(&Path) -> Result<Reader, ReaderError>;
 
-impl SavedEdition {
-    fn capture(source: EditionSource, kind: EditionKind) -> StoreResult<(Self, Reader)> {
+pub(crate) struct OpenedEdition {
+    pub(crate) reader: Reader,
+    citation: SavedEdition,
+}
+
+impl OpenedEdition {
+    pub(crate) fn open(source: EditionSource, kind: EditionKind) -> StoreResult<Self> {
         let (directory, manifest_sha256, reader) = source.open_for_bookmark(kind)?;
         let edition = reader.edition();
-        Ok((
-            Self {
+        Ok(Self {
+            citation: SavedEdition {
                 provider: edition.provider.clone(),
                 id: edition.id.clone(),
                 revision: edition.revision.clone(),
@@ -68,14 +73,16 @@ impl SavedEdition {
                 manifest_sha256,
             },
             reader,
-        ))
+        })
     }
+}
 
-    fn reopen(&self, open: OpenReader, numbering: &str) -> StoreResult<Reader> {
+impl SavedEdition {
+    fn reopen(&self, open: OpenReader, numbering: &str) -> StoreResult<OpenedEdition> {
         let directory = Path::new(&self.directory);
         let restore = || {
             if self.manifest_sha256.is_some() {
-                format!("reinstall {self} with `saleh quran install DIR` to open this bookmark")
+                format!("reinstall {self} to open this bookmark\nsaleh quran install DIR")
             } else {
                 format!(
                     "restore {self} at {} to open this bookmark",
@@ -96,7 +103,10 @@ impl SavedEdition {
         {
             return Err(restore().into());
         }
-        Ok(reader)
+        Ok(OpenedEdition {
+            reader,
+            citation: self.clone(),
+        })
     }
 }
 
@@ -111,12 +121,40 @@ impl fmt::Display for SavedEdition {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Bookmark {
+pub(crate) struct Bookmark {
     numbering: String,
     surah: u16,
     ayah: u16,
     arabic: SavedEdition,
     translation: Option<SavedEdition>,
+}
+
+pub(crate) struct BookmarkedVerse {
+    pub(crate) reference: VerseRef,
+    pub(crate) arabic: OpenedEdition,
+    pub(crate) translation: Option<OpenedEdition>,
+}
+
+impl Bookmark {
+    fn reopen(&self) -> StoreResult<BookmarkedVerse> {
+        let arabic = self.arabic.reopen(|p| Reader::open(p), &self.numbering)?;
+        let translation = self
+            .translation
+            .as_ref()
+            .map(|edition| edition.reopen(|p| Reader::open_translation(p), &self.numbering))
+            .transpose()?;
+        let surah = SurahId::try_from(self.surah)?;
+        let reference = VerseRef::new(arabic.reader.edition().numbering, surah, self.ayah)?;
+        arabic.reader.verse(reference)?;
+        if let Some(edition) = &translation {
+            edition.reader.verse(reference)?;
+        }
+        Ok(BookmarkedVerse {
+            reference,
+            arabic,
+            translation,
+        })
+    }
 }
 
 impl fmt::Display for Bookmark {
@@ -195,27 +233,74 @@ fn load(database: &Path, name: &str) -> StoreResult<Bookmark> {
     Ok(serde_json::from_str(&value)?)
 }
 
-fn list(database: &Path) -> StoreResult<Vec<u8>> {
-    use std::fmt::Write;
-    let mut output = String::new();
-    if let Some(db) = existing_database(database)? {
-        let mut query = db.prepare("SELECT name, citation FROM bookmarks ORDER BY name")?;
-        let mut rows = query.query([])?;
-        while let Some(row) = rows.next()? {
-            let name: String = row.get(0)?;
-            let citation: String = row.get(1)?;
-            let bookmark: Bookmark = serde_json::from_str(&citation)?;
-            writeln!(output, "{name}\t{bookmark}")?;
+pub(crate) struct Bookmarks {
+    database: PathBuf,
+}
+
+impl Bookmarks {
+    pub(crate) fn new(profile: &Path) -> Self {
+        Self {
+            database: profile.join("bookmarks.sqlite3"),
         }
     }
-    Ok(output.into_bytes())
+
+    pub(crate) fn list(&self) -> StoreResult<Vec<(String, Bookmark)>> {
+        let read = || -> StoreResult<_> {
+            let mut bookmarks = Vec::new();
+            if let Some(db) = existing_database(&self.database)? {
+                let mut query = db.prepare("SELECT name, citation FROM bookmarks ORDER BY name")?;
+                let mut rows = query.query([])?;
+                while let Some(row) = rows.next()? {
+                    let name: String = row.get(0)?;
+                    let citation: String = row.get(1)?;
+                    bookmarks.push((name, serde_json::from_str(&citation)?));
+                }
+            }
+            Ok(bookmarks)
+        };
+        read().map_err(|error| self.with_path(error).into())
+    }
+
+    pub(crate) fn open(&self, name: &str) -> StoreResult<BookmarkedVerse> {
+        let bookmark = load(&self.database, name).map_err(|error| self.with_path(error))?;
+        bookmark
+            .reopen()
+            .map_err(|error| format!("Bookmark {name:?}: {bookmark}\n{error}").into())
+    }
+
+    pub(crate) fn save_verse(
+        &self,
+        name: &str,
+        reference: VerseRef,
+        arabic: &OpenedEdition,
+        translation: Option<&OpenedEdition>,
+    ) -> StoreResult<Bookmark> {
+        let name = bookmark_name(name)?;
+        arabic.reader.verse(reference)?;
+        if let Some(edition) = translation {
+            edition
+                .reader
+                .verse(reference)
+                .map_err(|error| format!("cannot save translation: {error}"))?;
+        }
+        let bookmark = Bookmark {
+            numbering: reference.numbering().as_str().into(),
+            surah: u16::from(reference.surah().number()),
+            ayah: reference.ayah(),
+            arabic: arabic.citation.clone(),
+            translation: translation.map(|edition| edition.citation.clone()),
+        };
+        save(&self.database, &name, &bookmark).map_err(|error| self.with_path(error))?;
+        Ok(bookmark)
+    }
+
+    fn with_path(&self, error: impl fmt::Display) -> String {
+        format!("{}: {error}", self.database.display())
+    }
 }
 
 pub(crate) fn run(command: BookmarkCommand) -> Result<Vec<u8>, (u8, String)> {
-    let database = data_directory()
-        .map_err(operation)?
-        .join("bookmarks.sqlite3");
-    let db_error = |e| operation(format!("{}: {e}", database.display()));
+    let bookmarks = Bookmarks::new(&data_directory().map_err(operation)?);
     match command {
         BookmarkCommand::Add {
             name,
@@ -225,52 +310,38 @@ pub(crate) fn run(command: BookmarkCommand) -> Result<Vec<u8>, (u8, String)> {
         } => {
             let id = SurahId::try_from(surah).map_err(|e| (2, e.to_string()))?;
             let (arabic, translation) = paths.resolve().map_err(operation)?;
-            let (arabic, reader) =
-                SavedEdition::capture(arabic, EditionKind::ArabicText).map_err(operation)?;
-            let reference = verse_for_ayah(&reader, id, ayah)?.reference();
+            let arabic = OpenedEdition::open(arabic, EditionKind::ArabicText).map_err(operation)?;
+            let reference = verse_for_ayah(&arabic.reader, id, ayah)?.reference();
             let translation = translation
-                .map(|source| -> StoreResult<_> {
-                    let (saved, reader) = SavedEdition::capture(source, EditionKind::Translation)?;
-                    reader.verse(reference)?;
-                    Ok(saved)
-                })
+                .map(|source| OpenedEdition::open(source, EditionKind::Translation))
                 .transpose()
                 .map_err(|e| operation(format!("cannot save translation: {e}")))?;
-            let bookmark = Bookmark {
-                numbering: reference.numbering().as_str().into(),
-                surah,
-                ayah,
-                arabic,
-                translation,
-            };
-            save(&database, &name, &bookmark).map_err(db_error)?;
+            let bookmark = bookmarks
+                .save_verse(&name, reference, &arabic, translation.as_ref())
+                .map_err(operation)?;
             Ok(format!("Saved {name}: {bookmark}\n").into_bytes())
         }
         BookmarkCommand::Open { name, json } => {
-            let saved = load(&database, &name).map_err(db_error)?;
-            let unavailable = |e| operation(format!("Bookmark {name:?}: {saved}\n{e}"));
-            let arabic = saved
-                .arabic
-                .reopen(|p| Reader::open(p), &saved.numbering)
-                .map_err(unavailable)?;
-            let translation = saved
-                .translation
-                .as_ref()
-                .map(|edition| edition.reopen(|p| Reader::open_translation(p), &saved.numbering))
-                .transpose()
-                .map_err(unavailable)?;
-            let surah = SurahId::try_from(saved.surah).map_err(|e| unavailable(e.into()))?;
-            let verse = verse_for_ayah(&arabic, surah, saved.ayah)
-                .map_err(|(_, message)| unavailable(message.into()))?;
+            let BookmarkedVerse {
+                reference,
+                arabic,
+                translation,
+            } = bookmarks.open(&name).map_err(operation)?;
+            let verse = arabic.reader.verse(reference).map_err(operation)?;
             render_read(
-                surah,
-                arabic.edition(),
+                reference.surah(),
+                arabic.reader.edition(),
                 std::slice::from_ref(verse),
-                translation.as_ref(),
+                translation.as_ref().map(|edition| &edition.reader),
                 json,
             )
-            .map_err(|(_, message)| unavailable(message.into()))
         }
-        BookmarkCommand::List => list(&database).map_err(db_error),
+        BookmarkCommand::List => {
+            let mut output = String::new();
+            for (name, bookmark) in bookmarks.list().map_err(operation)? {
+                writeln!(output, "{name}\t{bookmark}").map_err(operation)?;
+            }
+            Ok(output.into_bytes())
+        }
     }
 }
