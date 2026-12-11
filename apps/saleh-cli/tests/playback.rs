@@ -148,3 +148,79 @@ fn seeks_in_a_paused_recording_with_mpv() {
     assert!(position(next()) > paused + 300);
     assert!(child.wait().unwrap().success());
 }
+
+#[test]
+fn restores_only_the_verified_revision_and_offers_to_restart_its_replacement() {
+    let dir = profile();
+    let root = dir.path();
+    text(play(substitute(root), b"pause\nseek 3000\nquit\n"));
+    let restored = text(play(substitute(root), b"quit\n"));
+    assert!(restored.contains("Resumed at 3125 ms"));
+    assert_eq!(fs::read_to_string(root.join("last-seek")).unwrap(), "3.125");
+
+    let manifest = root.join("recordings/1/manifest.json");
+    let audio = root.join("recordings/1/audio.wav");
+    let original = fs::read(&audio).unwrap();
+    let metadata = fs::read(&manifest).unwrap();
+    let mut changed = original.clone();
+    *changed.last_mut().unwrap() ^= 1;
+    fs::write(&audio, &changed).unwrap();
+    let mut m: serde_json::Value = serde_json::from_slice(&metadata).unwrap();
+    use sha2::{Digest, Sha256};
+    m["sha256"] = format!("{:x}", Sha256::digest(&changed)).into();
+    fs::write(&manifest, serde_json::to_vec(&m).unwrap()).unwrap();
+    let out = play(substitute(root), b"");
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--from-start"));
+    let mut cmd = substitute(root);
+    let mut child = cmd
+        .args(["quran", "play", "1", "--from-start"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(b"quit\n").unwrap();
+    assert!(!text(child.wait_with_output().unwrap()).contains("Resumed at"));
+    fs::write(audio, original).unwrap();
+    fs::write(manifest, metadata).unwrap();
+    assert!(text(play(substitute(root), b"quit\n")).contains("Resumed at 3125 ms"));
+}
+
+#[test]
+#[ignore = "requires the live MP3Quran API and mpv"]
+fn downloads_then_reopens_the_same_recording_in_an_offline_process() {
+    let dir = tempdir().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_saleh"))
+        .env("SALEH_DATA_DIR", dir.path())
+        .args([
+            "quran",
+            "download",
+            "1",
+            "--recitation",
+            "mahmoud-husary/r1",
+        ])
+        .output()
+        .unwrap();
+    assert!(text(output).contains("Available offline: installation 1"));
+    let first = text(play(cli(dir.path()), b"pause\nseek 5000\nquit\n"));
+    let position = |line: &str| line.strip_suffix(" ms").unwrap().parse::<u64>().unwrap();
+    let saved = position(
+        first
+            .lines()
+            .find_map(|l| l.strip_prefix("Position: "))
+            .unwrap(),
+    );
+    assert!(saved.abs_diff(5000) < 400);
+    let second = text(play(cli(dir.path()), b"position\nquit\n"));
+    assert!(
+        second.contains(&format!("Resumed at {saved} ms")),
+        "{second}"
+    );
+    let actual = position(
+        second
+            .lines()
+            .find_map(|l| l.strip_prefix("Position: "))
+            .unwrap(),
+    );
+    assert!(saved.abs_diff(actual) < 400, "{second}");
+}

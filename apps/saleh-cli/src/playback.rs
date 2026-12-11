@@ -28,7 +28,7 @@ pub(crate) fn doctor() -> StoreResult<Vec<u8>> {
 }
 
 #[cfg(not(unix))]
-pub(crate) fn play(_: SurahId, _: Option<&str>) -> StoreResult<()> {
+pub(crate) fn play(_: SurahId, _: Option<&str>, _: Option<i64>, _: bool) -> StoreResult<()> {
     Err("local playback requires Unix".into())
 }
 
@@ -36,104 +36,112 @@ pub(crate) fn play(_: SurahId, _: Option<&str>) -> StoreResult<()> {
 pub(crate) use local::{play, stream};
 
 #[cfg(not(unix))]
-pub(crate) fn stream(_: saleh_recitation::Recording, _: Option<&str>) -> StoreResult<()> {
+pub(crate) fn stream(_: saleh_recitation::Recording, _: Option<&str>, _: bool) -> StoreResult<()> {
     Err("stream playback requires Unix".into())
 }
 
 #[cfg(unix)]
 mod local {
     use super::{INSTALL, StoreResult, SurahId, data_directory};
-    use std::fs::{self, File};
-    use std::io::{self, BufRead, Seek, Write};
-    use std::sync::mpsc::{self, RecvTimeoutError};
+    use std::io::{self, BufRead, Write};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, RecvTimeoutError},
+    };
     use std::time::Duration;
 
+    use crate::audio_library::AudioLibrary;
     use saleh_player::{AudioFormat, PlayerError, Session};
-    use serde::Deserialize;
-    use sha2::{Digest, Sha256};
 
-    #[derive(Deserialize)]
-    struct Recording {
-        schema_version: u32,
+    struct Progress<'a> {
+        library: &'a AudioLibrary,
+        provider: &'a str,
+        item: &'a str,
         surah: u8,
-        provider: String,
-        id: String,
-        reciter: String,
-        attribution: String,
-        format: String,
-        sha256: String,
+        digest: &'a str,
     }
 
-    impl Recording {
-        fn open(surah: SurahId) -> StoreResult<(Self, File, AudioFormat)> {
-            let dir = data_directory()?.join("recordings").join(surah.to_string());
-            let manifest = dir.join("manifest.json");
-            let bytes = fs::read(&manifest).map_err(|e| {
-                format!(
-                    "Cannot open {}: {e}. Install the local recording for surah {surah} here.",
-                    manifest.display()
-                )
-            })?;
-            let record: Self = serde_json::from_slice(&bytes)
-                .map_err(|e| format!("Invalid {}: {e}", manifest.display()))?;
-            if record.schema_version != 1
-                || record.surah != surah.number()
-                || [
-                    &record.provider,
-                    &record.id,
-                    &record.reciter,
-                    &record.attribution,
-                ]
-                .iter()
-                .any(|s| s.trim().is_empty())
-            {
-                return Err(format!("Invalid recording metadata in {}", manifest.display()).into());
+    impl Progress<'_> {
+        fn start(&self, from_start: bool) -> StoreResult<u64> {
+            if from_start {
+                return Ok(0);
             }
-            let format = match record.format.as_str() {
-                "wav" => AudioFormat::Wav,
-                "mp3" => AudioFormat::Mp3,
-                _ => return Err("recording format must be wav or mp3".into()),
-            };
-            let path = dir.join(format!("audio.{}", record.format));
-            if !path.is_file() {
-                return Err(format!("Recording file missing: {}", path.display()).into());
-            }
-            let mut file = File::open(&path)?;
-            let mut digest = Sha256::new();
-            io::copy(&mut file, &mut digest)?;
-            if format!("{:x}", digest.finalize()) != record.sha256 {
-                return Err(format!(
-                    "Recording digest mismatch: {}. Restore the original file.",
-                    path.display()
-                )
-                .into());
-            }
-            file.rewind()?;
-            Ok((record, file, format))
+            self.library
+                .position(self.provider, self.item, self.surah, self.digest)
+        }
+
+        fn save(&self, position: Duration) -> StoreResult<()> {
+            self.library.save(
+                self.provider,
+                self.item,
+                self.surah,
+                self.digest,
+                position.as_millis().try_into()?,
+            )
         }
     }
 
-    pub(crate) fn play(surah: SurahId, output: Option<&str>) -> StoreResult<()> {
-        let (record, file, format) = Recording::open(surah)?;
-        let session = Session::play(file, format, output);
+    pub(crate) fn play(
+        surah: SurahId,
+        output: Option<&str>,
+        installation: Option<i64>,
+        from_start: bool,
+    ) -> StoreResult<()> {
+        let library = AudioLibrary::open(&data_directory()?)?;
+        let (record, file) = library.recording(surah, installation)?;
+        let progress = Progress {
+            library: &library,
+            provider: &record.provider,
+            item: &record.id,
+            surah: record.surah,
+            digest: &record.sha256,
+        };
+        let offset = progress.start(from_start)?;
+        let format = if record.format == "wav" {
+            AudioFormat::Wav
+        } else {
+            AudioFormat::Mp3
+        };
         control(
-            session,
+            Session::play_from(file, format, output, Duration::from_millis(offset)),
             format!(
                 "Playing surah {surah} — {} ({}/{})\n{}",
                 record.reciter, record.provider, record.id, record.attribution
             ),
+            Some(progress),
+            offset,
         )
     }
 
     pub(crate) fn stream(
         record: saleh_recitation::Recording,
         output: Option<&str>,
+        from_start: bool,
     ) -> StoreResult<()> {
         let set = record.recitation;
+        let library;
+        let mut progress = None;
+        let mut offset = 0;
+        if let Some(sha) = &record.sha256 {
+            library = AudioLibrary::open(&data_directory()?)?;
+            let p = Progress {
+                library: &library,
+                provider: "mp3quran",
+                item: &set.code,
+                surah: record.surah.number(),
+                digest: sha,
+            };
+            offset = p.start(from_start)?;
+            progress = Some(p);
+        } else {
+            eprintln!(
+                "Stream revision unavailable. Download this recording to save your listening position."
+            );
+        }
         eprintln!("Opening MP3Quran stream: {}", record.url);
-        let session = Session::stream(&record.url, output);
         control(
-            session,
+            Session::stream_from(&record.url, output, Duration::from_millis(offset)),
             format!(
                 "Playing surah {} — {} (mp3quran/{}/{})\n{} · {} · MP3Quran",
                 record.surah,
@@ -143,19 +151,43 @@ mod local {
                 set.style,
                 set.riwayahs.join(", ")
             ),
+            progress,
+            offset,
         )
     }
 
-    fn control(session: Result<Session, PlayerError>, credit: String) -> StoreResult<()> {
+    fn checkpoint(session: &mut Session, progress: &Option<Progress<'_>>) -> StoreResult<()> {
+        if let Some(p) = progress {
+            match session.position() {
+                Ok(position) => p.save(position)?,
+                Err(_) if session.finished()? => p.save(Duration::ZERO)?,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok(())
+    }
+
+    fn control(
+        session: Result<Session, PlayerError>,
+        credit: String,
+        progress: Option<Progress<'_>>,
+        offset: u64,
+    ) -> StoreResult<()> {
         let mut session = session.map_err(|e| match e {
             PlayerError::Start(_) => format!("{e}. {INSTALL}"),
             _ => e.to_string(),
         })?;
+        let interrupted = Arc::new(AtomicBool::new(false));
+        for sig in [signal_hook::consts::SIGINT, signal_hook::consts::SIGTERM] {
+            signal_hook::flag::register(sig, Arc::clone(&interrupted))?;
+        }
         let mut out = io::stdout().lock();
         writeln!(out, "{credit}")?;
+        if offset != 0 {
+            writeln!(out, "Resumed at {offset} ms")?;
+        }
         writeln!(out, "Commands: pause, resume, seek MS, position, quit")?;
         out.flush()?;
-
         let (sender, input) = mpsc::sync_channel(1);
         std::thread::spawn(move || {
             for line in io::stdin().lock().lines() {
@@ -167,7 +199,16 @@ mod local {
         let mut paused = false;
         let mut closed = false;
         let poll = Duration::from_millis(150);
-        while !session.finished()? {
+        loop {
+            if session.finished()? {
+                if let Some(p) = &progress {
+                    p.save(Duration::ZERO)?;
+                }
+                return Ok(());
+            }
+            if interrupted.load(Ordering::Relaxed) {
+                break;
+            }
             if closed {
                 std::thread::sleep(poll);
                 continue;
@@ -187,6 +228,9 @@ mod local {
                 ["pause"] | ["resume"] => {
                     paused = words[0] == "pause";
                     session.set_paused(paused)?;
+                    if paused {
+                        checkpoint(&mut session, &progress)?;
+                    }
                     writeln!(out, "{}", if paused { "Paused" } else { "Playing" })?;
                 }
                 ["seek", ms] => {
@@ -196,9 +240,13 @@ mod local {
                     };
                     session.seek(Duration::from_millis(offset))?;
                     if session.finished()? {
-                        break;
+                        continue;
                     }
-                    writeln!(out, "Position: {} ms", session.position()?.as_millis())?;
+                    let position = session.position()?;
+                    if let Some(p) = &progress {
+                        p.save(position)?;
+                    }
+                    writeln!(out, "Position: {} ms", position.as_millis())?;
                 }
                 ["position"] => writeln!(out, "Position: {} ms", session.position()?.as_millis())?,
                 [] => continue,
@@ -208,6 +256,6 @@ mod local {
             }
             out.flush()?;
         }
-        Ok(())
+        checkpoint(&mut session, &progress)
     }
 }

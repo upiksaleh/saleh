@@ -13,6 +13,7 @@ fn offline_catalog_and_stream_requests_exit_before_opening_a_player() {
     for args in [
         vec!["reciters", "example", "--json"],
         vec!["recitations", "example"],
+        vec!["download", "1", "--recitation", "example/r1"],
         vec!["play", "1", "--stream", "example/r1"],
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_saleh"))

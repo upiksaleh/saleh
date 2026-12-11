@@ -49,6 +49,9 @@ pub struct Recording {
     pub recitation: Recitation,
     pub surah: SurahId,
     pub url: Uri,
+    /// Measurements of the original file, when provided by MP3Quran.
+    pub bytes: Option<u64>,
+    pub sha256: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -83,6 +86,8 @@ struct Files {
 #[derive(Deserialize)]
 struct FileInfo {
     url: String,
+    bytes: Option<u64>,
+    sha256: Option<String>,
 }
 
 fn reciter_code(code: &str) -> bool {
@@ -257,7 +262,17 @@ impl Mp3Quran {
             .original
             .ok_or(CatalogError::Invalid("MP3Quran original audio file"))?;
         let url = media_uri(&file.url)?;
+        if file.bytes == Some(0)
+            || file
+                .sha256
+                .as_ref()
+                .is_some_and(|s| s.len() != 64 || !s.bytes().all(|b| b.is_ascii_hexdigit()))
+        {
+            return Err(CatalogError::Invalid("original audio measurements"));
+        }
         Ok(Recording {
+            bytes: file.bytes,
+            sha256: file.sha256.map(|s| s.to_ascii_lowercase()),
             recitation,
             surah,
             url,
@@ -265,7 +280,8 @@ impl Mp3Quran {
     }
 }
 
-fn media_uri(value: &str) -> Result<Uri> {
+/// Validate a provider audio link, including a media redirect destination.
+pub fn media_uri(value: &str) -> Result<Uri> {
     let invalid = || CatalogError::Invalid("MP3Quran HTTPS media URL");
     let uri = value.parse::<Uri>().map_err(|_| invalid())?;
     let authority = uri.authority().ok_or_else(invalid)?;

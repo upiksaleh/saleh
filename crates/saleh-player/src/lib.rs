@@ -6,7 +6,7 @@
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::fd::OwnedFd;
-use std::os::unix::net::UnixStream;
+use std::os::unix::{net::UnixStream, process::CommandExt};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -46,20 +46,46 @@ pub struct Session {
 impl Session {
     /// Play an open regular file positioned at its beginning.
     pub fn play(file: File, format: AudioFormat, output: Option<&str>) -> Result<Self> {
-        Self::start(Stdio::from(file), "fd://0", format, output)
+        Self::play_from(file, format, output, Duration::ZERO)
+    }
+
+    /// Resume a verified local revision after the media is ready.
+    pub fn play_from(
+        file: File,
+        format: AudioFormat,
+        output: Option<&str>,
+        offset: Duration,
+    ) -> Result<Self> {
+        Self::start(Stdio::from(file), "fd://0", format, output, offset)
     }
 
     /// Open a caller-selected HTTPS MP3 stream.
     pub fn stream(url: &http::Uri, output: Option<&str>) -> Result<Self> {
+        Self::stream_from(url, output, Duration::ZERO)
+    }
+
+    pub fn stream_from(url: &http::Uri, output: Option<&str>, offset: Duration) -> Result<Self> {
         if url.scheme_str() != Some("https") || url.authority().is_none() {
             return Err(PlayerError::Backend(
                 "expected an absolute HTTPS stream URL".into(),
             ));
         }
-        Self::start(Stdio::null(), &url.to_string(), AudioFormat::Mp3, output)
+        Self::start(
+            Stdio::null(),
+            &url.to_string(),
+            AudioFormat::Mp3,
+            output,
+            offset,
+        )
     }
 
-    fn start(input: Stdio, media: &str, format: AudioFormat, output: Option<&str>) -> Result<Self> {
+    fn start(
+        input: Stdio,
+        media: &str,
+        format: AudioFormat,
+        output: Option<&str>,
+        offset: Duration,
+    ) -> Result<Self> {
         let (socket, peer) = UnixStream::pair()?;
         socket.set_write_timeout(Some(TIMEOUT))?;
         let demuxer = match format {
@@ -91,7 +117,11 @@ impl Session {
         if let Some(output) = output {
             command.arg(format!("--ao={output}"));
         }
+        if !offset.is_zero() {
+            command.arg("--pause");
+        }
         let child = command
+            .process_group(0)
             .stdin(input)
             .stdout(OwnedFd::from(peer))
             .stderr(Stdio::null())
@@ -109,6 +139,10 @@ impl Session {
         let deadline = Instant::now() + Duration::from_secs(30);
         while !(session.ended || session.loaded && session.restarted) {
             session.message(deadline)?;
+        }
+        if !offset.is_zero() {
+            session.seek(offset)?;
+            session.set_paused(false)?;
         }
         Ok(session)
     }

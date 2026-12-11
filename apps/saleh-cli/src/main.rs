@@ -1,5 +1,7 @@
+mod audio_library;
 mod bookmarks;
 mod catalog;
+mod download;
 mod editions;
 mod playback;
 mod profile;
@@ -66,12 +68,26 @@ enum QuranCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Download and select one MP3Quran recording for offline playback.
+    Download {
+        surah: u16,
+        #[arg(long, value_name = "SET")]
+        recitation: String,
+    },
+    /// List downloaded recording revisions and their installation IDs.
+    Recordings,
     /// Play a local recording or stream a selected MP3Quran set. Enter pause, resume, seek MS, position, or quit.
     Play {
         surah: u16,
         /// Stream this MP3Quran recitation (e.g. mahmoud-husary/r1).
         #[arg(long, value_name = "SET")]
         stream: Option<String>,
+        /// Play a specific downloaded revision from quran recordings.
+        #[arg(long, conflicts_with = "stream", value_parser = clap::value_parser!(i64).range(1..))]
+        installation: Option<i64>,
+        /// Start from the beginning instead of the saved listening position.
+        #[arg(long)]
+        from_start: bool,
         /// Select an mpv audio output (use null for silent playback).
         #[arg(long, value_name = "DRIVER")]
         ao: Option<String>,
@@ -178,13 +194,29 @@ fn quran(
                 .map_err(|e| (2, e.to_string()))?;
             catalog::recitations(&online()?, &reciter, surah, json).map_err(operation)
         }
-        QuranCommand::Play { surah, ao, stream } => {
+        QuranCommand::Recordings => {
+            audio_library::AudioLibrary::open(&profile::data_directory().map_err(operation)?)
+                .and_then(|db| db.list())
+                .map_err(operation)
+        }
+        QuranCommand::Download { surah, recitation } => {
+            let surah = SurahId::try_from(surah).map_err(|e| (2, e.to_string()))?;
+            download::run(online()?, &recitation, surah).map_err(operation)
+        }
+        QuranCommand::Play {
+            surah,
+            ao,
+            stream,
+            installation,
+            from_start,
+        } => {
             let surah = SurahId::try_from(surah).map_err(|error| (2, error.to_string()))?;
             if let Some(code) = stream {
                 let recording = online()?.resolve(&code, surah).map_err(operation)?;
-                playback::stream(recording, ao.as_deref()).map_err(operation)?;
+                playback::stream(recording, ao.as_deref(), from_start).map_err(operation)?;
             } else {
-                playback::play(surah, ao.as_deref()).map_err(operation)?;
+                playback::play(surah, ao.as_deref(), installation, from_start)
+                    .map_err(operation)?;
             }
             Ok(Vec::new())
         }

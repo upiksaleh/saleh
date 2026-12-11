@@ -64,7 +64,7 @@ fn returns_all_names_and_resolves_only_the_selected_set_and_surah() {
         (
             TRACK,
             200,
-            json!({"data":{"surah":1,"files":{"original":{"url":URL}}}}),
+            json!({"data":{"surah":1,"files":{"original":{"url":URL, "bytes":2048,"sha256":"A".repeat(64)}}}}),
         ),
     ]);
     let hits = api.reciters(Some("two names")).unwrap();
@@ -79,6 +79,8 @@ fn returns_all_names_and_resolves_only_the_selected_set_and_surah() {
     assert_eq!(recording.recitation.riwayahs, ["Hafs"]);
     assert_eq!(recording.surah, one);
     assert_eq!(recording.url.to_string(), URL);
+    assert_eq!(recording.bytes, Some(2048));
+    assert_eq!(recording.sha256.unwrap(), "a".repeat(64));
     server.join().unwrap();
 }
 

@@ -29,3 +29,12 @@ pub(crate) fn create_directory(path: &Path) -> io::Result<()> {
     }
     builder.recursive(true).create(path)
 }
+
+pub(crate) fn sync_directory(path: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    fs::File::open(path)?.sync_all()?;
+    // Opening a directory with fs::File::open is supported on Unix.
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
+}

@@ -7,7 +7,7 @@ use fs4::FileExt;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, TransactionBehavior, params};
 use saleh_reader::{EditionKind, Reader, ReaderError};
 
-use crate::profile::{StoreResult, create_directory, data_directory};
+use crate::profile::{StoreResult, create_directory, data_directory, sync_directory};
 
 const PACKAGE_FILES: [&str; 2] = ["manifest.json", "verses.json"];
 const SELECT_INSTALLATIONS: &str = "SELECT installation_id, digest, kind, provider, edition_id,
@@ -427,13 +427,4 @@ fn copy_and_sync(source: &Path, destination: &Path) -> io::Result<()> {
     let mut output = File::create_new(destination)?;
     io::copy(&mut input, &mut output)?;
     output.sync_all()
-}
-
-fn sync_directory(path: &Path) -> io::Result<()> {
-    #[cfg(unix)]
-    File::open(path)?.sync_all()?;
-    // Opening a directory with File::open is supported on Unix.
-    #[cfg(not(unix))]
-    let _ = path;
-    Ok(())
 }

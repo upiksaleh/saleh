@@ -66,6 +66,21 @@ Catalog commands contact the MP3Quran v4 API and work without an audio backend. 
 
 Audio and catalog metadata are provided by MP3Quran. [API guide](https://docs.mp3quran.net/quickstart) · [Publisher's terms](https://apiquran.mp3quran.net/eng/privacy/)
 
+## Download and resume offline
+
+Choose a permanent set code from `quran recitations`, then download the surah once:
+
+```sh
+saleh quran download 1 --recitation mahmoud-husary/r1
+saleh --offline quran play 1
+```
+
+During playback, enter `seek 5000`, `pause`, then `quit`. Run the same play command again to resume. Saleh saves mpv's position on pause, seek and exit. Reaching the end resets the position for that revision. For a stream, saving a position requires a SHA-256 supplied by MP3Quran. Downloading computes a local revision even when the catalog omits that digest.
+
+Repeat an interrupted download with the same command. Saleh resumes a partial transfer when it can verify the revision. It checks the final size or publisher checksum, verifies the MP3 format, and computes SHA-256 before selecting the download for its surah. Previously installed recordings stay available during a transfer.
+
+`saleh quran recordings` lists downloaded revisions and their installation IDs. To open an older installation, use `saleh --offline quran play 1 --installation ID`. If the recording has changed since you saved a position, use `--from-start` to play the replacement from the beginning. The earlier revision keeps its own position.
+
 ## Read from a local edition
 
 Use Rust 1.85 or later. Run the following from the checkout with the directory containing an edition's `manifest.json` and `verses.json`.

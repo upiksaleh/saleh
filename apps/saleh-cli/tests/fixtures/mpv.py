@@ -36,7 +36,8 @@ for line in reader:
         send({"event": "file-loaded"})
         send({"event": "playback-restart"})
         continue
-    if cmd == ["seek", 3.0, "absolute+exact"]:
+    if cmd[0] == "seek":
+        (profile / "last-seek").write_text(str(cmd[1]))
         if os.getenv("FAIL_SEEK"):
             reply["error"] = "command failed"
         else:
