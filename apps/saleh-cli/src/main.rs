@@ -1,3 +1,5 @@
+mod bookmarks;
+
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -18,6 +20,11 @@ struct Options {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Save and reopen a verse with its selected editions.
+    Bookmark {
+        #[command(subcommand)]
+        command: bookmarks::BookmarkCommand,
+    },
     /// Read Quran text.
     Quran {
         #[command(subcommand)]
@@ -32,14 +39,20 @@ enum QuranCommand {
 }
 
 #[derive(Args)]
-struct ReadOptions {
-    surah: u16,
+struct EditionPaths {
     /// Directory containing the Arabic edition manifest and verses.
     #[arg(long)]
     edition: PathBuf,
     /// Include the translation from this local edition directory.
     #[arg(long, value_name = "DIR")]
     translation: Option<PathBuf>,
+}
+
+#[derive(Args)]
+struct ReadOptions {
+    surah: u16,
+    #[command(flatten)]
+    paths: EditionPaths,
     /// Return just this ayah.
     #[arg(long)]
     ayah: Option<u16>,
@@ -49,14 +62,14 @@ struct ReadOptions {
 }
 
 fn main() -> ExitCode {
-    let Some(Command::Quran {
-        command: QuranCommand::Read(options),
-    }) = Options::parse().command
-    else {
-        return finish_output(Options::command().print_help());
+    let result = match Options::parse().command {
+        Some(Command::Quran {
+            command: QuranCommand::Read(options),
+        }) => read(options),
+        Some(Command::Bookmark { command }) => bookmarks::run(command),
+        None => return finish_output(Options::command().print_help()),
     };
-
-    match read(options) {
+    match result {
         Ok(output) => finish_output(io::stdout().lock().write_all(&output)),
         Err((status, message)) => {
             eprintln!("{message}");
@@ -67,32 +80,48 @@ fn main() -> ExitCode {
 
 fn read(options: ReadOptions) -> Result<Vec<u8>, (u8, String)> {
     let surah = SurahId::try_from(options.surah).map_err(|error| (2, error.to_string()))?;
-    let reader = Reader::open(options.edition).map_err(|error| (1, error.to_string()))?;
-    let edition = reader.edition();
+    let reader = Reader::open(options.paths.edition).map_err(|error| (1, error.to_string()))?;
     let verses = if let Some(ayah) = options.ayah {
-        let reference = VerseRef::new(edition.numbering, surah, ayah)
-            .map_err(|error| (2, error.to_string()))?;
-        std::slice::from_ref(
-            reader
-                .verse(reference)
-                .map_err(|error| (1, error.to_string()))?,
-        )
+        std::slice::from_ref(verse_for_ayah(&reader, surah, ayah)?)
     } else {
         reader
             .surah(surah)
             .map_err(|error| (1, error.to_string()))?
             .verses()
     };
-
     let translation = options
+        .paths
         .translation
         .map(Reader::open_translation)
         .transpose()
         .map_err(|error| (1, format!("cannot read translation: {error}")))?;
+    render_read(
+        surah,
+        reader.edition(),
+        verses,
+        translation.as_ref(),
+        options.json,
+    )
+}
+
+fn verse_for_ayah(reader: &Reader, surah: SurahId, ayah: u16) -> Result<&Verse, (u8, String)> {
+    let reference = VerseRef::new(reader.edition().numbering, surah, ayah)
+        .map_err(|error| (2, error.to_string()))?;
+    reader
+        .verse(reference)
+        .map_err(|error| (1, error.to_string()))
+}
+
+fn render_read(
+    surah: SurahId,
+    edition: &Edition,
+    verses: &[Verse],
+    translation: Option<&Reader>,
+    json: bool,
+) -> Result<Vec<u8>, (u8, String)> {
     let mut rows = Vec::with_capacity(verses.len());
     for verse in verses {
         let translated = translation
-            .as_ref()
             .map(|reader| reader.verse(verse.reference()))
             .transpose()
             .map_err(|error| (1, format!("cannot read translation: {error}")))?;
@@ -102,8 +131,8 @@ fn read(options: ReadOptions) -> Result<Vec<u8>, (u8, String)> {
         });
     }
 
-    if options.json {
-        let document = render_json(surah, edition, &rows, translation.as_ref());
+    if json {
+        let document = render_json(surah, edition, &rows, translation);
         let mut output = serde_json::to_vec(&document).map_err(|error| (1, error.to_string()))?;
         output.push(b'\n');
         Ok(output)

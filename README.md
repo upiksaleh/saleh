@@ -22,6 +22,22 @@ cargo run --locked -p saleh-cli -- --offline quran read 1 --ayah 2 \
 
 Select `translation-b` to read the same verse from another Indonesian edition. With a translation selected, the JSON document includes its provider, edition ID, revision, language, translator and attribution under `translation`. Each verse keeps its Arabic `text` and includes a `translation` string.
 
+## Bookmark a verse
+
+Give the bookmark a name and choose the verse and local editions to save:
+
+```sh
+fixtures=crates/saleh-reader/tests/fixtures
+saleh --offline bookmark add morning 1 --ayah 2 \
+  --edition "$fixtures/edition" --translation "$fixtures/translation-a"
+saleh bookmark list
+saleh --offline bookmark open morning --json
+```
+
+Omit `--translation` for an Arabic-only bookmark. Opening a bookmark produces the same verse and attribution as `quran read`. Each name identifies one bookmark. The list shows the original citations even when an edition is unavailable.
+
+Saleh stores bookmarks in `bookmarks.sqlite3` in the user's local application data directory. Set `SALEH_DATA_DIR` to an absolute directory to use a separate profile. The bookmark records the verse address, absolute edition directories, provider IDs, edition IDs and revisions. If a package moves or is replaced, restore the saved revision at its original location to read it again.
+
 ## Edition format
 
 The [synthetic test edition](crates/saleh-reader/tests/fixtures/edition/) illustrates the format. Its placeholder text is for software tests only.
@@ -32,6 +48,8 @@ The [synthetic test edition](crates/saleh-reader/tests/fixtures/edition/) illust
 - Translation packages use the same schema and integrity checks. Set `kind` to `translation`, set `language` to the translation language, and give the translator's credit in the top-level `translator` field. The translation must cover the requested surah and use matching verse numbering. In Rust, open the two directories with `Reader::open` and `Reader::open_translation`, then pass the Arabic verse's `reference()` to the translation reader's `verse` method.
 
 ## Development
+
+Building the CLI requires a C toolchain for the bundled SQLite library.
 
 ```sh
 cargo fmt --all -- --check
