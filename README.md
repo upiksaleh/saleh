@@ -50,6 +50,22 @@ Enter one command per line. Use `pause`, `resume`, `seek 3000` (absolute millise
 
 To prepare your own recording, place `manifest.json` and `audio.wav` or `audio.mp3` in `recordings/SURAH/` in the profile. Use the [sample manifest](apps/saleh-cli/tests/fixtures/recording/manifest.json) for its schema. Supply the recording provider, stable item ID, reciter credit, attribution, surah number, format and lowercase SHA-256 of the audio. Saleh verifies that digest before starting mpv and displays the credit from the local manifest.
 
+## Find and stream a recitation
+
+Search MP3Quran by name, list the sets for the reciter you want, then pass a set code to the player:
+
+```sh
+saleh quran reciters hussary
+saleh quran recitations mahmoud-husary --surah 1
+saleh quran play 1 --stream mahmoud-husary/r1
+```
+
+Search results show each matching reciter's permanent code. Each set lists its style, riwayah and surah coverage. Omit `--surah` to see every set with a permanent code for the selected reciter. Add `--json` to either list command for versioned output, or `--lang id` to request Indonesian names.
+
+Catalog commands contact the MP3Quran v4 API and work without an audio backend. On Unix, `--stream` resolves the selected surah's original HTTPS audio link at playback time and opens it with mpv. The session accepts the same commands as local playback. Use `--ao=null` for silent output. The `--offline` flag disables the catalog and streaming. To hear an installed recording, run `saleh --offline quran play 1`.
+
+Audio and catalog metadata are provided by MP3Quran. [API guide](https://docs.mp3quran.net/quickstart) · [Publisher's terms](https://apiquran.mp3quran.net/eng/privacy/)
+
 ## Read from a local edition
 
 Use Rust 1.85 or later. Run the following from the checkout with the directory containing an edition's `manifest.json` and `verses.json`.
@@ -97,7 +113,7 @@ The [synthetic test edition](crates/saleh-reader/tests/fixtures/edition/) illust
 
 ## Development
 
-Building the CLI requires a C toolchain for the bundled SQLite library. Unix playback tests use Python 3 for the substitute player. With mpv on PATH, run the additional IPC test with `cargo test --locked -p saleh-cli --test playback -- --ignored`.
+Building the CLI requires a C toolchain for the bundled SQLite library. Unix playback tests use Python 3 for the substitute player. With mpv on PATH, run the local IPC test with `cargo test --locked -p saleh-cli --test playback -- --ignored`. To test discovery and streaming against the live API and mpv, run `cargo test --locked -p saleh-cli --test stream -- --ignored`.
 
 ```sh
 cargo fmt --all -- --check

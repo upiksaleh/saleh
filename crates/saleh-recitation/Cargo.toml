@@ -1,0 +1,13 @@
+[package]
+name = "saleh-recitation"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Find recitations and resolve audio from MP3Quran v4"
+
+[dependencies]
+saleh-quran = { path = "../saleh-quran", version = "0.1.0" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+ureq = "3.6"

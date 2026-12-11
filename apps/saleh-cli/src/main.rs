@@ -1,4 +1,5 @@
 mod bookmarks;
+mod catalog;
 mod editions;
 mod playback;
 mod profile;
@@ -22,7 +23,7 @@ struct Options {
     /// Use only local data.
     #[arg(long, global = true)]
     offline: bool,
-    /// Language of the interactive interface.
+    /// Language of the interactive interface and catalog names.
     #[arg(long, value_enum, default_value_t = tui::Language::En, global = true)]
     lang: tui::Language,
     /// Let the terminal handle bidirectional text and Arabic shaping.
@@ -50,9 +51,27 @@ enum Command {
 
 #[derive(Subcommand)]
 enum QuranCommand {
-    /// Play a local recording. Enter pause, resume, seek MS, position, or quit.
+    /// Search MP3Quran reciters by name and list their permanent codes.
+    Reciters {
+        query: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List MP3Quran sets for a reciter code, with style, riwayah and coverage.
+    Recitations {
+        reciter: String,
+        /// Show only sets covering this surah.
+        #[arg(long, value_parser = clap::value_parser!(u16).range(1..=114))]
+        surah: Option<u16>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Play a local recording or stream a selected MP3Quran set. Enter pause, resume, seek MS, position, or quit.
     Play {
         surah: u16,
+        /// Stream this MP3Quran recitation (e.g. mahmoud-husary/r1).
+        #[arg(long, value_name = "SET")]
+        stream: Option<String>,
         /// Select an mpv audio output (use null for silent playback).
         #[arg(long, value_name = "DRIVER")]
         ao: Option<String>,
@@ -116,7 +135,7 @@ fn main() -> ExitCode {
     let options = Options::parse();
     let result = match options.command {
         Some(Command::Doctor) => playback::doctor().map_err(operation),
-        Some(Command::Quran { command }) => quran(command),
+        Some(Command::Quran { command }) => quran(command, options.offline, options.lang),
         Some(Command::Bookmark { command }) => bookmarks::run(command),
         None if io::stdin().is_terminal() && io::stdout().is_terminal() => {
             return match tui::run(options.lang, options.terminal_bidi) {
@@ -138,11 +157,35 @@ fn main() -> ExitCode {
     }
 }
 
-fn quran(command: QuranCommand) -> Result<Vec<u8>, (u8, String)> {
+fn quran(
+    command: QuranCommand,
+    offline: bool,
+    language: tui::Language,
+) -> Result<Vec<u8>, (u8, String)> {
+    let online = || catalog::online(offline, language).map_err(operation);
     match command {
-        QuranCommand::Play { surah, ao } => {
+        QuranCommand::Reciters { query, json } => {
+            catalog::reciters(&online()?, query.as_deref(), json).map_err(operation)
+        }
+        QuranCommand::Recitations {
+            reciter,
+            surah,
+            json,
+        } => {
+            let surah = surah
+                .map(SurahId::try_from)
+                .transpose()
+                .map_err(|e| (2, e.to_string()))?;
+            catalog::recitations(&online()?, &reciter, surah, json).map_err(operation)
+        }
+        QuranCommand::Play { surah, ao, stream } => {
             let surah = SurahId::try_from(surah).map_err(|error| (2, error.to_string()))?;
-            playback::play(surah, ao.as_deref()).map_err(operation)?;
+            if let Some(code) = stream {
+                let recording = online()?.resolve(&code, surah).map_err(operation)?;
+                playback::stream(recording, ao.as_deref()).map_err(operation)?;
+            } else {
+                playback::play(surah, ao.as_deref()).map_err(operation)?;
+            }
             Ok(Vec::new())
         }
         QuranCommand::Read(options) => read(options),

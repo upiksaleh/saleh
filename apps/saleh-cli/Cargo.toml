@@ -21,6 +21,7 @@ ratatui = { version = "0.29", default-features = false, features = ["crossterm"]
 rusqlite = { version = "0.37", features = ["bundled"] }
 sha2 = "0.10"
 saleh-reader = { path = "../../crates/saleh-reader", version = "0.1.0" }
+saleh-recitation = { path = "../../crates/saleh-recitation", version = "0.1.0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"

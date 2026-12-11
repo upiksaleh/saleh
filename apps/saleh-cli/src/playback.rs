@@ -33,7 +33,12 @@ pub(crate) fn play(_: SurahId, _: Option<&str>) -> StoreResult<()> {
 }
 
 #[cfg(unix)]
-pub(crate) use local::play;
+pub(crate) use local::{play, stream};
+
+#[cfg(not(unix))]
+pub(crate) fn stream(_: saleh_recitation::Recording, _: Option<&str>) -> StoreResult<()> {
+    Err("stream playback requires Unix".into())
+}
 
 #[cfg(unix)]
 mod local {
@@ -110,16 +115,44 @@ mod local {
 
     pub(crate) fn play(surah: SurahId, output: Option<&str>) -> StoreResult<()> {
         let (record, file, format) = Recording::open(surah)?;
-        let mut session = Session::play(file, format, output).map_err(|e| match e {
+        let session = Session::play(file, format, output);
+        control(
+            session,
+            format!(
+                "Playing surah {surah} — {} ({}/{})\n{}",
+                record.reciter, record.provider, record.id, record.attribution
+            ),
+        )
+    }
+
+    pub(crate) fn stream(
+        record: saleh_recitation::Recording,
+        output: Option<&str>,
+    ) -> StoreResult<()> {
+        let set = record.recitation;
+        eprintln!("Opening MP3Quran stream: {}", record.url);
+        let session = Session::stream(&record.url, output);
+        control(
+            session,
+            format!(
+                "Playing surah {} — {} (mp3quran/{}/{})\n{} · {} · MP3Quran",
+                record.surah,
+                set.reciter.name,
+                set.code,
+                record.surah,
+                set.style,
+                set.riwayahs.join(", ")
+            ),
+        )
+    }
+
+    fn control(session: Result<Session, PlayerError>, credit: String) -> StoreResult<()> {
+        let mut session = session.map_err(|e| match e {
             PlayerError::Start(_) => format!("{e}. {INSTALL}"),
             _ => e.to_string(),
         })?;
         let mut out = io::stdout().lock();
-        writeln!(
-            out,
-            "Playing surah {surah} — {} ({}/{})\n{}",
-            record.reciter, record.provider, record.id, record.attribution
-        )?;
+        writeln!(out, "{credit}")?;
         writeln!(out, "Commands: pause, resume, seek MS, position, quit")?;
         out.flush()?;
 

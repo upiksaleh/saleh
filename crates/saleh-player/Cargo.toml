@@ -3,8 +3,9 @@ name = "saleh-player"
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
-description = "Play a local recitation through mpv on Unix"
+description = "Play local and streamed recitations through mpv on Unix"
 
 [dependencies]
+http = "1"
 serde_json = "1"
 thiserror = "2"

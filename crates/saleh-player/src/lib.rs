@@ -1,4 +1,4 @@
-//! Control playback of one open audio file through mpv JSON IPC on Unix.
+//! Control playback of a local file or HTTPS stream through mpv JSON IPC on Unix.
 //! IPC request handling and session cleanup adapted from quranify-rs v0.1.0
 //! (see LICENSE-quranify-rs).
 #![cfg(unix)]
@@ -46,13 +46,27 @@ pub struct Session {
 impl Session {
     /// Play an open regular file positioned at its beginning.
     pub fn play(file: File, format: AudioFormat, output: Option<&str>) -> Result<Self> {
+        Self::start(Stdio::from(file), "fd://0", format, output)
+    }
+
+    /// Open a caller-selected HTTPS MP3 stream.
+    pub fn stream(url: &http::Uri, output: Option<&str>) -> Result<Self> {
+        if url.scheme_str() != Some("https") || url.authority().is_none() {
+            return Err(PlayerError::Backend(
+                "expected an absolute HTTPS stream URL".into(),
+            ));
+        }
+        Self::start(Stdio::null(), &url.to_string(), AudioFormat::Mp3, output)
+    }
+
+    fn start(input: Stdio, media: &str, format: AudioFormat, output: Option<&str>) -> Result<Self> {
         let (socket, peer) = UnixStream::pair()?;
         socket.set_write_timeout(Some(TIMEOUT))?;
         let demuxer = match format {
             AudioFormat::Wav => "wav",
             AudioFormat::Mp3 => "mp3",
         };
-        // fd 0 holds the checked asset. With terminal output disabled, fd 1
+        // Local playback uses fd 0 for the checked asset. With terminal output disabled, fd 1
         // carries only IPC. mpv exits when the controlling socket closes.
         let mut command = Command::new("mpv");
         command
@@ -60,6 +74,8 @@ impl Session {
                 "--no-config",
                 "--load-scripts=no",
                 "--ytdl=no",
+                "--tls-verify=yes",
+                "--cache-on-disk=no",
                 "--no-terminal",
                 "--idle=yes",
                 "--no-video",
@@ -76,7 +92,7 @@ impl Session {
             command.arg(format!("--ao={output}"));
         }
         let child = command
-            .stdin(file)
+            .stdin(input)
             .stdout(OwnedFd::from(peer))
             .stderr(Stdio::null())
             .spawn()
@@ -89,8 +105,8 @@ impl Session {
             restarted: false,
             ended: false,
         };
-        session.request(json!(["loadfile", "fd://0", "replace"]))?;
-        let deadline = Instant::now() + TIMEOUT;
+        session.request(json!(["loadfile", media, "replace"]))?;
+        let deadline = Instant::now() + Duration::from_secs(30);
         while !(session.ended || session.loaded && session.restarted) {
             session.message(deadline)?;
         }
