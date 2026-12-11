@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "provider": "saleh-test",
+  "id": "synthetic-example",
+  "revision": "1",
+  "attribution": {
+    "publisher": "Saleh test data",
+    "source_url": "https://example.invalid/saleh-test-data",
+    "license_url": "https://example.invalid/saleh-test-data",
+    "notice": "Numbered synthetic text created for software tests."
+  },
+  "kind": "arabic_text",
+  "language": "ar",
+  "numbering": "kufan",
+  "first_surah": 1,
+  "last_surah": 1,
+  "verses_sha256": "afa7b7f2ac698ca7f06363539286c1ad3e1e0c1ebdf936db4caba6e4a47b7514"
+}

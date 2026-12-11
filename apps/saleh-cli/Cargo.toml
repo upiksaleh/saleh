@@ -1,0 +1,15 @@
+[package]
+name = "saleh-cli"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Read the Quran in a terminal"
+
+[[bin]]
+name = "saleh"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+saleh-reader = { path = "../../crates/saleh-reader", version = "0.1.0" }
+serde_json = "1"
