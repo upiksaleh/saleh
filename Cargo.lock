@@ -784,14 +784,24 @@ dependencies = [
  "fs4",
  "ratatui",
  "rusqlite",
+ "saleh-player",
  "saleh-reader",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "unicode-bidi",
  "unicode-bidi-mirroring",
  "unicode-segmentation",
  "unicode-width 0.2.0",
+]
+
+[[package]]
+name = "saleh-player"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]

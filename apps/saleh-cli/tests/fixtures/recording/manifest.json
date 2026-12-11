@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "provider": "example",
+  "id": "tone-1",
+  "surah": 1,
+  "reciter": "Synthetic tone",
+  "attribution": "Generated test signal, public domain (CC0).",
+  "format": "wav",
+  "sha256": "b640f15ad569505d992451265d9fdaea27ed5cde982cfe5946b3ba0049971487"
+}

@@ -33,6 +33,23 @@ The profile has one active Arabic edition and an optional active translation. `q
 
 Set `SALEH_DATA_DIR` to an absolute directory to use a separate profile. Saleh keeps the installed packages, selections, and bookmarks in that directory, or in the platform's local application data directory by default.
 
+## Play a local recording
+
+On Unix, install mpv on PATH and run `saleh doctor` to see its version and the effective profile directory. To try playback with a 12-second synthetic tone from this checkout, run:
+
+```sh
+cargo build --locked -p saleh-cli
+export SALEH_DATA_DIR="$(mktemp -d)"
+mkdir -p "$SALEH_DATA_DIR/recordings/1"
+cp apps/saleh-cli/tests/fixtures/recording/* "$SALEH_DATA_DIR/recordings/1/"
+target/debug/saleh doctor
+target/debug/saleh --offline quran play 1
+```
+
+Enter one command per line. Use `pause`, `resume`, `seek 3000` (absolute milliseconds), `position`, or `quit`. The reported position comes from mpv. With stdin closed, a playing track runs to the end. Add `--ao=null` to exercise the player silently.
+
+To prepare your own recording, place `manifest.json` and `audio.wav` or `audio.mp3` in `recordings/SURAH/` in the profile. Use the [sample manifest](apps/saleh-cli/tests/fixtures/recording/manifest.json) for its schema. Supply the recording provider, stable item ID, reciter credit, attribution, surah number, format and lowercase SHA-256 of the audio. Saleh verifies that digest before starting mpv and displays the credit from the local manifest.
+
 ## Read from a local edition
 
 Use Rust 1.85 or later. Run the following from the checkout with the directory containing an edition's `manifest.json` and `verses.json`.
@@ -80,7 +97,7 @@ The [synthetic test edition](crates/saleh-reader/tests/fixtures/edition/) illust
 
 ## Development
 
-Building the CLI requires a C toolchain for the bundled SQLite library.
+Building the CLI requires a C toolchain for the bundled SQLite library. Unix playback tests use Python 3 for the substitute player. With mpv on PATH, run the additional IPC test with `cargo test --locked -p saleh-cli --test playback -- --ignored`.
 
 ```sh
 cargo fmt --all -- --check

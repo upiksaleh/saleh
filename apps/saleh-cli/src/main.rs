@@ -1,5 +1,6 @@
 mod bookmarks;
 mod editions;
+mod playback;
 mod profile;
 mod tui;
 
@@ -33,12 +34,14 @@ struct Options {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Show the active profile and audio backend availability.
+    Doctor,
     /// Save and reopen a verse with its selected editions.
     Bookmark {
         #[command(subcommand)]
         command: bookmarks::BookmarkCommand,
     },
-    /// Read Quran text.
+    /// Read or listen to a surah.
     Quran {
         #[command(subcommand)]
         command: QuranCommand,
@@ -47,6 +50,13 @@ enum Command {
 
 #[derive(Subcommand)]
 enum QuranCommand {
+    /// Play a local recording. Enter pause, resume, seek MS, position, or quit.
+    Play {
+        surah: u16,
+        /// Select an mpv audio output (use null for silent playback).
+        #[arg(long, value_name = "DRIVER")]
+        ao: Option<String>,
+    },
     /// Read a surah or an individual ayah from a local edition.
     Read(ReadOptions),
     /// Copy an edition package into the profile and select it for offline reading.
@@ -105,6 +115,7 @@ struct ReadOptions {
 fn main() -> ExitCode {
     let options = Options::parse();
     let result = match options.command {
+        Some(Command::Doctor) => playback::doctor().map_err(operation),
         Some(Command::Quran { command }) => quran(command),
         Some(Command::Bookmark { command }) => bookmarks::run(command),
         None if io::stdin().is_terminal() && io::stdout().is_terminal() => {
@@ -129,6 +140,11 @@ fn main() -> ExitCode {
 
 fn quran(command: QuranCommand) -> Result<Vec<u8>, (u8, String)> {
     match command {
+        QuranCommand::Play { surah, ao } => {
+            let surah = SurahId::try_from(surah).map_err(|error| (2, error.to_string()))?;
+            playback::play(surah, ao.as_deref()).map_err(operation)?;
+            Ok(Vec::new())
+        }
         QuranCommand::Read(options) => read(options),
         QuranCommand::Install { directory } => {
             let library = Library::for_current_profile().map_err(operation)?;

@@ -1,0 +1,10 @@
+[package]
+name = "saleh-player"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Play a local recitation through mpv on Unix"
+
+[dependencies]
+serde_json = "1"
+thiserror = "2"
