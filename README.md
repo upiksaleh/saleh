@@ -1,6 +1,24 @@
 # Saleh
 
-Saleh reads a local Quran edition from the terminal. The `saleh-reader` library exposes the same reader to Rust applications, and `saleh-quran` provides verse references without loading an edition.
+Saleh installs and reads local Quran editions from the terminal. The `saleh-reader` library exposes the reader to Rust applications, and `saleh-quran` provides verse references without loading an edition.
+
+## Install an edition for offline reading
+
+Use `quran install` with a directory containing `manifest.json` and `verses.json`. The command validates the package, copies it into your profile, and makes it active for its kind of text.
+
+```sh
+saleh --offline quran install /path/to/arabic-edition
+saleh --offline quran read 1 --ayah 2 --json
+saleh --offline quran install /path/to/translation
+saleh quran editions
+saleh quran use INSTALLATION_ID
+```
+
+`quran editions` shows the installation ID, selection, edition, revision, surah coverage, and location. `quran use` takes the installation ID from that list. Saleh keeps each installed package in the profile, so you can move its source directory after installation. An update keeps the old package available to bookmarks and for reselection.
+
+The profile has one active Arabic edition and an optional active translation. `quran read` and `bookmark add` use those selections when `--edition` is omitted. Use `--translation DIR` to override the translation for one command, or `--no-translation` to use Arabic alone. If an installed package is missing or damaged, run `quran install` again with the original package to restore it.
+
+Set `SALEH_DATA_DIR` to an absolute directory to use a separate profile. Saleh keeps the installed packages, selections, and bookmarks in that directory, or in the platform's local application data directory by default.
 
 ## Read from a local edition
 
@@ -34,9 +52,9 @@ saleh bookmark list
 saleh --offline bookmark open morning --json
 ```
 
-Omit `--translation` for an Arabic-only bookmark. Opening a bookmark produces the same verse and attribution as `quran read`. Each name identifies one bookmark. The list shows the original citations even when an edition is unavailable.
+Use `bookmark add morning 1 --ayah 2` to save the same verse with the profile's active editions. Pass `--no-translation` to save only Arabic. Opening a bookmark produces the same verse and attribution as `quran read`. Each name identifies one bookmark. The list shows the original citations even when an edition is unavailable.
 
-Saleh stores bookmarks in `bookmarks.sqlite3` in the user's local application data directory. Set `SALEH_DATA_DIR` to an absolute directory to use a separate profile. The bookmark records the verse address, absolute edition directories, provider IDs, edition IDs and revisions. If a package moves or is replaced, restore the saved revision at its original location to read it again.
+Saleh stores bookmarks in `bookmarks.sqlite3` in the profile. A bookmark records the verse address and edition identities, and opens the package revisions used when it was saved. For a bookmark made with `--edition DIR` or `--translation DIR`, restore that revision at its original location if the external package moves or is replaced.
 
 ## Edition format
 

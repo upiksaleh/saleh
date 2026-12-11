@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::io;
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -9,6 +10,23 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 pub use saleh_quran::{ReferenceError, SurahId, VerseNumbering, VerseRef};
+
+/// The kind of text contained in an edition package.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EditionKind {
+    ArabicText,
+    Translation,
+}
+
+impl EditionKind {
+    /// Returns the kind as written in the package manifest.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ArabicText => "arabic_text",
+            Self::Translation => "translation",
+        }
+    }
+}
 
 /// The source and copyright information accompanying an edition.
 #[derive(Debug, Deserialize, Serialize)]
@@ -100,24 +118,34 @@ pub enum ReaderError {
 #[derive(Debug)]
 pub struct Reader {
     edition: Edition,
+    kind: EditionKind,
     translator: Option<String>,
-    first_surah: SurahId,
+    coverage: RangeInclusive<SurahId>,
+    manifest_sha256: String,
     surahs: Vec<Surah>,
 }
 
 impl Reader {
     /// Opens a local Arabic text edition.
     pub fn open(directory: impl AsRef<Path>) -> Result<Self, ReaderError> {
-        Self::open_kind(directory.as_ref(), "arabic_text")
+        Self::open_kind(directory.as_ref(), Some(EditionKind::ArabicText))
     }
 
     /// Opens a local translation. Pass a verse reference from the Arabic reader
     /// to this reader's `verse` method to read the corresponding translation.
     pub fn open_translation(directory: impl AsRef<Path>) -> Result<Self, ReaderError> {
-        Self::open_kind(directory.as_ref(), "translation")
+        Self::open_kind(directory.as_ref(), Some(EditionKind::Translation))
     }
 
-    fn open_kind(directory: &Path, kind: &'static str) -> Result<Self, ReaderError> {
+    /// Opens and validates a local package using the kind declared in its manifest.
+    pub fn open_package(directory: impl AsRef<Path>) -> Result<Self, ReaderError> {
+        Self::open_kind(directory.as_ref(), None)
+    }
+
+    fn open_kind(
+        directory: &Path,
+        expected_kind: Option<EditionKind>,
+    ) -> Result<Self, ReaderError> {
         let manifest_path = directory.join("manifest.json");
         let manifest_json = read_file(&manifest_path)?;
         let header: ManifestHeader = decode(&manifest_json, &manifest_path)?;
@@ -128,7 +156,7 @@ impl Reader {
         }
 
         let manifest: Manifest = decode(&manifest_json, &manifest_path)?;
-        let numbering = manifest.validate(kind)?;
+        let (kind, numbering) = manifest.validate(expected_kind)?;
         let first_surah = SurahId::try_from(manifest.first_surah)?;
         let last_surah = SurahId::try_from(manifest.last_surah)?;
         if first_surah > last_surah {
@@ -143,6 +171,7 @@ impl Reader {
         let verses = decode(&verses_json, &verses_path)?;
         let surahs = load_surahs(verses, numbering, first_surah, last_surah)?;
         Ok(Self {
+            kind,
             translator: manifest.translator,
             edition: Edition {
                 provider: manifest.provider,
@@ -152,13 +181,29 @@ impl Reader {
                 numbering,
                 attribution: manifest.attribution,
             },
-            first_surah,
+            coverage: first_surah..=last_surah,
+            manifest_sha256: format!("{:x}", Sha256::digest(&manifest_json)),
             surahs,
         })
     }
 
     pub fn edition(&self) -> &Edition {
         &self.edition
+    }
+
+    /// Returns the kind of text in the validated package.
+    pub fn kind(&self) -> EditionKind {
+        self.kind
+    }
+
+    /// Returns the inclusive range of complete surahs available in the edition.
+    pub fn coverage(&self) -> RangeInclusive<SurahId> {
+        self.coverage.clone()
+    }
+
+    /// Returns the lowercase SHA-256 digest of the validated manifest's exact bytes.
+    pub fn manifest_sha256(&self) -> &str {
+        &self.manifest_sha256
     }
 
     /// The translator credited by a translation edition.
@@ -168,7 +213,7 @@ impl Reader {
 
     pub fn surah(&self, id: SurahId) -> Result<&Surah, ReaderError> {
         id.number()
-            .checked_sub(self.first_surah.number())
+            .checked_sub(self.coverage.start().number())
             .and_then(|offset| self.surahs.get(usize::from(offset)))
             .ok_or(ReaderError::SurahUnavailable { surah: id })
     }
@@ -204,7 +249,10 @@ struct Manifest {
 }
 
 impl Manifest {
-    fn validate(&self, expected_kind: &str) -> Result<VerseNumbering, ReaderError> {
+    fn validate(
+        &self,
+        expected_kind: Option<EditionKind>,
+    ) -> Result<(EditionKind, VerseNumbering), ReaderError> {
         let numbering = match self.numbering.as_str() {
             "kufan" => VerseNumbering::Kufan,
             _ => {
@@ -225,13 +273,19 @@ impl Manifest {
                 return Err(ReaderError::InvalidMetadata { field });
             }
         }
-        if self.kind != expected_kind {
+        let kind = match self.kind.as_str() {
+            "arabic_text" => EditionKind::ArabicText,
+            "translation" => EditionKind::Translation,
+            _ => return Err(ReaderError::InvalidMetadata { field: "kind" }),
+        };
+        if expected_kind.is_some_and(|expected| expected != kind) {
             return Err(ReaderError::InvalidMetadata { field: "kind" });
         }
-        if !valid_text(&self.language) || (self.kind == "arabic_text" && self.language != "ar") {
+        if !valid_text(&self.language) || (kind == EditionKind::ArabicText && self.language != "ar")
+        {
             return Err(ReaderError::InvalidMetadata { field: "language" });
         }
-        if self.kind == "translation" && !self.translator.as_deref().is_some_and(valid_text) {
+        if kind == EditionKind::Translation && !self.translator.as_deref().is_some_and(valid_text) {
             return Err(ReaderError::InvalidMetadata {
                 field: "translator",
             });
@@ -256,7 +310,7 @@ impl Manifest {
                 field: "verses_sha256",
             });
         }
-        Ok(numbering)
+        Ok((kind, numbering))
     }
 }
 

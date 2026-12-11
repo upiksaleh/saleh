@@ -1,0 +1,31 @@
+use std::error::Error;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use directories::ProjectDirs;
+
+pub(crate) type StoreResult<T> = Result<T, Box<dyn Error>>;
+
+pub(crate) fn data_directory() -> StoreResult<PathBuf> {
+    if let Some(path) = std::env::var_os("SALEH_DATA_DIR") {
+        let path = PathBuf::from(path);
+        if !path.is_absolute() {
+            return Err("SALEH_DATA_DIR must be an absolute path".into());
+        }
+        return Ok(path);
+    }
+    let dirs =
+        ProjectDirs::from("", "", "Saleh").ok_or("cannot locate the user's data directory")?;
+    Ok(dirs.data_local_dir().to_owned())
+}
+
+pub(crate) fn create_directory(path: &Path) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.recursive(true).create(path)
+}

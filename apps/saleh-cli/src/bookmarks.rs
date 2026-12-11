@@ -1,18 +1,15 @@
-use std::error::Error;
 use std::ffi::OsString;
 use std::fmt;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use clap::Subcommand;
-use directories::ProjectDirs;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
-use saleh_reader::{Reader, ReaderError, SurahId};
+use saleh_reader::{EditionKind, Reader, ReaderError, SurahId};
 use serde::{Deserialize, Serialize};
 
-use crate::{EditionPaths, render_read, verse_for_ayah};
-
-type StoreResult<T> = Result<T, Box<dyn Error>>;
+use crate::editions::EditionSource;
+use crate::profile::{StoreResult, create_directory, data_directory};
+use crate::{EditionPaths, operation, render_read, verse_for_ayah};
 
 #[derive(Subcommand)]
 pub(crate) enum BookmarkCommand {
@@ -52,16 +49,15 @@ struct SavedEdition {
     revision: String,
     // OsString preserves paths with non-Unicode names on the local platform.
     directory: OsString,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    manifest_sha256: Option<String>,
 }
 
 type OpenReader = fn(&Path) -> Result<Reader, ReaderError>;
 
 impl SavedEdition {
-    fn capture(path: &Path, open: OpenReader) -> StoreResult<(Self, Reader)> {
-        let directory = path
-            .canonicalize()
-            .map_err(|e| format!("{}: {e}", path.display()))?;
-        let reader = open(&directory)?;
+    fn capture(source: EditionSource, kind: EditionKind) -> StoreResult<(Self, Reader)> {
+        let (directory, manifest_sha256, reader) = source.open_for_bookmark(kind)?;
         let edition = reader.edition();
         Ok((
             Self {
@@ -69,6 +65,7 @@ impl SavedEdition {
                 id: edition.id.clone(),
                 revision: edition.revision.clone(),
                 directory: directory.into_os_string(),
+                manifest_sha256,
             },
             reader,
         ))
@@ -76,18 +73,28 @@ impl SavedEdition {
 
     fn reopen(&self, open: OpenReader, numbering: &str) -> StoreResult<Reader> {
         let directory = Path::new(&self.directory);
-        let reader = open(directory)?;
+        let restore = || {
+            if self.manifest_sha256.is_some() {
+                format!("reinstall {self} with `saleh quran install DIR` to open this bookmark")
+            } else {
+                format!(
+                    "restore {self} at {} to open this bookmark",
+                    directory.display()
+                )
+            }
+        };
+        let reader = open(directory).map_err(|error| format!("{error}\n{}", restore()))?;
         let edition = reader.edition();
         if self.provider != edition.provider
             || self.id != edition.id
             || self.revision != edition.revision
             || numbering != edition.numbering.as_str()
+            || self
+                .manifest_sha256
+                .as_deref()
+                .is_some_and(|digest| digest != reader.manifest_sha256())
         {
-            return Err(format!(
-                "restore {self} at {} to open this bookmark",
-                directory.display()
-            )
-            .into());
+            return Err(restore().into());
         }
         Ok(reader)
     }
@@ -126,19 +133,6 @@ impl fmt::Display for Bookmark {
     }
 }
 
-fn data_directory() -> StoreResult<PathBuf> {
-    if let Some(path) = std::env::var_os("SALEH_DATA_DIR") {
-        let path = PathBuf::from(path);
-        if !path.is_absolute() {
-            return Err("SALEH_DATA_DIR must be an absolute path".into());
-        }
-        return Ok(path);
-    }
-    let dirs =
-        ProjectDirs::from("", "", "Saleh").ok_or("cannot locate the user's data directory")?;
-    Ok(dirs.data_local_dir().to_owned())
-}
-
 fn schema_version(connection: &Connection) -> StoreResult<u32> {
     Ok(connection.pragma_query_value(None, "user_version", |row| row.get(0))?)
 }
@@ -151,15 +145,7 @@ fn check_version(version: u32) -> StoreResult<()> {
 }
 
 fn save(database: &Path, name: &str, bookmark: &Bookmark) -> StoreResult<()> {
-    let mut builder = fs::DirBuilder::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    builder
-        .recursive(true)
-        .create(database.parent().ok_or("missing data directory")?)?;
+    create_directory(database.parent().ok_or("missing data directory")?)?;
     let mut connection = Connection::open(database)?;
     let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     match schema_version(&tx)? {
@@ -225,10 +211,6 @@ fn list(database: &Path) -> StoreResult<Vec<u8>> {
     Ok(output.into_bytes())
 }
 
-fn operation(error: impl fmt::Display) -> (u8, String) {
-    (1, error.to_string())
-}
-
 pub(crate) fn run(command: BookmarkCommand) -> Result<Vec<u8>, (u8, String)> {
     let database = data_directory()
         .map_err(operation)?
@@ -242,14 +224,13 @@ pub(crate) fn run(command: BookmarkCommand) -> Result<Vec<u8>, (u8, String)> {
             paths,
         } => {
             let id = SurahId::try_from(surah).map_err(|e| (2, e.to_string()))?;
+            let (arabic, translation) = paths.resolve().map_err(operation)?;
             let (arabic, reader) =
-                SavedEdition::capture(&paths.edition, |p| Reader::open(p)).map_err(operation)?;
+                SavedEdition::capture(arabic, EditionKind::ArabicText).map_err(operation)?;
             let reference = verse_for_ayah(&reader, id, ayah)?.reference();
-            let translation = paths
-                .translation
-                .map(|path| -> StoreResult<_> {
-                    let (saved, reader) =
-                        SavedEdition::capture(&path, |p| Reader::open_translation(p))?;
+            let translation = translation
+                .map(|source| -> StoreResult<_> {
+                    let (saved, reader) = SavedEdition::capture(source, EditionKind::Translation)?;
                     reader.verse(reference)?;
                     Ok(saved)
                 })

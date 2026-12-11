@@ -1,12 +1,18 @@
 mod bookmarks;
+mod editions;
+mod profile;
 
+use std::fmt;
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, ColorChoice, CommandFactory, Parser, Subcommand};
-use saleh_reader::{Edition, Reader, SurahId, Verse, VerseRef};
+use saleh_reader::{Edition, EditionKind, Reader, SurahId, Verse, VerseRef};
 use serde_json::json;
+
+use editions::{EditionSource, Library};
+use profile::StoreResult;
 
 #[derive(Parser)]
 #[command(name = "saleh", version, color = ColorChoice::Never)]
@@ -36,16 +42,44 @@ enum Command {
 enum QuranCommand {
     /// Read a surah or an individual ayah from a local edition.
     Read(ReadOptions),
+    /// Copy an edition package into the profile and select it for offline reading.
+    Install {
+        #[arg(value_name = "DIR")]
+        directory: PathBuf,
+    },
+    /// List installed editions and their installation IDs.
+    Editions,
+    /// Select an installed Arabic edition or translation.
+    Use {
+        #[arg(value_parser = clap::value_parser!(i64).range(1..))]
+        installation_id: i64,
+    },
 }
 
 #[derive(Args)]
 struct EditionPaths {
-    /// Directory containing the Arabic edition manifest and verses.
-    #[arg(long)]
-    edition: PathBuf,
-    /// Include the translation from this local edition directory.
+    /// Read from this directory instead of the active Arabic edition.
+    #[arg(long, value_name = "DIR")]
+    edition: Option<PathBuf>,
+    /// Read the translation from this directory.
     #[arg(long, value_name = "DIR")]
     translation: Option<PathBuf>,
+    /// Read without the active translation.
+    #[arg(long, conflicts_with = "translation")]
+    no_translation: bool,
+}
+
+impl EditionPaths {
+    fn resolve(self) -> StoreResult<(EditionSource, Option<EditionSource>)> {
+        let translation = self.translation.map(EditionSource::Directory);
+        if let Some(edition) = self.edition {
+            return Ok((EditionSource::Directory(edition), translation));
+        }
+        let library = Library::for_current_profile()?;
+        let include_translation = translation.is_none() && !self.no_translation;
+        let (arabic, installed_translation) = library.active_sources(include_translation)?;
+        Ok((arabic, translation.or(installed_translation)))
+    }
 }
 
 #[derive(Args)]
@@ -63,9 +97,7 @@ struct ReadOptions {
 
 fn main() -> ExitCode {
     let result = match Options::parse().command {
-        Some(Command::Quran {
-            command: QuranCommand::Read(options),
-        }) => read(options),
+        Some(Command::Quran { command }) => quran(command),
         Some(Command::Bookmark { command }) => bookmarks::run(command),
         None => return finish_output(Options::command().print_help()),
     };
@@ -78,9 +110,35 @@ fn main() -> ExitCode {
     }
 }
 
+fn quran(command: QuranCommand) -> Result<Vec<u8>, (u8, String)> {
+    match command {
+        QuranCommand::Read(options) => read(options),
+        QuranCommand::Install { directory } => {
+            let library = Library::for_current_profile().map_err(operation)?;
+            let edition = library.install(&directory).map_err(|error| {
+                operation(format!(
+                    "cannot install edition from {}: {error}",
+                    directory.display()
+                ))
+            })?;
+            Ok(format!("Available offline\n{edition}\n").into_bytes())
+        }
+        QuranCommand::Editions => Library::for_current_profile()
+            .and_then(|library| library.list())
+            .map_err(operation),
+        QuranCommand::Use { installation_id } => {
+            let edition = Library::for_current_profile()
+                .and_then(|library| library.select(installation_id))
+                .map_err(operation)?;
+            Ok(format!("Selected edition\n{edition}\n").into_bytes())
+        }
+    }
+}
+
 fn read(options: ReadOptions) -> Result<Vec<u8>, (u8, String)> {
     let surah = SurahId::try_from(options.surah).map_err(|error| (2, error.to_string()))?;
-    let reader = Reader::open(options.paths.edition).map_err(|error| (1, error.to_string()))?;
+    let (arabic, translation) = options.paths.resolve().map_err(operation)?;
+    let reader = arabic.open(EditionKind::ArabicText).map_err(operation)?;
     let verses = if let Some(ayah) = options.ayah {
         std::slice::from_ref(verse_for_ayah(&reader, surah, ayah)?)
     } else {
@@ -89,10 +147,8 @@ fn read(options: ReadOptions) -> Result<Vec<u8>, (u8, String)> {
             .map_err(|error| (1, error.to_string()))?
             .verses()
     };
-    let translation = options
-        .paths
-        .translation
-        .map(Reader::open_translation)
+    let translation = translation
+        .map(|source| source.open(EditionKind::Translation))
         .transpose()
         .map_err(|error| (1, format!("cannot read translation: {error}")))?;
     render_read(
@@ -213,6 +269,10 @@ fn render_json(
         });
     }
     document
+}
+
+fn operation(error: impl fmt::Display) -> (u8, String) {
+    (1, error.to_string())
 }
 
 fn finish_output(result: io::Result<()>) -> ExitCode {
