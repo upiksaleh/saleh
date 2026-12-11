@@ -26,12 +26,74 @@ fn reads_one_verse_offline_with_edition_attribution() {
     assert_eq!(document["numbering"], "kufan");
     assert_eq!(document["edition_id"], "synthetic-example");
     assert_eq!(document["revision"], "1");
+    assert!(document.get("translation").is_none());
     assert_eq!(document["surah"], 1);
     assert_eq!(document["attribution"]["publisher"], "Saleh test data");
     assert_eq!(
         document["verses"],
         json!([{ "ayah": 2, "text": "نَصٌّ تَجْرِيبِيٌّ 2" }])
     );
+}
+
+#[test]
+fn includes_the_selected_translation_for_each_requested_verse() {
+    let translation = fixture().with_file_name("translation-b");
+    let path = translation.to_str().unwrap();
+    for (args, ayahs) in [
+        (
+            vec!["--translation", path, "--json"],
+            (1..=7).collect::<Vec<_>>(),
+        ),
+        (
+            vec!["--translation", path, "--ayah", "2", "--json"],
+            vec![2],
+        ),
+    ] {
+        let output = read(&fixture(), &args);
+        assert!(output.status.success());
+        let doc: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(doc["edition_id"], "synthetic-example");
+        let metadata = &doc["translation"];
+        assert_eq!(metadata["edition_id"], "translation-b");
+        assert_eq!(metadata["revision"], "2");
+        assert_eq!(metadata["language"], "id");
+        assert_eq!(metadata["translator"], "Example translator B");
+        assert_eq!(metadata["attribution"]["publisher"], "Example publisher B");
+        let expected: Vec<_> = ayahs
+            .into_iter()
+            .map(|ayah| {
+                json!({
+                    "ayah": ayah, "text": format!("نَصٌّ تَجْرِيبِيٌّ {ayah}"),
+                    "translation": format!("Contoh B ayat {ayah}")
+                })
+            })
+            .collect();
+        assert_eq!(doc["verses"], json!(expected));
+    }
+    let output = read(&fixture(), &["--translation", path, "--ayah", "2"]);
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.starts_with("نَصٌّ تَجْرِيبِيٌّ 2\nContoh B ayat 2\n"));
+    for credit in [
+        "Saleh test data",
+        "translation-b",
+        "Example translator B",
+        "Example publisher B",
+        "Synthetic edition B",
+    ] {
+        assert!(text.contains(credit));
+    }
+}
+
+#[test]
+fn translation_failure_leaves_stdout_empty() {
+    let output = read(
+        &fixture(),
+        &["--translation", fixture().to_str().unwrap(), "--json"],
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("translation"));
 }
 
 #[test]

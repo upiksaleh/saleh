@@ -26,6 +26,57 @@ fn reads_verse_from_local_edition() {
 }
 
 #[test]
+fn switching_between_indonesian_editions_preserves_the_verse_reference() {
+    let arabic = Reader::open(fixture()).unwrap();
+    let surah = SurahId::try_from(1).unwrap();
+    let reference = arabic.surah(surah).unwrap().verses()[1].reference();
+    for (label, revision) in [("A", "1"), ("B", "2"), ("A", "1")] {
+        let id = format!("translation-{}", label.to_lowercase());
+        let reader = Reader::open_translation(fixture().with_file_name(&id)).unwrap();
+        let edition = reader.edition();
+        let verse = reader.verse(reference).unwrap();
+        assert_eq!(verse.reference(), reference);
+        assert_eq!(verse.text(), format!("Contoh {label} ayat 2"));
+        assert_eq!(edition.language, "id");
+        assert_eq!(edition.provider, "saleh-test");
+        assert_eq!(edition.id, id);
+        assert_eq!(edition.revision, revision);
+        assert_eq!(
+            edition.attribution.publisher,
+            format!("Example publisher {label}")
+        );
+        assert_eq!(
+            reader.translator().unwrap(),
+            format!("Example translator {label}")
+        );
+    }
+}
+
+#[test]
+fn requires_the_requested_edition_kind_and_translator_credit() {
+    let translation = fixture().with_file_name("translation-b");
+    assert!(matches!(
+        Reader::open(&translation),
+        Err(ReaderError::InvalidMetadata { field: "kind" })
+    ));
+    assert!(matches!(
+        Reader::open_translation(fixture()),
+        Err(ReaderError::InvalidMetadata { field: "kind" })
+    ));
+    let directory = tempfile::tempdir().unwrap();
+    let mut manifest: Value =
+        serde_json::from_slice(&fs::read(translation.join("manifest.json")).unwrap()).unwrap();
+    manifest.as_object_mut().unwrap().remove("translator");
+    fs::write(directory.path().join("manifest.json"), manifest.to_string()).unwrap();
+    assert!(matches!(
+        Reader::open_translation(directory.path()),
+        Err(ReaderError::InvalidMetadata {
+            field: "translator"
+        })
+    ));
+}
+
+#[test]
 fn rejects_out_of_range_references() {
     let first = SurahId::try_from(1).unwrap();
     assert!(matches!(

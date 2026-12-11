@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "provider": "saleh-test",
+  "id": "translation-b",
+  "revision": "2",
+  "attribution": {
+    "publisher": "Example publisher B",
+    "source_url": "https://example.invalid/saleh-test-data",
+    "license_url": "https://example.invalid/saleh-test-data",
+    "notice": "Synthetic edition B, created for software tests and freely redistributable."
+  },
+  "kind": "translation",
+  "language": "id",
+  "numbering": "kufan",
+  "first_surah": 1,
+  "last_surah": 1,
+  "verses_sha256": "d51c4056577f920c3c98d430e71b37864e9bee4f6bc030b8b4a6f5f92963d81e",
+  "translator": "Example translator B"
+}

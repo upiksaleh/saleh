@@ -100,14 +100,24 @@ pub enum ReaderError {
 #[derive(Debug)]
 pub struct Reader {
     edition: Edition,
+    translator: Option<String>,
     first_surah: SurahId,
     surahs: Vec<Surah>,
 }
 
 impl Reader {
-    /// Opens the edition in the specified local directory.
+    /// Opens a local Arabic text edition.
     pub fn open(directory: impl AsRef<Path>) -> Result<Self, ReaderError> {
-        let directory = directory.as_ref();
+        Self::open_kind(directory.as_ref(), "arabic_text")
+    }
+
+    /// Opens a local translation. Pass a verse reference from the Arabic reader
+    /// to this reader's `verse` method to read the corresponding translation.
+    pub fn open_translation(directory: impl AsRef<Path>) -> Result<Self, ReaderError> {
+        Self::open_kind(directory.as_ref(), "translation")
+    }
+
+    fn open_kind(directory: &Path, kind: &'static str) -> Result<Self, ReaderError> {
         let manifest_path = directory.join("manifest.json");
         let manifest_json = read_file(&manifest_path)?;
         let header: ManifestHeader = decode(&manifest_json, &manifest_path)?;
@@ -118,7 +128,7 @@ impl Reader {
         }
 
         let manifest: Manifest = decode(&manifest_json, &manifest_path)?;
-        let numbering = manifest.validate()?;
+        let numbering = manifest.validate(kind)?;
         let first_surah = SurahId::try_from(manifest.first_surah)?;
         let last_surah = SurahId::try_from(manifest.last_surah)?;
         if first_surah > last_surah {
@@ -133,6 +143,7 @@ impl Reader {
         let verses = decode(&verses_json, &verses_path)?;
         let surahs = load_surahs(verses, numbering, first_surah, last_surah)?;
         Ok(Self {
+            translator: manifest.translator,
             edition: Edition {
                 provider: manifest.provider,
                 id: manifest.id,
@@ -148,6 +159,11 @@ impl Reader {
 
     pub fn edition(&self) -> &Edition {
         &self.edition
+    }
+
+    /// The translator credited by a translation edition.
+    pub fn translator(&self) -> Option<&str> {
+        self.translator.as_deref()
     }
 
     pub fn surah(&self, id: SurahId) -> Result<&Surah, ReaderError> {
@@ -178,6 +194,7 @@ struct Manifest {
     id: String,
     revision: String,
     kind: String,
+    translator: Option<String>,
     language: String,
     numbering: String,
     first_surah: u16,
@@ -187,7 +204,7 @@ struct Manifest {
 }
 
 impl Manifest {
-    fn validate(&self) -> Result<VerseNumbering, ReaderError> {
+    fn validate(&self, expected_kind: &str) -> Result<VerseNumbering, ReaderError> {
         let numbering = match self.numbering.as_str() {
             "kufan" => VerseNumbering::Kufan,
             _ => {
@@ -208,11 +225,16 @@ impl Manifest {
                 return Err(ReaderError::InvalidMetadata { field });
             }
         }
-        if self.kind != "arabic_text" {
+        if self.kind != expected_kind {
             return Err(ReaderError::InvalidMetadata { field: "kind" });
         }
-        if self.language != "ar" {
+        if !valid_text(&self.language) || (self.kind == "arabic_text" && self.language != "ar") {
             return Err(ReaderError::InvalidMetadata { field: "language" });
+        }
+        if self.kind == "translation" && !self.translator.as_deref().is_some_and(valid_text) {
+            return Err(ReaderError::InvalidMetadata {
+                field: "translator",
+            });
         }
         let notice = &self.attribution.notice;
         if notice.trim().is_empty()

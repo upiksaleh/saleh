@@ -12,6 +12,16 @@ cargo run --locked -p saleh-cli -- --offline quran read 1 --edition /path/to/edi
 
 Leave out `--ayah` to read the entire surah. Leave out `--json` for plain text with source attribution. Reading uses files from the specified directory and works offline.
 
+Add `--translation DIR` to read a translation alongside the Arabic text. Try the synthetic examples from the checkout:
+
+```sh
+fixtures=crates/saleh-reader/tests/fixtures
+cargo run --locked -p saleh-cli -- --offline quran read 1 --ayah 2 \
+  --edition "$fixtures/edition" --translation "$fixtures/translation-a" --json
+```
+
+Select `translation-b` to read the same verse from another Indonesian edition. With a translation selected, the JSON document includes its provider, edition ID, revision, language, translator and attribution under `translation`. Each verse keeps its Arabic `text` and includes a `translation` string.
+
 ## Edition format
 
 The [synthetic test edition](crates/saleh-reader/tests/fixtures/edition/) illustrates the format. Its placeholder text is for software tests only.
@@ -19,6 +29,7 @@ The [synthetic test edition](crates/saleh-reader/tests/fixtures/edition/) illust
 - `manifest.json` uses `schema_version` `1`. It records `provider`, `id`, `revision`, `kind` (`arabic_text`), `language` (`ar`), `numbering` (`kufan`), inclusive `first_surah` and `last_surah` chapter numbers, and the lowercase `verses_sha256` digest for the exact bytes of `verses.json`.
 - `attribution` in the manifest contains `publisher`, `source_url`, `license_url`, and `notice`. Include the source's required credit and notice when preparing an edition.
 - `verses.json` contains an array of objects with `surah`, `ayah`, and `text`. Supply the complete surahs in the declared range and preserve source order and text.
+- Translation packages use the same schema and integrity checks. Set `kind` to `translation`, set `language` to the translation language, and give the translator's credit in the top-level `translator` field. The translation must cover the requested surah and use matching verse numbering. In Rust, open the two directories with `Reader::open` and `Reader::open_translation`, then pass the Arabic verse's `reference()` to the translation reader's `verse` method.
 
 ## Development
 
