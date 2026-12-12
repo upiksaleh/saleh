@@ -314,6 +314,24 @@ def check_global_keys(binary, profile):
         term.quit()
 
 
+def check_keys_after_playback(binary, profile):
+    env = prepare_local(binary, profile)
+    install_long_list(binary, env, profile)
+    with Terminal(binary, env, mouse=False) as term:
+        term.expect("› Library")
+        term.send(b"l")
+        term.expect("Synthetic tone")
+        # Keys sent while the recording starts belong to the page the player returns to.
+        term.send(b"\r\x1b[B")
+        term.expect("▌  002  Al-Baqarah")
+        term.expect("Playing")
+        term.send(b"\r")
+        term.expect("› Al-Baqarah 2:1")
+        term.expect("Playing")
+        assert not any("Paused" in line for line in term.screen.lines())
+        term.quit()
+
+
 def read_verse(ayah):
     verses = json.loads((EDITIONS / "edition/verses.json").read_text())
     return verses[ayah - 1]["text"]
@@ -721,6 +739,8 @@ if __name__ == "__main__":
             check_download(binary, profile, sys.argv[3:])
         elif mode == "keys":
             check_global_keys(binary, profile)
+        elif mode == "after-playback":
+            check_keys_after_playback(binary, profile)
         elif mode == "keyboard":
             check_keyboard(binary, profile)
         elif mode == "mouse":

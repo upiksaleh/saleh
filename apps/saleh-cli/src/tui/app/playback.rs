@@ -60,6 +60,7 @@ impl App {
             {
                 browser.resume(record, &self.messages);
             }
+            self.detach_starting_playback();
         }
         Ok(())
     }
