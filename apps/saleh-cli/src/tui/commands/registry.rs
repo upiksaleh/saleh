@@ -255,6 +255,9 @@ commands! {
     |context| context.reader() && context.free_reading(); &[plain(Char('t'))];
     Command(effect!(app => app.choose_edition_dialog(true)?)); selection,
 
+    ResumeReading: "library.resume-reading", "command-resume-reading", Read, 0;
+    CommandContext::resume_reading; &[]; Command(effect!(app => app.resume_reading()?)),
+
     Ayahs: "reader.ayahs", "ayahs", Read, 0;
     |context| context.reader() && context.free_reading(); &[];
     Command(effect!(app => app.ayahs_dialog())),

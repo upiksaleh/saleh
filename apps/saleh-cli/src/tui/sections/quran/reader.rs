@@ -4,7 +4,7 @@ use crossterm::event::KeyCode;
 use ratatui::{layout::Rect, text::Line};
 use saleh_reader::{EditionKind, SurahId, Verse};
 
-use crate::bookmarks::{Bookmarks, OpenedEdition};
+use crate::bookmarks::{Bookmarks, LastRead, OpenedEdition};
 use crate::editions::Library;
 use crate::profile::StoreResult;
 use crate::tui::commands::CommandId;
@@ -53,6 +53,27 @@ impl Reading {
             ayahs: ListCursor::new(Some(0)),
             scroll: Scroll::default(),
         })
+    }
+
+    /// Opens the last reading position in the editions it was read in, or in
+    /// the active editions when those are no longer installed.
+    pub fn open_last(last: &LastRead, library: &Library) -> StoreResult<Self> {
+        let (surah, ayah) = (last.verse.surah(), last.verse.ayah());
+        let mut reading = match last.reopen() {
+            Ok(opened) => Self {
+                arabic: opened.arabic,
+                translation: opened.translation,
+                translation_error: None,
+                surah: opened.reference.surah(),
+                ayah: 1,
+                bookmark: None,
+                ayahs: ListCursor::new(Some(0)),
+                scroll: Scroll::default(),
+            },
+            Err(_) => Self::open(library, SurahId::try_from(surah)?)?,
+        };
+        reading.set_ayah(ayah);
+        Ok(reading)
     }
 
     pub fn open_bookmark(bookmarks: &Bookmarks, name: &str) -> StoreResult<Self> {

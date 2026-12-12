@@ -25,6 +25,7 @@ pub(super) enum Screen {
         filterable: bool,
         selected: bool,
         searching: bool,
+        resumable: bool,
     },
     Reader {
         free: bool,
@@ -79,6 +80,7 @@ impl CommandContext {
                 filterable: home.has_surahs(),
                 selected: home.selected().is_some(),
                 searching: home.query().is_some(),
+                resumable: home.resume().is_some(),
             },
             Page::Reading(_) => Screen::Reader {
                 free: page.free_reading(),
@@ -140,6 +142,7 @@ impl CommandContext {
             filterable: false,
             selected: false,
             searching: false,
+            resumable: false,
         }];
         for selected in [false, true] {
             screens.extend([
@@ -147,11 +150,13 @@ impl CommandContext {
                     filterable: true,
                     selected,
                     searching: false,
+                    resumable: selected,
                 },
                 Screen::Library {
                     filterable: true,
                     selected,
                     searching: true,
+                    resumable: false,
                 },
                 Screen::Reader { free: selected },
                 Screen::Saved { selected },
@@ -234,6 +239,17 @@ impl CommandContext {
 
     pub(super) fn library(&self) -> bool {
         self.page() && matches!(self.screen, Screen::Library { .. })
+    }
+
+    pub(super) fn resume_reading(&self) -> bool {
+        self.library()
+            && matches!(
+                self.screen,
+                Screen::Library {
+                    resumable: true,
+                    ..
+                }
+            )
     }
 
     pub(super) fn filter(&self) -> bool {

@@ -210,6 +210,17 @@ impl App {
         Ok(())
     }
 
+    pub(in crate::tui) fn resume_reading(&mut self) -> StoreResult<()> {
+        let Some(last) = self.bookmarks.last_read()? else {
+            return Ok(());
+        };
+        let reading = Reading::open_last(&last, &self.library)?;
+        self.pages
+            .push(Layer::new(Page::Reading(Box::new(reading))));
+        self.invalidate_frame();
+        Ok(())
+    }
+
     pub(in crate::tui) fn filter_library(&mut self) {
         let focus = self.requested_focus();
         if let Page::Home(home) = self.page_mut() {

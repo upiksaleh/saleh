@@ -8,12 +8,12 @@ mod playback;
 mod terminal;
 
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use saleh_reader::VerseRef;
+use saleh_reader::{SurahId, VerseRef};
 
 use crate::audio_library::{AudioLibrary, PlaybackRecord};
-use crate::bookmarks::Bookmarks;
+use crate::bookmarks::{Bookmark, Bookmarks};
 use crate::editions::Library;
 use crate::playback::{Playback, SeekInfo};
 use crate::profile::StoreResult;
@@ -22,7 +22,11 @@ use super::commands::{CommandContext, Keymap};
 use super::hit::{Focus, FrameMap, Layer, Pointer};
 use super::messages::{Language, Messages};
 use super::player::PlayerView;
-use super::sections::{Page, listen::Browser, quran::Home};
+use super::sections::{
+    Page,
+    listen::Browser,
+    quran::{Home, Resume},
+};
 use super::theme::Theme;
 use super::ui::{dialog::Dialog, menu::Menu, toast::Toast};
 
@@ -72,6 +76,9 @@ pub(super) struct App {
     last_position: Option<Duration>,
     ayah_marks: Option<Vec<u32>>,
     last_reading: Option<VerseRef>,
+    /// The open verse, saved as the last reading position once it settles.
+    pending_read: Option<PendingRead>,
+    saved_read: Option<(u8, u16)>,
     session: u64,
     seek_info: SeekInfo,
     map: FrameMap,
@@ -109,6 +116,8 @@ impl App {
             last_position,
             ayah_marks: None,
             last_reading: None,
+            pending_read: None,
+            saved_read: None,
             session: 0,
             seek_info: SeekInfo::default(),
             map: FrameMap::default(),
@@ -237,10 +246,100 @@ impl App {
         false
     }
 
+    /// Saves the open verse as the last reading position after it stays put
+    /// for a moment, when the reader closes, and on exit (`force`). Returns
+    /// whether the library's resume card changed.
+    pub(super) fn save_reading_position(&mut self, now: Instant, force: bool) -> bool {
+        let reading = self
+            .pages
+            .iter()
+            .rev()
+            .find_map(|layer| match &layer.content {
+                Page::Reading(reading) => Some(reading),
+                _ => None,
+            });
+        if let Some(reading) = reading {
+            let key = (reading.surah.number(), reading.ayah);
+            if self.saved_read == Some(key) {
+                self.pending_read = None;
+                return false;
+            }
+            if self
+                .pending_read
+                .as_ref()
+                .is_none_or(|read| read.key != key)
+            {
+                self.pending_read = Some(PendingRead {
+                    key,
+                    verse: Bookmark::cite(
+                        reading.verse().reference(),
+                        &reading.arabic,
+                        reading.translation.as_ref(),
+                    ),
+                    since: now,
+                });
+            }
+            let settled = self
+                .pending_read
+                .as_ref()
+                .is_some_and(|read| now.duration_since(read.since) >= READING_SAVE_DELAY);
+            if !force && !settled {
+                return false;
+            }
+        }
+        let Some(read) = self.pending_read.take() else {
+            return false;
+        };
+        let read_at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| {
+                i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
+            });
+        if self.bookmarks.save_last_read(&read.verse, read_at).is_err() {
+            return false;
+        }
+        self.saved_read = Some(read.key);
+        let resume = SurahId::try_from(u16::from(read.key.0))
+            .ok()
+            .map(|surah| Resume {
+                surah,
+                ayah: read.key.1,
+                read_at,
+            });
+        if let Some(Layer {
+            content: Page::Home(home),
+            ..
+        }) = self.pages.first_mut()
+        {
+            home.set_resume(resume);
+        }
+        true
+    }
+
+    #[cfg(test)]
+    pub(super) fn set_clock(&mut self, now: chrono::DateTime<chrono::FixedOffset>) {
+        if let Some(Layer {
+            content: Page::Home(home),
+            ..
+        }) = self.pages.first_mut()
+        {
+            home.set_clock(now);
+        }
+    }
+
     pub(super) fn tick(&mut self) {
         self.tick_playback();
         self.tick_listen();
     }
+}
+
+/// How long a verse stays open before it becomes the last reading position.
+const READING_SAVE_DELAY: Duration = Duration::from_secs(2);
+
+struct PendingRead {
+    key: (u8, u16),
+    verse: Bookmark,
+    since: Instant,
 }
 
 fn last_position(profile: &std::path::Path, record: Option<&PlaybackRecord>) -> Option<Duration> {

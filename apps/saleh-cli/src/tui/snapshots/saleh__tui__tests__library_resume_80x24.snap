@@ -1,0 +1,28 @@
+---
+source: apps/saleh-cli/src/tui/tests.rs
+expression: terminal.backend()
+---
+"  ◆ Saleh Quran · Dengar · Tersimpan  › Pustaka           Luring Ctrl+P Cari ?  "
+"   Lanjutkan  Al-Baqarah 2:255 · kemarin 21.40                       ⏎ lanjut   "
+"                                                                                "
+"   / Cari nama, arti, atau nomor su…  │ 001  Al-Fatihah                ﺔﺤﺗﺎﻔﻟﺍ  "
+"                                      │ Pembukaan · Makkiyah · 7 ayat           "
+"  ▌  1  Al-Fatihah        ♪●    7   ┃ │ ♪ 1 rekaman lokal   ● 1 bookmark        "
+"     2  Al-Baqarah         ●  286   ┃ │                                         "
+"     3  Ali 'Imran            200   ┃ │  Baca ⏎   Dengar l   Aksi a             "
+"     4  An-Nisa               176     │                                         "
+"     5  Al-Ma'idah            120     │ Ayat pertama                            "
+"     6  Al-An'am              165     │                            1 ﻲٌّﺒِﻳﺮِﺠْﺗَ ﺺٌّﻧَ  "
+"     7  Al-A'raf              206     │ Contoh terjemahan ayat 1:1              "
+"     8  Al-Anfal               75     │                                         "
+"     9  At-Tawbah             129     │ Edisi aktif                             "
+"    10  Yunus                 109     │ Arab        Example Uthmani · 1.1       "
+"    11  Hud                   123     │ Terjemahan  Example Translation · ID    "
+"    12  Yusuf                 111     │                                         "
+"    13  Ar-Ra'd                43     │                                         "
+"    14  Ibrahim                52     │                                         "
+"    15  Al-Hijr                99     │                                         "
+"    16  An-Nahl               128     │                                         "
+"    17  Al-Isra               111     │                                         "
+"  ○ Tidak ada tilawah   c Lanjutkan                                             "
+"  Enter buka pilihan   ␣ putar / jeda   l dengarkan surah terpilih   ? bantuan  "

@@ -66,6 +66,7 @@ pub(crate) fn run(
         mouse,
         &interrupted,
     );
+    app.save_reading_position(Instant::now(), true);
     let stopped = app.stop();
     result.and(stopped)
 }
@@ -101,6 +102,7 @@ fn run_terminal(
     while !interrupted.load(Ordering::Relaxed) {
         let now = Instant::now();
         redraw |= app.expire_toast(now);
+        redraw |= app.save_reading_position(now, false);
         if app.ticking() && now.duration_since(last_tick) >= TICK {
             app.tick();
             last_tick = now;

@@ -197,6 +197,14 @@ impl<'f, 'b, 'a> Ui<'f, 'b, 'a> {
         }
     }
 
+    /// Makes a whole row one control that Tab, Enter, and a click reach.
+    pub fn row_control(&mut self, area: Rect, focus: Focus) {
+        if !area.is_empty() {
+            self.map.control(area, focus);
+            self.marks.push((focus, area, Mark::Brackets));
+        }
+    }
+
     /// Lets Tab and the wheel reach a panel that has no title to carry the focus mark.
     pub fn focus_area(&mut self, area: Rect, focus: Focus) {
         if !area.is_empty() {
