@@ -141,6 +141,11 @@ impl Browser {
             .is_some_and(|p| p.action == CommandId::Download)
     }
 
+    /// Whether the pending request starts playback rather than browsing or downloading.
+    pub fn starting_playback(&self) -> bool {
+        !self.downloading() && self.audio_progress().is_some()
+    }
+
     pub fn pending_label(&self) -> Option<&str> {
         self.pending.as_ref().map(|p| p.label.as_str())
     }

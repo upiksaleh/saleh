@@ -22,7 +22,7 @@ use super::commands::{CommandContext, Keymap};
 use super::hit::{Focus, FrameMap, Layer, Pointer};
 use super::messages::{Language, Messages};
 use super::player::PlayerView;
-use super::sections::{Page, quran::Home};
+use super::sections::{Page, listen::Browser, quran::Home};
 use super::theme::Theme;
 use super::ui::{dialog::Dialog, menu::Menu, toast::Toast};
 
@@ -61,6 +61,7 @@ pub(super) struct App {
     dialogs: Vec<Layer<Dialog>>,
     menu: Option<Menu>,
     download: Option<BackgroundDownload>,
+    starting: Option<Browser>,
     messages: Messages,
     keymap: Keymap,
     theme: Theme,
@@ -94,6 +95,7 @@ impl App {
             dialogs: Vec::new(),
             menu: None,
             download: None,
+            starting: None,
             messages: Messages::new(language),
             keymap,
             theme: Theme::default(),
@@ -185,9 +187,14 @@ impl App {
             player,
             last_playback: self.last_playback.as_ref(),
             background_progress: self
-                .download
+                .starting
                 .as_ref()
-                .and_then(|d| d.browser.audio_progress()),
+                .and_then(Browser::audio_progress)
+                .or_else(|| {
+                    self.download
+                        .as_ref()
+                        .and_then(|d| d.browser.audio_progress())
+                }),
             context,
             keymap: &self.keymap,
         }

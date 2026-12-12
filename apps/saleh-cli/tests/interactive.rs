@@ -69,6 +69,12 @@ fn switches_sections_and_themes_and_resumes_playback_from_global_keys() {
 }
 
 #[cfg(unix)]
+#[test]
+fn moves_and_opens_library_selection_while_and_after_playback_starts() {
+    run_listening_test(&["after-playback"]);
+}
+
+#[cfg(unix)]
 fn run_listening_test(args: &[&str]) {
     let output = Command::new("python3")
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/listen_pty.py"))

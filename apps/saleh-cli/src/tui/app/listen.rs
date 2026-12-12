@@ -16,6 +16,7 @@ pub(super) struct BackgroundDownload {
 impl App {
     pub(super) fn listen_ticking(&self) -> bool {
         self.busy()
+            || self.starting.is_some()
             || self
                 .download
                 .as_ref()
@@ -40,6 +41,26 @@ impl App {
                 }
             }
         }
+        if let Some(browser) = &mut self.starting {
+            match browser.poll(&self.messages) {
+                Ok(Outcome::Stay) => (),
+                Ok(Outcome::Failed(message, recovery)) => {
+                    // Reopen the recordings so another one can be chosen.
+                    let browser = self.starting.take().expect("checked above");
+                    self.pages.push(Layer::new(Page::Listen(browser)));
+                    self.invalidate_frame();
+                    self.text_dialog("error", message, recovery);
+                }
+                Ok(outcome) => {
+                    self.starting = None;
+                    self.background_outcome(outcome);
+                }
+                Err(error) => {
+                    self.starting = None;
+                    self.error(error);
+                }
+            }
+        }
         if let Some(download) = &mut self.download {
             match download.browser.poll(&self.messages) {
                 Ok(Outcome::Notify(message)) => self.notify(message),
@@ -55,6 +76,36 @@ impl App {
             download.failure = Some(error);
         }
         self.notify(self.messages.text("download-failed").into_owned());
+    }
+
+    fn background_outcome(&mut self, outcome: Outcome) {
+        match outcome {
+            Outcome::Playing(player) => {
+                self.start_playback(player);
+                self.invalidate_frame();
+            }
+            Outcome::Notify(message) => self.notify(message),
+            Outcome::Stay | Outcome::Close | Outcome::Failed(..) => (),
+        }
+    }
+
+    /// Returns to the previous page while a recording starts, so keys pressed during the wait
+    /// reach that page instead of the recordings it is leaving.
+    pub(super) fn detach_starting_playback(&mut self) {
+        let starting = matches!(
+            &self.current().content,
+            Page::Listen(browser) if browser.starting_playback()
+        );
+        if starting && self.pages.len() > 1 {
+            if let Some(Layer {
+                content: Page::Listen(browser),
+                ..
+            }) = self.pages.pop()
+            {
+                self.starting = Some(browser);
+                self.invalidate_frame();
+            }
+        }
     }
 
     fn listen_outcome(&mut self, outcome: Outcome) {
@@ -83,6 +134,7 @@ impl App {
             let outcome = browser.activate(action, &self.messages, &mut self.playback)?;
             self.invalidate_frame();
             self.listen_outcome(outcome);
+            self.detach_starting_playback();
         }
         Ok(())
     }
