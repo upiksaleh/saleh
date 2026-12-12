@@ -6,7 +6,7 @@ use saleh_reader::{EditionKind, Reader};
 
 use crate::editions::{Installation, Library};
 use crate::profile::StoreResult;
-use crate::tui::commands::Action;
+use crate::tui::commands::CommandId;
 use crate::tui::hit::{Focus, RowId};
 use crate::tui::messages::Messages;
 use crate::tui::ui::{
@@ -48,12 +48,12 @@ impl Editions {
         let m = ui.messages;
         let mut buttons = vec![];
         if let Some(choice) = self.choices.selected() {
-            buttons.push(Button::new(Action::Primary, m.text("action-select")).primary());
+            buttons.push(Button::new(CommandId::OpenSelection, m.text("action-select")).primary());
             if choice.is_some() {
-                buttons.push(Button::new(Action::Details, m.text("action-details")));
+                buttons.push(Button::with_title(CommandId::Details, m));
             }
         }
-        buttons.push(Button::new(Action::Back, m.text("action-close")));
+        buttons.push(Button::new(CommandId::Back, m.text("action-close")));
         let action_height = button_rows(area.width, &buttons);
         let list = above(area, action_height);
         ui.panel_title(list, &m.text("installed"), Focus::List, true);

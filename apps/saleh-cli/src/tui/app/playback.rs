@@ -73,7 +73,7 @@ impl App {
         }
     }
 
-    pub(super) fn seek_relative(&mut self, forward: bool) -> StoreResult<()> {
+    pub(in crate::tui) fn seek_relative(&mut self, forward: bool) -> StoreResult<()> {
         if let Some(player) = &self.playback {
             let offset = if forward {
                 player.position.saturating_add(SEEK_STEP)

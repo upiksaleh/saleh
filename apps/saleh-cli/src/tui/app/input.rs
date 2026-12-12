@@ -3,7 +3,7 @@ use std::time::Instant;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
 
-use crate::tui::commands::{self, Action};
+use crate::tui::commands::{CommandContext, CommandId};
 use crate::tui::hit::{Focus, Layer, RowId, Target};
 use crate::tui::shell::layout;
 use crate::tui::ui::{dialog::Dialog, edit_input};
@@ -50,7 +50,7 @@ impl App {
                 if let Some((session, offset)) = self.pointer.release(pos.x) {
                     self.seek(session, offset)
                 } else if self.pointer.row_up(self.map.hit(pos), pos.y, now) {
-                    return self.dispatch(Action::Primary);
+                    return self.dispatch(CommandId::OpenSelection);
                 } else {
                     Ok(())
                 }
@@ -92,68 +92,48 @@ impl App {
     }
 
     pub(in crate::tui) fn on_key(&mut self, key: KeyEvent) -> Effect {
-        if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
-            return Effect::Quit;
-        }
+        let context = self.command_context();
+        let command = context.command_for_key(key);
         if key
             .modifiers
             .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER)
         {
-            return Effect::None;
+            return command.map_or(Effect::None, |id| self.dispatch(id));
         }
         let was_dragging = self.pointer.dragging();
         self.pointer.cancel();
-        if !self.map.area.is_empty() && !layout::supports(self.map.area) {
-            return if key.code == KeyCode::Char('q') {
-                Effect::Quit
-            } else {
-                Effect::None
-            };
-        }
-        let code = key.code;
-        let focus = self.focus();
-        match code {
-            KeyCode::Esc if was_dragging => return Effect::None,
-            KeyCode::Esc => return self.dispatch(Action::Back),
-            KeyCode::Tab | KeyCode::BackTab => {
-                let reverse =
-                    code == KeyCode::BackTab || key.modifiers.contains(KeyModifiers::SHIFT);
-                if let Some(next) = self.map.tab(focus, reverse) {
-                    self.set_focus(next);
-                }
-                return Effect::None;
+        if let Some(id) = command {
+            if id != CommandId::Back || !was_dragging {
+                return self.dispatch(id);
             }
-            KeyCode::Enter => {
-                return match focus {
-                    Some(Focus::Button(action)) => self.dispatch(action),
-                    Some(Focus::List | Focus::Input) => self.dispatch(Action::Primary),
-                    Some(Focus::Seek) => self.dispatch(Action::Time),
-                    _ => Effect::None,
-                };
-            }
-            _ => (),
+        } else if context.typing() {
+            self.type_input(key.code);
         }
-        if focus == Some(Focus::Input) {
-            self.type_input(code);
-            return Effect::None;
-        }
-        if focus == Some(Focus::Seek) && matches!(code, KeyCode::Left | KeyCode::Right) {
-            return match self.seek_relative(code == KeyCode::Right) {
-                Ok(()) => Effect::None,
-                Err(error) => self.error(error),
-            };
-        }
-        let dialog = self.dialogs.last().map(|layer| &layer.content);
-        if let Some(action) = commands::shortcut(
-            &self.current().content,
-            dialog,
-            self.playback.is_some(),
-            code,
-        ) {
-            return self.dispatch(action);
-        }
-        self.navigate(code, focus);
         Effect::None
+    }
+
+    pub(super) fn command_context(&self) -> CommandContext {
+        CommandContext::new(
+            &self.current().content,
+            self.dialogs.last().map(|layer| &layer.content),
+            self.focus(),
+            self.playback.is_some(),
+            self.seek_limit().is_some(),
+            self.map.area.is_empty() || layout::supports(self.map.area),
+        )
+    }
+
+    pub(in crate::tui) fn activate_focused(&mut self) -> Effect {
+        match self.focus() {
+            Some(Focus::Button(id)) => self.dispatch(id),
+            _ => Effect::None,
+        }
+    }
+
+    pub(in crate::tui) fn move_focus(&mut self, reverse: bool) {
+        if let Some(next) = self.map.tab(self.focus(), reverse) {
+            self.set_focus(next);
+        }
     }
 
     fn type_input(&mut self, code: KeyCode) {
@@ -171,7 +151,8 @@ impl App {
         self.page_mut().section_mut().edit_input(code);
     }
 
-    fn navigate(&mut self, key: KeyCode, focus: Option<Focus>) {
+    pub(in crate::tui) fn navigate(&mut self, key: KeyCode) {
+        let focus = self.focus();
         if let Some(dialog) = self.dialogs.last_mut() {
             dialog.content.navigate(focus, key);
         } else {

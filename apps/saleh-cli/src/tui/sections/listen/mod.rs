@@ -10,7 +10,7 @@ use saleh_recitation::{Recitation, Reciter};
 use crate::audio_library::{AudioLibrary, RevisionChanged};
 use crate::playback::{BackendUnavailable, Playback};
 use crate::profile::StoreResult;
-use crate::tui::commands::Action;
+use crate::tui::commands::{CommandId, ListenContext, ListenPanel};
 use crate::tui::hit::{Focus, Layer};
 use crate::tui::messages::{Language, Messages};
 use crate::tui::player::stop;
@@ -33,7 +33,7 @@ pub(in crate::tui) struct Browser {
 struct Pending {
     events: Receiver<Event>,
     label: String,
-    action: Action,
+    action: CommandId,
 }
 
 enum Response {
@@ -58,7 +58,7 @@ pub(in crate::tui) enum Outcome {
     Stay,
     Close,
     Playing(Box<Playback>),
-    Failed(String, Option<Action>),
+    Failed(String, Option<CommandId>),
 }
 
 impl Browser {
@@ -115,10 +115,25 @@ impl Browser {
         self.pending.is_some()
     }
 
+    pub fn command_context(&self) -> ListenContext {
+        let screen = self.screen();
+        let panel = match screen {
+            Screen::Installed(_) => ListenPanel::Local,
+            Screen::Search(_) => ListenPanel::Search,
+            Screen::Reciters(_) | Screen::Sets(_) => ListenPanel::Catalog,
+            Screen::Surahs { .. } => ListenPanel::CatalogSurahs,
+        };
+        ListenContext {
+            panel,
+            selected: screen.has_selection(),
+            busy: self.busy(),
+        }
+    }
+
     pub fn downloading(&self) -> bool {
         self.pending
             .as_ref()
-            .is_some_and(|p| p.action == Action::Download)
+            .is_some_and(|p| p.action == CommandId::Download)
     }
 
     pub fn pending_label(&self) -> Option<&str> {
@@ -127,7 +142,7 @@ impl Browser {
 
     fn start(
         &mut self,
-        action: Action,
+        action: CommandId,
         label: String,
         status: String,
         task: impl FnOnce(&Sender<Event>) -> StoreResult<Response> + Send + 'static,
@@ -196,7 +211,7 @@ impl Browser {
                 self.reload_changed_recording()?;
                 return Ok(Outcome::Failed(
                     messages.text("audio-revision-changed").into_owned(),
-                    Some(Action::Restart),
+                    Some(CommandId::Restart),
                 ));
             }
             Err(Failure::BackendUnavailable) => {
@@ -206,7 +221,7 @@ impl Browser {
                 ));
             }
             Err(Failure::Other(message)) => {
-                let retry = (action == Action::Download).then_some(Action::Download);
+                let retry = (action == CommandId::Download).then_some(CommandId::Download);
                 return Ok(Outcome::Failed(message, retry));
             }
         }
@@ -240,7 +255,7 @@ impl Browser {
 
     pub fn activate(
         &mut self,
-        action: Action,
+        action: CommandId,
         messages: &Messages,
         playback: &mut Option<Box<Playback>>,
     ) -> StoreResult<Outcome> {
@@ -248,7 +263,7 @@ impl Browser {
             return Ok(Outcome::Stay);
         }
         self.status = None;
-        if action == Action::Back {
+        if action == CommandId::Back {
             return if self.screens.len() > 1 {
                 self.screens.pop();
                 Ok(Outcome::Stay)
@@ -264,13 +279,13 @@ impl Browser {
         let loading = || messages.text("audio-loading").into_owned();
         let label = self.screen().selection().unwrap_or_default();
         match (self.screen(), action) {
-            (Screen::Installed(_), Action::Catalog) => {
+            (Screen::Installed(_), CommandId::Catalog) => {
                 if offline {
                     return Err(messages.text("audio-offline").into_owned().into());
                 }
                 self.push(Screen::Search(String::new()));
             }
-            (Screen::Installed(choices), Action::Primary | Action::Restart) => {
+            (Screen::Installed(choices), CommandId::OpenSelection | CommandId::Restart) => {
                 if let Some(row) = choices.selected() {
                     let surah = row.surah;
                     let id = row.installation;
@@ -282,12 +297,12 @@ impl Browser {
                             surah,
                             id,
                             &digest,
-                            action == Action::Restart,
+                            action == CommandId::Restart,
                         )?)))
                     });
                 }
             }
-            (Screen::Search(query), Action::Primary) => {
+            (Screen::Search(query), CommandId::OpenSelection) => {
                 let query = query.trim().to_owned();
                 self.start(action, query.clone(), loading(), move |_| {
                     Ok(Response::Reciters(
@@ -295,7 +310,7 @@ impl Browser {
                     ))
                 });
             }
-            (Screen::Reciters(choices), Action::Primary) => {
+            (Screen::Reciters(choices), CommandId::OpenSelection) => {
                 if let Some(reciter) = choices.selected() {
                     let code = reciter.code.clone();
                     self.start(action, label, loading(), move |_| {
@@ -303,7 +318,7 @@ impl Browser {
                     });
                 }
             }
-            (Screen::Sets(choices), Action::Primary) => {
+            (Screen::Sets(choices), CommandId::OpenSelection) => {
                 if let Some(set) = choices.selected() {
                     let index = set.surahs.iter().position(|id| Some(*id) == preferred);
                     self.push(Screen::Surahs {
@@ -314,12 +329,12 @@ impl Browser {
             }
             (
                 Screen::Surahs { code, choices },
-                Action::Primary | Action::Restart | Action::Download,
+                CommandId::OpenSelection | CommandId::Restart | CommandId::Download,
             ) => {
                 if let Some(&surah) = choices.selected() {
                     let code = code.clone();
                     let label = format!("{} · {code}", surahs::name(surah));
-                    if action == Action::Download {
+                    if action == CommandId::Download {
                         self.start(
                             action,
                             label,
@@ -344,7 +359,7 @@ impl Browser {
                             Ok(Response::Playing(Box::new(Playback::stream(
                                 &profile,
                                 record,
-                                action == Action::Restart,
+                                action == CommandId::Restart,
                                 None,
                             )?)))
                         });

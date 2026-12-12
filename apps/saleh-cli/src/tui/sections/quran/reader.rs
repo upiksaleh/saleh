@@ -7,7 +7,7 @@ use saleh_reader::{EditionKind, SurahId, Verse};
 use crate::bookmarks::{Bookmarks, OpenedEdition};
 use crate::editions::Library;
 use crate::profile::StoreResult;
-use crate::tui::commands::Action;
+use crate::tui::commands::CommandId;
 use crate::tui::hit::{Focus, RowId};
 use crate::tui::messages::Messages;
 use crate::tui::sections::{Section, settings::reader_details};
@@ -123,17 +123,6 @@ impl Section for Reading {
         Focus::Text
     }
 
-    fn shortcut(&self, key: KeyCode) -> Option<Action> {
-        match key {
-            KeyCode::Char('g') => Some(Action::Jump),
-            KeyCode::Char('t') => Some(Action::Translations),
-            KeyCode::Char('m') => Some(Action::Bookmark),
-            KeyCode::Char('a') => Some(Action::Sources),
-            KeyCode::Char('y') => Some(Action::Copy),
-            _ => None,
-        }
-    }
-
     fn render(&mut self, ui: &mut Ui<'_, '_, '_>, area: Rect, wide: bool) {
         let m = ui.messages;
         let free = self.bookmark.is_none();
@@ -166,27 +155,27 @@ impl Section for Reading {
 
         let mut actions = Vec::new();
         if free {
-            actions.push(Button::new(Action::Previous, "‹"));
-            actions.push(Button::new(Action::Next, "›"));
+            actions.push(Button::new(CommandId::PreviousAyah, "‹"));
+            actions.push(Button::new(CommandId::NextAyah, "›"));
         }
         if wide {
             if free {
-                actions.push(Button::new(Action::Translations, m.text("translation")));
+                actions.push(Button::new(CommandId::Translations, m.text("translation")));
             }
             actions.extend([
-                Button::new(Action::Bookmark, m.text("action-bookmark")),
-                Button::new(Action::Sources, m.text("sources")),
-                Button::new(Action::Copy, m.text("copy")),
+                Button::new(CommandId::Bookmark, m.text("action-bookmark")),
+                Button::with_title(CommandId::Sources, m),
+                Button::new(CommandId::Copy, m.text("copy")),
             ]);
         } else {
-            actions.push(Button::new(Action::ReaderActions, m.text("actions")));
+            actions.push(Button::with_title(CommandId::ReaderActions, m));
         }
-        actions.push(Button::new(Action::Back, m.text("action-back")));
+        actions.push(Button::with_title(CommandId::Back, m));
         let action_height = button_rows(main.width, &actions);
 
         let title = top(main, 1);
         if free {
-            let ayahs = Button::new(Action::Ayahs, m.text("action-ayah"));
+            let ayahs = Button::new(CommandId::Ayahs, m.text("action-ayah"));
             ui.panel_title(
                 left_of(title, title.width.saturating_sub(ayahs.width() + 1)),
                 &heading,

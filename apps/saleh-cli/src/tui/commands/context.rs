@@ -1,0 +1,274 @@
+use crate::tui::hit::Focus;
+use crate::tui::sections::Page;
+use crate::tui::ui::dialog::Dialog;
+
+use super::registry::{COMMANDS, Command, CommandId};
+
+#[derive(Clone, Copy, Debug)]
+pub(in crate::tui) enum ListenPanel {
+    Local,
+    Search,
+    Catalog,
+    CatalogSurahs,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(in crate::tui) struct ListenContext {
+    pub panel: ListenPanel,
+    pub selected: bool,
+    pub busy: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Screen {
+    Library { filterable: bool, selected: bool },
+    Reader { free: bool },
+    Listen(ListenContext),
+    Saved { selected: bool },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Overlay {
+    Menu,
+    ReaderActions,
+    Editions { selected: bool, details: bool },
+    Ayahs,
+    Text { recovery: Option<CommandId> },
+    Input,
+    Player,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(in crate::tui) struct CommandContext {
+    pub(super) screen: Screen,
+    pub(super) overlay: Option<Overlay>,
+    pub(super) focus: Option<Focus>,
+    pub(super) playing: bool,
+    pub(super) seekable: bool,
+    pub(super) supported: bool,
+}
+
+impl CommandContext {
+    pub fn new(
+        page: &Page,
+        dialog: Option<&Dialog>,
+        focus: Option<Focus>,
+        playing: bool,
+        seekable: bool,
+        supported: bool,
+    ) -> Self {
+        let screen = match page {
+            Page::Home(home) => Screen::Library {
+                filterable: home.has_surahs(),
+                selected: home.selected().is_some(),
+            },
+            Page::Reading(_) => Screen::Reader {
+                free: page.free_reading(),
+            },
+            Page::Listen(browser) => Screen::Listen(browser.command_context()),
+            Page::Bookmarks(saved) => Screen::Saved {
+                selected: saved.selected().is_some(),
+            },
+        };
+        let overlay = dialog.map(|dialog| match dialog {
+            Dialog::Menu => Overlay::Menu,
+            Dialog::ReaderActions => Overlay::ReaderActions,
+            Dialog::Editions(editions) => Overlay::Editions {
+                selected: editions.choices.selected().is_some(),
+                details: editions.choices.selected().is_some_and(Option::is_some),
+            },
+            Dialog::Ayahs { .. } => Overlay::Ayahs,
+            Dialog::Text(text) => Overlay::Text {
+                recovery: text.recovery,
+            },
+            Dialog::Input(_) => Overlay::Input,
+            Dialog::Player => Overlay::Player,
+        });
+        Self {
+            screen,
+            overlay,
+            focus,
+            playing,
+            seekable,
+            supported,
+        }
+    }
+
+    pub fn active_commands(&self) -> impl Iterator<Item = &'static Command> + '_ {
+        COMMANDS.iter().filter(|command| command.is_active(self))
+    }
+
+    pub(super) fn page(&self) -> bool {
+        self.overlay.is_none()
+    }
+
+    pub(super) fn library(&self) -> bool {
+        self.page() && matches!(self.screen, Screen::Library { .. })
+    }
+
+    pub(super) fn filter(&self) -> bool {
+        self.library()
+            && matches!(
+                self.screen,
+                Screen::Library {
+                    filterable: true,
+                    ..
+                }
+            )
+    }
+
+    pub(super) fn menu(&self) -> bool {
+        self.page() || self.overlay == Some(Overlay::Menu)
+    }
+
+    pub(super) fn busy(&self) -> bool {
+        matches!(
+            self.screen,
+            Screen::Listen(ListenContext { busy: true, .. })
+        )
+    }
+
+    pub(super) fn reader(&self) -> bool {
+        self.page() && matches!(self.screen, Screen::Reader { .. })
+    }
+
+    pub(super) fn reader_actions(&self) -> bool {
+        self.reader() || self.overlay == Some(Overlay::ReaderActions)
+    }
+
+    pub(super) fn free_reading(&self) -> bool {
+        matches!(self.screen, Screen::Reader { free: true })
+    }
+
+    pub(super) fn reader_arrows(&self) -> bool {
+        matches!(self.focus, Some(Focus::List | Focus::Text))
+    }
+
+    pub fn typing(&self) -> bool {
+        self.supported && self.focus == Some(Focus::Input)
+    }
+
+    pub(super) fn plain_quit(&self) -> bool {
+        !self.supported || self.overlay != Some(Overlay::Input)
+    }
+
+    pub(super) fn enter_selection(&self) -> bool {
+        matches!(self.focus, Some(Focus::List | Focus::Input))
+    }
+
+    pub(super) fn enter_button(&self) -> bool {
+        matches!(self.focus, Some(Focus::Button(_)))
+    }
+
+    pub(super) fn open_selection(&self) -> bool {
+        match self.overlay {
+            Some(Overlay::Input | Overlay::Ayahs | Overlay::Editions { selected: true, .. }) => {
+                true
+            }
+            Some(_) => false,
+            None => match self.screen {
+                Screen::Library { selected, .. } | Screen::Saved { selected } => selected,
+                Screen::Listen(listen) => !listen.busy && listen.selected,
+                Screen::Reader { .. } => false,
+            },
+        }
+    }
+
+    pub(super) fn details(&self) -> bool {
+        match self.overlay {
+            Some(Overlay::Editions { details, .. }) => details,
+            Some(_) => false,
+            None => match self.screen {
+                Screen::Saved { selected } => selected,
+                Screen::Listen(listen) => {
+                    !listen.busy && listen.selected && !matches!(listen.panel, ListenPanel::Search)
+                }
+                _ => false,
+            },
+        }
+    }
+
+    pub(super) fn catalog(&self) -> bool {
+        self.page()
+            && matches!(
+                self.screen,
+                Screen::Listen(ListenContext {
+                    panel: ListenPanel::Local,
+                    busy: false,
+                    ..
+                })
+            )
+    }
+
+    pub(super) fn restart(&self) -> bool {
+        self.recovering(CommandId::Restart)
+            || self.page()
+                && matches!(
+                    self.screen,
+                    Screen::Listen(ListenContext {
+                        panel: ListenPanel::Local | ListenPanel::CatalogSurahs,
+                        selected: true,
+                        busy: false,
+                    })
+                )
+    }
+
+    pub(super) fn download(&self) -> bool {
+        self.recovering(CommandId::Download)
+            || self.page()
+                && matches!(
+                    self.screen,
+                    Screen::Listen(ListenContext {
+                        panel: ListenPanel::CatalogSurahs,
+                        selected: true,
+                        busy: false,
+                    })
+                )
+    }
+
+    fn recovering(&self, command: CommandId) -> bool {
+        self.overlay
+            == Some(Overlay::Text {
+                recovery: Some(command),
+            })
+    }
+
+    pub(super) fn player_controls(&self) -> bool {
+        self.playing && (self.page() || self.overlay == Some(Overlay::Player))
+    }
+
+    pub(super) fn seek_bar(&self) -> bool {
+        self.focus == Some(Focus::Seek)
+    }
+
+    pub(super) fn playback_seek_bar(&self) -> bool {
+        self.player_controls() && self.seekable && self.seek_bar()
+    }
+
+    pub(super) fn credit_shortcut(&self) -> bool {
+        self.overlay == Some(Overlay::Player) || !matches!(self.screen, Screen::Listen(_))
+    }
+
+    pub(super) fn details_shortcut(&self) -> bool {
+        // On the saved page during playback, the shortcut opens the recording source.
+        !(self.page() && matches!(self.screen, Screen::Saved { .. }) && self.playing)
+    }
+
+    pub(super) fn navigate(&self) -> bool {
+        match (self.overlay, self.focus) {
+            (
+                Some(Overlay::Editions { selected: true, .. } | Overlay::Ayahs),
+                Some(Focus::List),
+            )
+            | (Some(Overlay::Text { .. }), Some(Focus::Text)) => true,
+            (None, Some(Focus::List | Focus::Text)) => match self.screen {
+                Screen::Reader { .. } => true,
+                Screen::Library { selected, .. } | Screen::Saved { selected } => selected,
+                Screen::Listen(listen) => {
+                    !listen.busy && listen.selected && !matches!(listen.panel, ListenPanel::Search)
+                }
+            },
+            _ => false,
+        }
+    }
+}

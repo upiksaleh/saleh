@@ -2,7 +2,7 @@ use crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 
 use crate::bookmarks::Bookmark;
-use crate::tui::commands::Action;
+use crate::tui::commands::CommandId;
 use crate::tui::hit::{Focus, RowId};
 use crate::tui::sections::Section;
 use crate::tui::theme::BOLD;
@@ -19,18 +19,14 @@ impl Section for Saved {
         "bookmarks"
     }
 
-    fn shortcut(&self, key: KeyCode) -> Option<Action> {
-        (key == KeyCode::Char('i')).then_some(Action::Details)
-    }
-
     fn render(&mut self, ui: &mut Ui<'_, '_, '_>, area: Rect, wide: bool) {
         let m = ui.messages;
         let mut actions = vec![];
         if self.selected().is_some() {
-            actions.push(Button::new(Action::Primary, m.text("action-open")).primary());
-            actions.push(Button::new(Action::Details, m.text("action-details")));
+            actions.push(Button::new(CommandId::OpenSelection, m.text("action-open")).primary());
+            actions.push(Button::with_title(CommandId::Details, m));
         }
-        actions.push(Button::new(Action::Back, m.text("action-back")));
+        actions.push(Button::with_title(CommandId::Back, m));
         let height = button_rows(area.width, &actions);
         let area = {
             ui.buttons(bottom(area, height), &actions);

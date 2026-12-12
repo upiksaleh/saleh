@@ -1,6 +1,6 @@
 use ratatui::layout::Rect;
 
-use crate::tui::commands::Action;
+use crate::tui::commands::CommandId;
 use crate::tui::player::{PlayerView, ruler, source, state, time_label, toggle};
 use crate::tui::theme::BOLD;
 use crate::tui::ui::{
@@ -29,7 +29,7 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, '_>, area: Rect, player: &PlayerView) {
         area
     };
     let status = top(area, 1);
-    let button = Button::new(Action::Player, m.text(state(player)));
+    let button = Button::new(CommandId::Player, m.text(state(player)));
     let cols = ui.button(status, &button);
     let origin = m.text(source(player));
     let row = after(status, cols + 1);
@@ -47,10 +47,10 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, '_>, area: Rect, player: &PlayerView) {
         };
         ui.paired(row, &player.title, &origin, BOLD, origin_style);
         let row = below(area, 1);
-        let cols = ui.button(row, &Button::new(Action::Toggle, m.text(toggle(player))));
+        let cols = ui.button(row, &Button::new(CommandId::Toggle, m.text(toggle(player))));
         let row = after(row, cols + 1);
         let row = if player.info.seekable && player.info.duration.is_some() {
-            let time = Button::new(Action::Time, m.text("time"));
+            let time = Button::with_title(CommandId::Time, m);
             ui.button(right_of(row, time.width()), &time);
             left_of(row, row.width.saturating_sub(time.width() + 1))
         } else {

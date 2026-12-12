@@ -6,7 +6,6 @@ pub(super) mod settings;
 use crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 
-use super::commands::Action;
 use super::hit::{Focus, RowId};
 use super::ui::Ui;
 
@@ -22,7 +21,6 @@ pub(super) trait Section {
         Focus::List
     }
 
-    fn shortcut(&self, key: KeyCode) -> Option<Action>;
     fn render(&mut self, ui: &mut Ui<'_, '_, '_>, area: Rect, wide: bool);
     fn select_row(&mut self, row: &RowId) -> bool;
     fn scroll(&mut self, panel: Focus, delta: isize);

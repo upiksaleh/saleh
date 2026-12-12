@@ -1,5 +1,5 @@
 use crate::profile::StoreResult;
-use crate::tui::commands::Action;
+use crate::tui::commands::CommandId;
 use crate::tui::hit::{Focus, Layer};
 use crate::tui::player::parse_time;
 use crate::tui::sections::{Page, settings::edition_details};
@@ -11,7 +11,7 @@ use crate::tui::ui::{
 use super::{App, Effect};
 
 impl App {
-    pub(super) fn open_dialog(&mut self, dialog: Dialog) {
+    pub(in crate::tui) fn open_dialog(&mut self, dialog: Dialog) {
         self.dialogs.push(Layer::new(dialog));
         self.invalidate_frame();
     }
@@ -25,7 +25,7 @@ impl App {
         &mut self,
         title: &'static str,
         body: String,
-        recovery: Option<Action>,
+        recovery: Option<CommandId>,
     ) {
         self.open_dialog(Dialog::Text(TextDialog {
             title,
@@ -35,7 +35,7 @@ impl App {
         }));
     }
 
-    pub(super) fn input_dialog(&mut self, kind: InputKind) {
+    pub(in crate::tui) fn input_dialog(&mut self, kind: InputKind) {
         self.open_dialog(Dialog::Input(InputDialog {
             kind,
             value: String::new(),
@@ -130,7 +130,7 @@ impl App {
         }
     }
 
-    pub(super) fn details(&mut self) {
+    pub(in crate::tui) fn details(&mut self) {
         let details = match self.dialogs.last().map(|d| &d.content) {
             Some(Dialog::Editions(editions)) => editions
                 .choices
@@ -153,7 +153,7 @@ impl App {
         }
     }
 
-    pub(super) fn help(&mut self) {
+    pub(in crate::tui) fn help(&mut self) {
         if self.busy() {
             return;
         }

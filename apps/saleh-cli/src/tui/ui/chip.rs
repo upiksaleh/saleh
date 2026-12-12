@@ -2,8 +2,9 @@ use std::borrow::Cow;
 
 use ratatui::{layout::Rect, style::Modifier};
 
-use crate::tui::commands::Action;
+use crate::tui::commands::CommandId;
 use crate::tui::hit::Focus;
+use crate::tui::messages::Messages;
 
 use super::{
     Mark, Ui,
@@ -12,7 +13,7 @@ use super::{
 };
 
 pub(in crate::tui) struct Button<'a> {
-    pub action: Action,
+    pub action: CommandId,
     pub label: Cow<'a, str>,
     kind: ButtonKind,
 }
@@ -24,7 +25,11 @@ enum ButtonKind {
 }
 
 impl<'a> Button<'a> {
-    pub fn new(action: Action, label: impl Into<Cow<'a, str>>) -> Self {
+    pub fn with_title(action: CommandId, messages: &'a Messages) -> Self {
+        Self::new(action, action.definition().title(messages))
+    }
+
+    pub fn new(action: CommandId, label: impl Into<Cow<'a, str>>) -> Self {
         Self {
             action,
             label: label.into(),

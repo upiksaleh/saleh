@@ -3,11 +3,11 @@ use std::time::{Duration, Instant};
 use ratatui::layout::{Position, Rect};
 use saleh_reader::SurahId;
 
-use super::commands::Action;
+use super::commands::CommandId;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Focus {
-    Button(Action),
+    Button(CommandId),
     List,
     Text,
     Input,

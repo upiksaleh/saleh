@@ -1,6 +1,6 @@
 use ratatui::layout::Rect;
 
-use crate::tui::commands::Action;
+use crate::tui::commands::CommandId;
 use crate::tui::sections::Page;
 use crate::tui::theme::BOLD;
 use crate::tui::ui::{
@@ -16,16 +16,12 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, '_>, area: Rect, page: &Page, offline: bo
     if full {
         ui.label(left_of(row, 5), "Saleh", ui.styles.accent.patch(BOLD));
         row = after(row, 7);
-        for (action, label, current) in [
-            (Action::Library, "library", matches!(page, Page::Home(_))),
-            (Action::Listen, "listen", matches!(page, Page::Listen(_))),
-            (
-                Action::Bookmarks,
-                "bookmarks",
-                matches!(page, Page::Bookmarks(_)),
-            ),
+        for (action, current) in [
+            (CommandId::Library, matches!(page, Page::Home(_))),
+            (CommandId::Listen, matches!(page, Page::Listen(_))),
+            (CommandId::Bookmarks, matches!(page, Page::Bookmarks(_))),
         ] {
-            let button = Button::new(action, m.text(label));
+            let button = Button::with_title(action, m);
             let button = if current { button.current() } else { button };
             let cols = if busy {
                 ui.label(row, &button.label, ui.styles.muted);
@@ -36,7 +32,7 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, '_>, area: Rect, page: &Page, offline: bo
             row = after(row, cols + 1);
         }
     } else {
-        let button = Button::new(Action::Menu, m.text("menu"));
+        let button = Button::with_title(CommandId::Menu, m);
         if !busy {
             let cols = ui.button(row, &button);
             row = after(row, cols + 1);
@@ -57,7 +53,7 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, '_>, area: Rect, page: &Page, offline: bo
         );
     }
 
-    let help = Button::new(Action::Help, "?");
+    let help = Button::new(CommandId::Help, "?");
     if !busy {
         ui.button(right_of(row, help.width()), &help);
     }

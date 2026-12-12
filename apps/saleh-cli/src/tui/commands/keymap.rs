@@ -1,35 +1,30 @@
-use crossterm::event::KeyCode;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use crate::tui::sections::Page;
-use crate::tui::ui::dialog::Dialog;
+use super::{CommandContext, CommandId};
 
-use super::Action;
-
-pub(in crate::tui) fn shortcut(
-    page: &Page,
-    dialog: Option<&Dialog>,
-    playing: bool,
-    key: KeyCode,
-) -> Option<Action> {
-    if let Some(dialog) = dialog {
-        return match (dialog, key) {
-            (Dialog::Input(_), _) => None,
-            (_, KeyCode::Char('q')) => Some(Action::Quit),
-            (Dialog::Editions(_), KeyCode::Char('i')) => Some(Action::Details),
-            (Dialog::Ayahs { .. }, KeyCode::Char('g')) => Some(Action::Jump),
-            (Dialog::Player, KeyCode::Char(' ')) => Some(Action::Toggle),
-            (Dialog::Player, KeyCode::Char('i')) => Some(Action::Credit),
-            _ => None,
-        };
+impl CommandContext {
+    pub fn command_for_key(&self, key: KeyEvent) -> Option<CommandId> {
+        let key = normalize(key)?;
+        self.active_commands()
+            .find(|command| command.keys_in(self).any(|binding| binding == key))
+            .map(|command| command.id)
     }
-    match key {
-        KeyCode::Char('q') => Some(Action::Quit),
-        KeyCode::Char(' ') if playing => Some(Action::Toggle),
-        KeyCode::Char('?') => Some(Action::Help),
-        KeyCode::Char('p') if playing => Some(Action::Player),
-        KeyCode::Char('l') => Some(Action::Listen),
-        KeyCode::Char('b') => Some(Action::Bookmarks),
-        KeyCode::Char('i') if playing && !matches!(page, Page::Listen(_)) => Some(Action::Credit),
-        _ => page.section().shortcut(key),
+}
+
+fn normalize(key: KeyEvent) -> Option<KeyEvent> {
+    if key.modifiers.contains(KeyModifiers::CONTROL) {
+        return Some(KeyEvent::new(key.code, KeyModifiers::CONTROL));
     }
+    if key
+        .modifiers
+        .intersects(KeyModifiers::ALT | KeyModifiers::SUPER)
+    {
+        return None;
+    }
+    let code = if key.code == KeyCode::Tab && key.modifiers.contains(KeyModifiers::SHIFT) {
+        KeyCode::BackTab
+    } else {
+        key.code
+    };
+    Some(KeyEvent::new(code, KeyModifiers::NONE))
 }

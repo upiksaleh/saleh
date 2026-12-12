@@ -1,0 +1,293 @@
+use std::borrow::Cow;
+use std::fmt;
+
+use crossterm::event::{KeyCode, KeyCode::*, KeyEvent, KeyModifiers};
+
+use crate::profile::StoreResult;
+use crate::tui::app::{App, Effect};
+use crate::tui::messages::Messages;
+use crate::tui::ui::dialog::{Dialog, InputKind};
+
+use super::context::{CommandContext, Overlay};
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(in crate::tui) enum Category {
+    Saleh,
+    View,
+    Read,
+    Playback,
+    Help,
+}
+
+pub(in crate::tui) struct Binding {
+    pub key: KeyEvent,
+    when: fn(&CommandContext) -> bool,
+}
+
+impl Binding {
+    const fn when(mut self, when: fn(&CommandContext) -> bool) -> Self {
+        self.when = when;
+        self
+    }
+}
+
+const fn plain(code: KeyCode) -> Binding {
+    Binding {
+        key: KeyEvent::new(code, KeyModifiers::NONE),
+        when: |_| true,
+    }
+}
+
+const fn control(code: KeyCode) -> Binding {
+    Binding {
+        key: KeyEvent::new(code, KeyModifiers::CONTROL),
+        when: |_| true,
+    }
+}
+
+type Execute = fn(&mut App) -> StoreResult<Effect>;
+
+#[derive(Clone, Copy)]
+pub(in crate::tui) enum Handler {
+    Command(Execute),
+    Control(Execute),
+}
+
+pub(in crate::tui) struct Command {
+    pub id: CommandId,
+    pub name: &'static str,
+    pub(super) title_key: &'static str,
+    #[allow(dead_code, reason = "Metadata for grouped command views")]
+    pub category: Category,
+    pub default_keys: &'static [Binding],
+    #[allow(dead_code, reason = "Metadata for the contextual hint row")]
+    pub hint_priority: u8,
+    pub handler: Handler,
+    when: fn(&CommandContext) -> bool,
+}
+
+impl Command {
+    pub fn title<'a>(&self, messages: &'a Messages) -> Cow<'a, str> {
+        messages.text(self.title_key)
+    }
+
+    pub fn is_active(&self, context: &CommandContext) -> bool {
+        (context.supported || self.id == CommandId::Quit) && (self.when)(context)
+    }
+
+    pub(super) fn keys_in<'a>(
+        &'a self,
+        context: &'a CommandContext,
+    ) -> impl Iterator<Item = KeyEvent> + 'a {
+        self.default_keys
+            .iter()
+            .filter(|binding| (binding.when)(context))
+            .filter(|binding| {
+                !context.typing()
+                    || !matches!(binding.key.code, KeyCode::Char(_))
+                    || !binding.key.modifiers.is_empty()
+            })
+            .map(|binding| binding.key)
+    }
+}
+
+macro_rules! commands {
+    ($(
+        $variant:ident: $name:literal, $title:literal, $category:ident, $priority:literal;
+        $when:expr; $keys:expr; $handler:ident($execute:expr)
+    ),+ $(,)?) => {
+        #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+        pub(in crate::tui) enum CommandId {
+            $($variant),+
+        }
+
+        pub(super) static COMMANDS: &[Command] = &[
+            $(Command {
+                id: CommandId::$variant,
+                name: $name,
+                title_key: $title,
+                category: Category::$category,
+                default_keys: $keys,
+                hint_priority: $priority,
+                handler: Handler::$handler($execute),
+                when: $when,
+            }),+
+        ];
+
+        impl CommandId {
+            pub fn definition(self) -> &'static Command {
+                &COMMANDS[self as usize]
+            }
+        }
+    };
+}
+
+macro_rules! effect {
+    ($app:ident => $operation:expr) => {
+        |$app| {
+            $operation;
+            Ok(Effect::None)
+        }
+    };
+}
+
+commands! {
+    Quit: "app.quit", "action-quit", Saleh, 90;
+    |_| true; &[plain(Char('q')).when(CommandContext::plain_quit), control(Char('c'))];
+    Control(|_| Ok(Effect::Quit)),
+
+    Back: "app.back", "action-back", Saleh, 0;
+    |_| true; &[plain(Esc)]; Command(App::back),
+
+    Menu: "app.menu", "menu", Saleh, 70;
+    |context| context.page() && !context.busy(); &[];
+    Command(effect!(app => app.open_dialog(Dialog::Menu))),
+
+    Library: "view.library", "library", View, 60;
+    |context| context.menu() && !context.busy(); &[];
+    Command(effect!(app => app.go_to_library())),
+
+    Listen: "view.listen", "listen", View, 60;
+    |context| !context.busy() && (context.menu() || context.overlay == Some(Overlay::ReaderActions));
+    &[plain(Char('l')).when(CommandContext::page)];
+    Command(effect!(app => app.show_listen()?)),
+
+    ListenToSelection: "library.listen", "command-listen-selection", Playback, 65;
+    CommandContext::library; &[];
+    Command(effect!(app => app.show_listen()?)),
+
+    Bookmarks: "view.bookmarks", "bookmarks", View, 60;
+    |context| context.menu() && !context.busy(); &[plain(Char('b')).when(CommandContext::page)];
+    Command(effect!(app => app.show_bookmarks()?)),
+
+    Help: "help.show", "help", Help, 75;
+    |context| context.page() && !context.busy(); &[plain(Char('?'))];
+    Command(effect!(app => app.help())),
+
+    OpenSelection: "selection.open", "command-open-selection", View, 20;
+    CommandContext::open_selection; &[plain(Enter).when(CommandContext::enter_selection)];
+    Command(effect!(app => app.open_selection()?)),
+
+    ActivateFocused: "focus.activate", "command-activate", View, 80;
+    CommandContext::enter_button; &[plain(Enter)]; Control(|app| Ok(app.activate_focused())),
+
+    FocusNext: "focus.next", "command-focus-next", View, 40;
+    |_| true; &[plain(Tab)]; Control(effect!(app => app.move_focus(false))),
+
+    FocusPrevious: "focus.previous", "command-focus-previous", View, 80;
+    |_| true; &[plain(BackTab)]; Control(effect!(app => app.move_focus(true))),
+
+    NavigateUp: "navigation.up", "command-move-up", View, 10;
+    CommandContext::navigate; &[plain(Up)]; Control(effect!(app => app.navigate(Up))),
+
+    NavigateDown: "navigation.down", "command-move-down", View, 10;
+    CommandContext::navigate; &[plain(Down)]; Control(effect!(app => app.navigate(Down))),
+
+    NavigatePageUp: "navigation.page-up", "command-page-up", View, 30;
+    CommandContext::navigate; &[plain(PageUp)]; Control(effect!(app => app.navigate(PageUp))),
+
+    NavigatePageDown: "navigation.page-down", "command-page-down", View, 30;
+    CommandContext::navigate; &[plain(PageDown)]; Control(effect!(app => app.navigate(PageDown))),
+
+    NavigateFirst: "navigation.first", "command-move-first", View, 80;
+    CommandContext::navigate; &[plain(Home)]; Control(effect!(app => app.navigate(Home))),
+
+    NavigateLast: "navigation.last", "command-move-last", View, 80;
+    CommandContext::navigate; &[plain(End)]; Control(effect!(app => app.navigate(End))),
+
+    Filter: "library.filter", "action-search", View, 30;
+    CommandContext::filter; &[plain(Char('/'))]; Command(effect!(app => app.filter_library())),
+
+    Refresh: "library.refresh", "action-refresh", View, 50;
+    CommandContext::library; &[plain(Char('r'))]; Command(effect!(app => app.refresh_home()?)),
+
+    Editions: "library.editions", "editions", Read, 65;
+    CommandContext::library; &[plain(Char('e'))];
+    Command(effect!(app => app.choose_edition_dialog(false)?)),
+
+    Translations: "reader.translation", "command-change-translation", Read, 65;
+    |context| context.reader_actions() && context.free_reading();
+    &[plain(Char('t')).when(CommandContext::page)];
+    Command(effect!(app => app.choose_edition_dialog(true)?)),
+
+    Ayahs: "reader.ayahs", "ayahs", Read, 75;
+    |context| context.reader() && context.free_reading(); &[];
+    Command(effect!(app => app.ayahs_dialog())),
+
+    Jump: "reader.jump", "action-jump", Read, 65;
+    |context| context.free_reading() && (context.reader() || context.overlay == Some(Overlay::Ayahs));
+    &[plain(Char('g'))]; Command(effect!(app => app.input_dialog(InputKind::Ayah))),
+
+    PreviousAyah: "reader.previous-ayah", "command-previous-ayah", Read, 80;
+    |context| context.reader() && context.free_reading();
+    &[plain(Left).when(CommandContext::reader_arrows)];
+    Command(effect!(app => app.move_ayah(Up))),
+
+    NextAyah: "reader.next-ayah", "command-next-ayah", Read, 80;
+    |context| context.reader() && context.free_reading();
+    &[plain(Right).when(CommandContext::reader_arrows)];
+    Command(effect!(app => app.move_ayah(Down))),
+
+    ReaderActions: "reader.actions", "actions", Read, 65;
+    CommandContext::reader; &[]; Command(effect!(app => app.open_dialog(Dialog::ReaderActions))),
+
+    Bookmark: "reader.mark", "command-mark-ayah", Read, 65;
+    CommandContext::reader_actions; &[plain(Char('m')).when(CommandContext::page)];
+    Command(effect!(app => app.input_dialog(InputKind::Bookmark))),
+
+    Sources: "reader.sources", "sources", Read, 65;
+    CommandContext::reader_actions; &[plain(Char('a')).when(CommandContext::page)];
+    Command(effect!(app => app.reading_sources())),
+
+    Copy: "reader.copy", "action-copy", Read, 65;
+    CommandContext::reader_actions; &[plain(Char('y')).when(CommandContext::page)];
+    Command(|app| Ok(app.copy_ayah())),
+
+    Details: "selection.details", "action-details", View, 65;
+    CommandContext::details;
+    &[plain(Char('i')).when(CommandContext::details_shortcut)];
+    Command(effect!(app => app.details())),
+
+    Catalog: "listen.catalog", "catalog-search", Playback, 65;
+    CommandContext::catalog; &[plain(Char('/'))];
+    Command(effect!(app => app.browser_action(CommandId::Catalog)?)),
+
+    Restart: "listen.restart", "action-from-start", Playback, 65;
+    CommandContext::restart; &[plain(Char('0')).when(CommandContext::page)];
+    Command(effect!(app => app.browser_action(CommandId::Restart)?)),
+
+    Download: "listen.download", "action-download", Playback, 65;
+    CommandContext::download; &[plain(Char('d')).when(CommandContext::page)];
+    Command(effect!(app => app.browser_action(CommandId::Download)?)),
+
+    Player: "playback.controls", "player", Playback, 65;
+    |context| context.page() && context.playing; &[plain(Char('p'))];
+    Command(effect!(app => app.open_dialog(Dialog::Player))),
+
+    Toggle: "playback.toggle", "command-toggle-playback", Playback, 65;
+    CommandContext::player_controls; &[plain(Char(' '))];
+    Command(effect!(app => app.toggle_playback()?)),
+
+    Time: "playback.seek", "time", Playback, 65;
+    |context| context.player_controls() && context.seekable;
+    &[plain(Enter).when(CommandContext::seek_bar)];
+    Command(effect!(app => app.time_dialog())),
+
+    Credit: "playback.credit", "audio-source", Playback, 65;
+    CommandContext::player_controls; &[plain(Char('i')).when(CommandContext::credit_shortcut)];
+    Command(effect!(app => app.playback_credit())),
+
+    SeekBackward: "playback.seek-backward", "command-seek-backward", Playback, 80;
+    CommandContext::playback_seek_bar; &[plain(Left)];
+    Control(effect!(app => app.seek_relative(false)?)),
+
+    SeekForward: "playback.seek-forward", "command-seek-forward", Playback, 80;
+    CommandContext::playback_seek_bar; &[plain(Right)];
+    Control(effect!(app => app.seek_relative(true)?)),
+}
+
+impl fmt::Display for CommandId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.definition().name)
+    }
+}

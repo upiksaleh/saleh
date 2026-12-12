@@ -5,7 +5,7 @@ use ratatui::{
     widgets::{Block, Borders, Clear},
 };
 
-use crate::tui::commands::Action;
+use crate::tui::commands::CommandId;
 use crate::tui::hit::{Focus, FrameMap, RowId};
 use crate::tui::player::{self, PlayerView, time_label};
 use crate::tui::sections::settings::Editions;
@@ -33,7 +33,7 @@ pub(in crate::tui) struct TextDialog {
     pub title: &'static str,
     pub body: String,
     pub scroll: Scroll,
-    pub recovery: Option<Action>,
+    pub recovery: Option<CommandId>,
 }
 
 #[derive(Clone, Copy)]
@@ -55,7 +55,7 @@ impl Dialog {
             Self::Editions(_) | Self::Ayahs { .. } => Some(Focus::List),
             Self::Text(_) => Some(Focus::Text),
             Self::Input(_) => Some(Focus::Input),
-            Self::Player => Some(Focus::Button(Action::Toggle)),
+            Self::Player => Some(Focus::Button(CommandId::Toggle)),
             _ => None,
         }
     }
@@ -165,21 +165,21 @@ pub(in crate::tui) fn draw(
             ui,
             area,
             &[
-                (Action::Library, "library"),
-                (Action::Listen, "listen"),
-                (Action::Bookmarks, "bookmarks"),
-                (Action::Quit, "action-quit"),
-                (Action::Back, "action-close"),
+                Button::with_title(CommandId::Library, m),
+                Button::with_title(CommandId::Listen, m),
+                Button::with_title(CommandId::Bookmarks, m),
+                Button::with_title(CommandId::Quit, m),
+                Button::new(CommandId::Back, m.text("action-close")),
             ],
         ),
         Dialog::ReaderActions => {
             let mut items = vec![
-                (Action::Translations, "translation"),
-                (Action::Bookmark, "action-bookmark"),
-                (Action::Sources, "sources"),
-                (Action::Copy, "action-copy"),
-                (Action::Listen, "listen"),
-                (Action::Back, "action-close"),
+                Button::new(CommandId::Translations, m.text("translation")),
+                Button::new(CommandId::Bookmark, m.text("action-bookmark")),
+                Button::with_title(CommandId::Sources, m),
+                Button::with_title(CommandId::Copy, m),
+                Button::with_title(CommandId::Listen, m),
+                Button::new(CommandId::Back, m.text("action-close")),
             ];
             if !free_reading {
                 items.remove(0);
@@ -189,9 +189,9 @@ pub(in crate::tui) fn draw(
         Dialog::Editions(editions) => editions.render(ui, area),
         Dialog::Ayahs { cursor, total } => {
             let buttons = [
-                Button::new(Action::Primary, m.text("action-select")).primary(),
-                Button::new(Action::Jump, m.text("number")),
-                Button::new(Action::Back, m.text("action-cancel")),
+                Button::new(CommandId::OpenSelection, m.text("action-select")).primary(),
+                Button::new(CommandId::Jump, m.text("number")),
+                Button::new(CommandId::Back, m.text("action-cancel")),
             ];
             let height = button_rows(area.width, &buttons);
             let position = m.format(
@@ -217,16 +217,16 @@ pub(in crate::tui) fn draw(
         Dialog::Text(text) => {
             let mut buttons = vec![];
             if let Some(action) = text.recovery {
-                let label = if action == Action::Restart {
-                    "action-from-start"
+                let recovery = if action == CommandId::Restart {
+                    Button::with_title(action, m)
                 } else {
-                    "action-retry"
+                    Button::new(action, m.text("action-retry"))
                 };
-                buttons.push(Button::new(action, m.text(label)).primary());
+                buttons.push(recovery.primary());
             }
-            buttons.push(Button::new(Action::Back, m.text("action-close")));
+            buttons.push(Button::new(CommandId::Back, m.text("action-close")));
             if text.title == "help" {
-                buttons.push(Button::new(Action::Quit, m.text("action-quit")));
+                buttons.push(Button::with_title(CommandId::Quit, m));
             }
             let height = button_rows(area.width, &buttons);
             let content = above(area, height + 1);
@@ -247,8 +247,8 @@ pub(in crate::tui) fn draw(
                 "action-select"
             };
             let buttons = [
-                Button::new(Action::Primary, m.text(label)).primary(),
-                Button::new(Action::Back, m.text("action-cancel")),
+                Button::new(CommandId::OpenSelection, m.text(label)).primary(),
+                Button::new(CommandId::Back, m.text("action-cancel")),
             ];
             let placeholder = match input.kind {
                 InputKind::Bookmark => m.text("bookmark-name").into_owned(),

@@ -1,5 +1,5 @@
 use crate::profile::StoreResult;
-use crate::tui::commands::Action;
+use crate::tui::commands::CommandId;
 use crate::tui::hit::Layer;
 use crate::tui::sections::{
     Page,
@@ -69,7 +69,7 @@ impl App {
         }
     }
 
-    pub(super) fn browser_action(&mut self, action: Action) -> StoreResult<()> {
+    pub(in crate::tui) fn browser_action(&mut self, action: CommandId) -> StoreResult<()> {
         if let Some(Layer {
             content: Page::Listen(browser),
             ..
@@ -82,7 +82,7 @@ impl App {
         Ok(())
     }
 
-    pub(super) fn show_listen(&mut self) -> StoreResult<()> {
+    pub(in crate::tui) fn show_listen(&mut self) -> StoreResult<()> {
         if matches!(&self.current().content, Page::Listen(_)) {
             return Ok(());
         }
@@ -90,7 +90,7 @@ impl App {
             self.pages.push(Layer::new(Page::Listen(download.browser)));
             self.invalidate_frame();
             if let Some(error) = download.failure {
-                self.text_dialog("error", error, Some(Action::Download));
+                self.text_dialog("error", error, Some(CommandId::Download));
             }
             return Ok(());
         }
@@ -127,7 +127,7 @@ impl App {
                 self.invalidate_frame();
             }
         } else {
-            self.browser_action(Action::Back)?;
+            self.browser_action(CommandId::Back)?;
         }
         Ok(())
     }

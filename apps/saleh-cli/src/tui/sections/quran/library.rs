@@ -4,7 +4,7 @@ use saleh_reader::{EditionKind, SurahId, VerseNumbering};
 
 use crate::editions::{Installation, Library};
 use crate::profile::StoreResult;
-use crate::tui::commands::Action;
+use crate::tui::commands::CommandId;
 use crate::tui::hit::{Focus, RowId};
 use crate::tui::messages::Messages;
 use crate::tui::sections::{
@@ -164,25 +164,16 @@ impl Section for Home {
         "library"
     }
 
-    fn shortcut(&self, key: KeyCode) -> Option<Action> {
-        match key {
-            KeyCode::Char('/') => Some(Action::Filter),
-            KeyCode::Char('e') => Some(Action::Editions),
-            KeyCode::Char('r') => Some(Action::Refresh),
-            _ => None,
-        }
-    }
-
     fn render(&mut self, ui: &mut Ui<'_, '_, '_>, area: Rect, wide: bool) {
         let m = ui.messages;
         let mut actions = vec![];
         if self.selected().is_some() {
-            actions.push(Button::new(Action::Primary, m.text("reading")).primary());
+            actions.push(Button::new(CommandId::OpenSelection, m.text("reading")).primary());
         }
-        actions.push(Button::new(Action::ListenToSelection, m.text("listen")));
-        actions.push(Button::new(Action::Editions, m.text("editions")));
+        actions.push(Button::new(CommandId::ListenToSelection, m.text("listen")));
+        actions.push(Button::with_title(CommandId::Editions, m));
         if !self.has_surahs() {
-            actions.push(Button::new(Action::Refresh, m.text("action-refresh")));
+            actions.push(Button::with_title(CommandId::Refresh, m));
             ui.paragraph(
                 below(above(area, button_rows(area.width, &actions)), 1),
                 &m.text("no-arabic"),
@@ -214,7 +205,7 @@ impl Section for Home {
         ui.panel_title(header, &heading, Focus::List, true);
         let search = top(below(list, 1), 1);
         if let Some(query) = self.query() {
-            let cancel = Button::new(Action::Back, m.text("action-cancel"));
+            let cancel = Button::new(CommandId::Back, m.text("action-cancel"));
             ui.input(
                 left_of(search, search.width.saturating_sub(cancel.width() + 1)),
                 query,
@@ -224,7 +215,10 @@ impl Section for Home {
         } else {
             ui.button(
                 search,
-                &Button::new(Action::Filter, format!("/ {}", m.text("action-search"))),
+                &Button::new(
+                    CommandId::Filter,
+                    format!("/ {}", CommandId::Filter.definition().title(m)),
+                ),
             );
         }
         let rows: Vec<_> = self.visible_surahs().collect();

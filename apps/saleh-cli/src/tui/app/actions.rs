@@ -4,7 +4,7 @@ use saleh_reader::EditionKind;
 use crate::bookmarks::OpenedEdition;
 use crate::editions::EditionSource;
 use crate::profile::StoreResult;
-use crate::tui::commands::Action;
+use crate::tui::commands::{CommandId, Handler};
 use crate::tui::hit::{Focus, Layer};
 use crate::tui::sections::{
     Page,
@@ -21,129 +21,42 @@ use crate::tui::ui::{
 use super::{App, Effect};
 
 impl App {
-    pub(super) fn dispatch(&mut self, action: Action) -> Effect {
-        self.pointer.cancel();
-        self.notice = None;
-        match self.activate(action) {
+    pub(super) fn dispatch(&mut self, id: CommandId) -> Effect {
+        let command = id.definition();
+        if !command.is_active(&self.command_context()) {
+            return Effect::None;
+        }
+        let result = match command.handler {
+            Handler::Command(execute) => {
+                self.prepare_command(id);
+                execute(self)
+            }
+            Handler::Control(execute) => execute(self),
+        };
+        match result {
             Ok(effect) => effect,
             Err(error) => self.error(error),
         }
     }
 
-    fn activate(&mut self, action: Action) -> StoreResult<Effect> {
+    fn prepare_command(&mut self, id: CommandId) {
+        self.pointer.cancel();
+        self.notice = None;
         if matches!(
             self.dialogs.last().map(|d| &d.content),
             Some(Dialog::Menu | Dialog::ReaderActions)
-        ) && !matches!(action, Action::Back | Action::Quit)
+        ) && id != CommandId::Back
         {
             self.close_dialog();
         }
         if matches!(self.dialogs.last().map(|d| &d.content),
-            Some(Dialog::Text(text)) if text.recovery == Some(action))
+            Some(Dialog::Text(text)) if text.recovery == Some(id))
         {
             self.close_dialog();
         }
-        match action {
-            Action::Quit => return Ok(Effect::Quit),
-            Action::Back => return self.back(),
-            Action::Primary => self.primary()?,
-            Action::Menu => self.open_dialog(Dialog::Menu),
-            Action::ReaderActions => self.open_dialog(Dialog::ReaderActions),
-            Action::Library => self.go_to_library(),
-            Action::Bookmarks => self.show_bookmarks()?,
-            Action::Listen | Action::ListenToSelection => self.show_listen()?,
-            Action::Help => self.help(),
-            Action::Filter => {
-                let focus = self.requested_focus();
-                if let Page::Home(home) = self.page_mut() {
-                    if home.has_surahs() {
-                        home.start_search(focus);
-                        self.set_focus(Focus::Input);
-                        self.invalidate_frame();
-                    }
-                }
-            }
-            Action::Refresh => self.refresh_home()?,
-            Action::Editions => {
-                self.open_dialog(Dialog::Editions(Editions::load(&self.library, false)?))
-            }
-            Action::Translations => {
-                if self.current().content.free_reading() {
-                    self.open_dialog(Dialog::Editions(Editions::load(&self.library, true)?));
-                }
-            }
-            Action::Ayahs => {
-                if let Page::Reading(reading) = &self.current().content {
-                    let cursor = ListCursor::new(Some(usize::from(reading.ayah - 1)));
-                    self.open_dialog(Dialog::Ayahs {
-                        cursor,
-                        total: reading.total(),
-                    });
-                }
-            }
-            Action::Jump if self.current().content.free_reading() => {
-                self.input_dialog(InputKind::Ayah)
-            }
-            Action::Jump => (),
-            Action::Previous | Action::Next => {
-                if let Page::Reading(reading) = self.page_mut() {
-                    reading.move_ayah(if action == Action::Next {
-                        KeyCode::Down
-                    } else {
-                        KeyCode::Up
-                    });
-                }
-            }
-            Action::Bookmark => self.input_dialog(InputKind::Bookmark),
-            Action::Sources => {
-                if let Page::Reading(reading) = &self.current().content {
-                    self.text_dialog("sources", source_details(&self.messages, reading), None);
-                }
-            }
-            Action::Copy => {
-                if let Page::Reading(reading) = &self.current().content {
-                    let text = reading.verse().text().to_owned();
-                    self.notice = Some(self.messages.text("copy-sent").into_owned());
-                    return Ok(Effect::Copy(text));
-                }
-            }
-            Action::Details => self.details(),
-            Action::Catalog | Action::Restart | Action::Download => self.browser_action(action)?,
-            Action::Player => {
-                if self.playback.is_some() {
-                    self.open_dialog(Dialog::Player);
-                }
-            }
-            Action::Toggle => {
-                if let Some(player) = &mut self.playback {
-                    player.pause(!player.paused)?;
-                }
-            }
-            Action::Time => {
-                if self.seek_limit().is_some() {
-                    self.input_dialog(InputKind::Time(self.session));
-                }
-            }
-            Action::Credit => {
-                if let Some(p) = &self.playback {
-                    self.text_dialog(
-                        "audio-source",
-                        format!(
-                            "{} · {}\n{}\n{}",
-                            surahs::name(p.surah),
-                            p.reciter,
-                            p.source,
-                            p.attribution
-                        ),
-                        None,
-                    );
-                }
-            }
-        }
-        Ok(Effect::None)
     }
 
-    fn back(&mut self) -> StoreResult<Effect> {
+    pub(in crate::tui) fn back(&mut self) -> StoreResult<Effect> {
         if !self.dialogs.is_empty() {
             self.close_dialog();
         } else if matches!(&self.current().content, Page::Listen(_)) {
@@ -165,7 +78,7 @@ impl App {
         Ok(Effect::None)
     }
 
-    fn primary(&mut self) -> StoreResult<()> {
+    pub(in crate::tui) fn open_selection(&mut self) -> StoreResult<()> {
         if let Some(dialog) = self.dialogs.last() {
             match &dialog.content {
                 Dialog::Input(_) => self.submit_input()?,
@@ -215,20 +128,20 @@ impl App {
                     self.invalidate_frame();
                 }
             }
-            Page::Listen(_) => self.browser_action(Action::Primary)?,
+            Page::Listen(_) => self.browser_action(CommandId::OpenSelection)?,
             Page::Reading(_) => (),
         }
         Ok(())
     }
 
-    fn go_to_library(&mut self) {
+    pub(in crate::tui) fn go_to_library(&mut self) {
         if !self.busy() {
             self.pages.truncate(1);
             self.invalidate_frame();
         }
     }
 
-    fn show_bookmarks(&mut self) -> StoreResult<()> {
+    pub(in crate::tui) fn show_bookmarks(&mut self) -> StoreResult<()> {
         if self.busy() || matches!(&self.current().content, Page::Bookmarks(_)) {
             return Ok(());
         }
@@ -252,7 +165,7 @@ impl App {
         Ok(())
     }
 
-    fn refresh_home(&mut self) -> StoreResult<()> {
+    pub(in crate::tui) fn refresh_home(&mut self) -> StoreResult<()> {
         if let Some(Layer {
             content: Page::Home(home),
             ..
@@ -284,5 +197,80 @@ impl App {
         self.refresh_home()?;
         self.close_dialog();
         Ok(())
+    }
+
+    pub(in crate::tui) fn filter_library(&mut self) {
+        let focus = self.requested_focus();
+        if let Page::Home(home) = self.page_mut() {
+            home.start_search(focus);
+            self.set_focus(Focus::Input);
+            self.invalidate_frame();
+        }
+    }
+
+    pub(in crate::tui) fn choose_edition_dialog(&mut self, translations: bool) -> StoreResult<()> {
+        self.open_dialog(Dialog::Editions(Editions::load(
+            &self.library,
+            translations,
+        )?));
+        Ok(())
+    }
+
+    pub(in crate::tui) fn ayahs_dialog(&mut self) {
+        if let Page::Reading(reading) = &self.current().content {
+            let cursor = ListCursor::new(Some(usize::from(reading.ayah - 1)));
+            self.open_dialog(Dialog::Ayahs {
+                cursor,
+                total: reading.total(),
+            });
+        }
+    }
+
+    pub(in crate::tui) fn move_ayah(&mut self, direction: KeyCode) {
+        if let Page::Reading(reading) = self.page_mut() {
+            reading.move_ayah(direction);
+        }
+    }
+
+    pub(in crate::tui) fn reading_sources(&mut self) {
+        if let Page::Reading(reading) = &self.current().content {
+            self.text_dialog("sources", source_details(&self.messages, reading), None);
+        }
+    }
+
+    pub(in crate::tui) fn copy_ayah(&mut self) -> Effect {
+        let Page::Reading(reading) = &self.current().content else {
+            return Effect::None;
+        };
+        let text = reading.verse().text().to_owned();
+        self.notice = Some(self.messages.text("copy-sent").into_owned());
+        Effect::Copy(text)
+    }
+
+    pub(in crate::tui) fn toggle_playback(&mut self) -> StoreResult<()> {
+        if let Some(player) = &mut self.playback {
+            player.pause(!player.paused)?;
+        }
+        Ok(())
+    }
+
+    pub(in crate::tui) fn time_dialog(&mut self) {
+        self.input_dialog(InputKind::Time(self.session));
+    }
+
+    pub(in crate::tui) fn playback_credit(&mut self) {
+        if let Some(p) = &self.playback {
+            self.text_dialog(
+                "audio-source",
+                format!(
+                    "{} · {}\n{}\n{}",
+                    surahs::name(p.surah),
+                    p.reciter,
+                    p.source,
+                    p.attribution
+                ),
+                None,
+            );
+        }
     }
 }

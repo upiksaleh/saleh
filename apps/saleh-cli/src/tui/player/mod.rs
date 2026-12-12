@@ -5,7 +5,7 @@ use ratatui::layout::Rect;
 use crate::playback::{Playback, SeekInfo};
 use crate::profile::StoreResult;
 
-use super::commands::Action;
+use super::commands::CommandId;
 use super::theme::BOLD;
 use super::ui::{
     Button, Ui, button_rows,
@@ -65,13 +65,13 @@ pub(super) fn controls(ui: &mut Ui<'_, '_, '_>, area: Rect, player: &PlayerView)
         };
         ui.paragraph(top(below(area, 3), 2), &m.text(label), ui.styles.muted);
     }
-    let mut buttons = vec![Button::new(Action::Toggle, m.text(toggle(player))).primary()];
+    let mut buttons = vec![Button::new(CommandId::Toggle, m.text(toggle(player))).primary()];
     if seekable {
-        buttons.push(Button::new(Action::Time, m.text("time")));
+        buttons.push(Button::with_title(CommandId::Time, m));
     }
     buttons.extend([
-        Button::new(Action::Credit, m.text("credit")),
-        Button::new(Action::Back, m.text("action-close")),
+        Button::new(CommandId::Credit, m.text("credit")),
+        Button::new(CommandId::Back, m.text("action-close")),
     ]);
     ui.buttons(bottom(area, button_rows(area.width, &buttons)), &buttons);
 }

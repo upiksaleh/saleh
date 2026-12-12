@@ -1,7 +1,7 @@
 use crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 
-use crate::tui::commands::Action;
+use crate::tui::commands::CommandId;
 use crate::tui::hit::{Focus, RowId};
 use crate::tui::sections::Section;
 use crate::tui::surahs;
@@ -30,16 +30,6 @@ impl Section for Browser {
         }
     }
 
-    fn shortcut(&self, key: KeyCode) -> Option<Action> {
-        match key {
-            KeyCode::Char('/') => Some(Action::Catalog),
-            KeyCode::Char('0') => Some(Action::Restart),
-            KeyCode::Char('d') => Some(Action::Download),
-            KeyCode::Char('i') => Some(Action::Details),
-            _ => None,
-        }
-    }
-
     fn render(&mut self, ui: &mut Ui<'_, '_, '_>, area: Rect, wide: bool) {
         let m = ui.messages;
         let busy = self.busy();
@@ -48,27 +38,26 @@ impl Section for Browser {
         let mut actions = vec![];
         if !busy {
             if screen.has_selection() {
-                actions
-                    .push(Button::new(Action::Primary, m.text(screen.primary_label())).primary());
+                actions.push(
+                    Button::new(CommandId::OpenSelection, m.text(screen.primary_label())).primary(),
+                );
                 match screen {
-                    Screen::Installed(_) => {
-                        actions.push(Button::new(Action::Restart, m.text("action-from-start")))
-                    }
+                    Screen::Installed(_) => actions.push(Button::with_title(CommandId::Restart, m)),
                     Screen::Surahs { .. } => {
-                        actions.push(Button::new(Action::Download, m.text("action-download")))
+                        actions.push(Button::with_title(CommandId::Download, m))
                     }
                     _ => (),
                 }
                 if !search {
-                    actions.push(Button::new(Action::Details, m.text("action-details")));
+                    actions.push(Button::with_title(CommandId::Details, m));
                 }
             }
             if matches!(screen, Screen::Installed(_)) {
-                actions.push(Button::new(Action::Catalog, m.text("catalog-search")));
+                actions.push(Button::with_title(CommandId::Catalog, m));
             }
         }
         if !busy || self.downloading() {
-            actions.push(Button::new(Action::Back, m.text("action-back")));
+            actions.push(Button::with_title(CommandId::Back, m));
         }
 
         let status = self.status.as_deref();
