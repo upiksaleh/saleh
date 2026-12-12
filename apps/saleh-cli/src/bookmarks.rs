@@ -136,6 +136,10 @@ pub(crate) struct BookmarkedVerse {
 }
 
 impl Bookmark {
+    pub(crate) fn surah(&self) -> u16 {
+        self.surah
+    }
+
     pub(crate) fn address(&self) -> String {
         format!("{}:{}", self.surah, self.ayah)
     }

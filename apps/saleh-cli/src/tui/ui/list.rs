@@ -173,33 +173,57 @@ impl Ui<'_, '_, '_> {
         enabled: bool,
         row: impl Fn(usize) -> ListRow,
     ) {
+        self.list_with(
+            area,
+            cursor,
+            len,
+            enabled,
+            |ui, row_area, index, selected| {
+                let row = row(index);
+                let Some(id) = row.id else {
+                    ui.label(row_area, &row.label, ui.styles.accent);
+                    return None;
+                };
+                let (prefix, label_style, hint_style) = if selected {
+                    let style = ui.styles.selected;
+                    (SELECTED_PREFIX, style, style)
+                } else {
+                    (UNSELECTED_PREFIX, Style::new(), ui.styles.muted)
+                };
+                ui.paired(
+                    row_area,
+                    &format!("{prefix}{}", row.label),
+                    &row.hint,
+                    label_style,
+                    hint_style,
+                );
+                Some(id)
+            },
+        );
+    }
+
+    /// Draws the visible rows with `draw`, which returns the row's id when it can be chosen.
+    /// The selected row's background is painted before `draw` runs.
+    pub fn list_with(
+        &mut self,
+        area: Rect,
+        cursor: &mut ListCursor,
+        len: usize,
+        enabled: bool,
+        mut draw: impl FnMut(&mut Self, Rect, usize, bool) -> Option<RowId>,
+    ) {
         let visible = cursor.visible(len, area.height);
         let cols = area
             .width
             .saturating_sub(u16::from(len > usize::from(area.height)));
         for (y, index) in (area.y..).zip(visible.clone()) {
-            let row = row(index);
             let selected = Some(index) == cursor.selected();
             let row_area = Rect::new(area.x, y, cols, 1);
-            let Some(id) = row.id else {
-                self.label(row_area, &row.label, self.styles.accent);
-                continue;
-            };
-            let (prefix, label_style, hint_style) = if selected {
-                let style = self.styles.selected;
-                self.background(row_area, style);
-                (SELECTED_PREFIX, style, style)
-            } else {
-                (UNSELECTED_PREFIX, Style::new(), self.styles.muted)
-            };
-            self.paired(
-                row_area,
-                &format!("{prefix}{}", row.label),
-                &row.hint,
-                label_style,
-                hint_style,
-            );
-            if enabled {
+            if selected {
+                self.background(row_area, self.styles.selected);
+            }
+            let id = draw(self, row_area, index, selected);
+            if let Some(id) = id.filter(|_| enabled) {
                 self.map.row(row_area, id);
             }
         }
@@ -215,12 +239,13 @@ impl Ui<'_, '_, '_> {
         if count <= height || area.height < 2 || area.width < 2 {
             return;
         }
-        // Inside a modal the bar runs on the frame's right edge instead of beside it.
-        let area = match self.modal {
+        // Inside a modal the bar runs on the frame's right edge, whose line is its track.
+        // Elsewhere only the thumb shows, as in the design.
+        let (area, track) = match self.modal {
             Some(frame) if area.right() + 2 == frame.right() => {
-                Rect::new(frame.right() - 1, area.y, 1, area.height)
+                (Rect::new(frame.right() - 1, area.y, 1, area.height), "│")
             }
-            _ => area,
+            _ => (area, " "),
         };
         let mut state = ScrollbarState::new(count.saturating_sub(height) + 1)
             .position(first)
@@ -228,10 +253,10 @@ impl Ui<'_, '_, '_> {
         let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
             .begin_symbol(None)
             .end_symbol(None)
-            .track_symbol(Some("│"))
+            .track_symbol(Some(track))
             .track_style(self.styles.line)
             .thumb_symbol("┃")
-            .thumb_style(self.styles.muted);
+            .thumb_style(self.styles.faint);
         self.frame
             .render_stateful_widget(scrollbar, area, &mut state);
     }

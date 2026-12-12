@@ -1,6 +1,9 @@
 use std::borrow::Cow;
 
-use ratatui::{layout::Rect, style::Style};
+use ratatui::{
+    layout::Rect,
+    style::{Modifier, Style},
+};
 
 use crate::tui::commands::CommandId;
 use crate::tui::hit::Focus;
@@ -9,13 +12,14 @@ use crate::tui::theme::BOLD;
 
 use super::{
     Mark, Ui,
-    layout::{inset_x, left_of, right_of, top},
+    layout::{after, inset_x, left_of, right_of, top},
     text_view::width,
 };
 
 pub(in crate::tui) struct Button<'a> {
     pub action: CommandId,
     pub label: Cow<'a, str>,
+    key: Option<String>,
     kind: ButtonKind,
 }
 
@@ -33,6 +37,7 @@ impl<'a> Button<'a> {
         Self {
             action,
             label: label.into(),
+            key: None,
             kind: ButtonKind::Regular,
         }
     }
@@ -44,8 +49,17 @@ impl<'a> Button<'a> {
         }
     }
 
+    /// Shows the command's key after the label, dimmer than the label itself.
+    pub fn key(self, key: Option<String>) -> Self {
+        Self { key, ..self }
+    }
+
     pub fn width(&self) -> u16 {
-        width(&self.label).saturating_add(2)
+        let key = self
+            .key
+            .as_deref()
+            .map_or(0, |key| width(key).saturating_add(1));
+        width(&self.label).saturating_add(key).saturating_add(2)
     }
 }
 
@@ -73,7 +87,21 @@ impl Ui<'_, '_, '_> {
             ButtonKind::Primary => self.styles.primary,
         };
         self.background(area, style);
-        self.label(inset_x(area, 1), &button.label, style);
+        let inner = inset_x(area, 1);
+        self.label(inner, &button.label, style);
+        if let Some(key) = &button.key {
+            let key_style = match button.kind {
+                ButtonKind::Primary => style.remove_modifier(Modifier::BOLD),
+                ButtonKind::Regular => style.patch(Style {
+                    fg: self.styles.muted.fg,
+                    ..Style::new()
+                }),
+            };
+            let offset = width(&button.label).saturating_add(1);
+            if offset < inner.width {
+                self.label(after(inner, offset), key, key_style);
+            }
+        }
         let mark = if self.styles.monochrome {
             self.label(left_of(area, 1), "[", style);
             self.label(right_of(area, 1), "]", style);

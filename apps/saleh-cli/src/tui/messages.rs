@@ -25,6 +25,10 @@ impl Messages {
         }
     }
 
+    pub(super) fn indonesian(&self) -> bool {
+        self.translation.is_some()
+    }
+
     pub(super) fn text<'a>(&'a self, key: &'a str) -> Cow<'a, str> {
         self.format(key, &[])
     }

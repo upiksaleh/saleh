@@ -13,6 +13,7 @@ pub(super) use chip::{Button, button_columns, button_rows};
 pub(super) use input::edit_input;
 pub(super) use text_view::VerseLayout;
 
+use crossterm::event::KeyCode;
 use ratatui::{
     Frame,
     layout::Rect,
@@ -21,6 +22,8 @@ use ratatui::{
     widgets::Block,
 };
 
+use super::commands::keymap::display_key;
+use super::commands::{CommandContext, CommandId, Keymap};
 use super::hit::{Focus, FrameMap};
 use super::messages::Messages;
 use super::theme::{BOLD, Styles};
@@ -43,6 +46,8 @@ pub(super) struct Ui<'f, 'b, 'a> {
     marks: Vec<(Focus, Rect, Mark)>,
     /// The open modal's frame, whose right edge doubles as the scrollbar track.
     modal: Option<Rect>,
+    /// Looks up the key a button shows beside its label.
+    shortcuts: Option<(&'a CommandContext, &'a Keymap)>,
 }
 
 impl<'f, 'b, 'a> Ui<'f, 'b, 'a> {
@@ -62,7 +67,33 @@ impl<'f, 'b, 'a> Ui<'f, 'b, 'a> {
             map,
             marks: Vec::new(),
             modal: None,
+            shortcuts: None,
         }
+    }
+
+    pub fn set_shortcuts(&mut self, context: &'a CommandContext, keymap: &'a Keymap) {
+        self.shortcuts = Some((context, keymap));
+    }
+
+    /// The key to show on a button for `id`, written as the hint row writes it.
+    pub fn shortcut(&self, id: CommandId) -> Option<String> {
+        let (context, keymap) = self.shortcuts?;
+        // While a key is taken by another layer, such as the filter, show its usual key.
+        let key = keymap.menu_key(id, context).or_else(|| {
+            id.definition()
+                .default_keys
+                .first()
+                .map(|binding| binding.key)
+        })?;
+        Some(if key.modifiers.is_empty() {
+            match key.code {
+                KeyCode::Enter => "⏎".to_owned(),
+                KeyCode::Char(' ') => "␣".to_owned(),
+                _ => display_key(key),
+            }
+        } else {
+            display_key(key)
+        })
     }
 
     pub fn finish(mut self, requested: Option<Focus>, preferred: Option<Focus>) -> FrameMap {
@@ -146,6 +177,16 @@ impl<'f, 'b, 'a> Ui<'f, 'b, 'a> {
         }
     }
 
+    /// One line of Arabic, shaped for the terminal and aligned to the right edge.
+    pub fn arabic(&mut self, area: Rect, text: &str, style: Style) {
+        if area.is_empty() {
+            return;
+        }
+        if let Some(line) = self.layout.lines(text, area.width, true).into_iter().next() {
+            self.frame.render_widget(line.style(style), top(area, 1));
+        }
+    }
+
     pub fn rule(&mut self, area: Rect) {
         self.label(area, &"─".repeat(usize::from(area.width)), self.styles.line);
     }
@@ -153,6 +194,14 @@ impl<'f, 'b, 'a> Ui<'f, 'b, 'a> {
     pub fn divider(&mut self, area: Rect) {
         for y in area.top()..area.bottom() {
             self.label(Rect::new(area.x, y, 1, 1), "│", self.styles.line);
+        }
+    }
+
+    /// Lets Tab and the wheel reach a panel that has no title to carry the focus mark.
+    pub fn focus_area(&mut self, area: Rect, focus: Focus) {
+        if !area.is_empty() {
+            self.map.add_focus(area, focus);
+            self.map.scroll_area(area, focus);
         }
     }
 

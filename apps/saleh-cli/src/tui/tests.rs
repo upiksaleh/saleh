@@ -126,10 +126,10 @@ fn no_color_preserves_text_selection_focus_errors_and_audio_origin() {
     }
     has_no_colors(buffer);
     assert_eq!(buffer[(2, 1)].symbol(), "─");
-    assert_eq!(buffer[(2, 2)].symbol(), ">");
+    assert_eq!(buffer[(3, 2)].symbol(), "/");
     assert_eq!(buffer[(2, 4)].symbol(), "▌");
     assert!(buffer[(2, 4)].modifier.contains(Modifier::REVERSED));
-    assert!(buffer[(74, 4)].modifier.contains(Modifier::REVERSED));
+    assert!(buffer[(36, 4)].modifier.contains(Modifier::REVERSED));
 
     press(&mut app, KeyCode::Char('l'));
     draw_with_styles(&mut terminal, &mut app, &layout, &styles);
@@ -241,28 +241,21 @@ fn renders_chip_focus_and_padded_backgrounds_at_minimum_width() {
         let mut app = App::new(profile.clone(), Language::En, false).unwrap();
         let mut terminal = Terminal::new(TestBackend::new(28, 12)).unwrap();
         draw_with_styles(&mut terminal, &mut app, &layout, &styles);
-        press(&mut app, KeyCode::Tab);
+        press(&mut app, KeyCode::BackTab);
         draw_with_styles(&mut terminal, &mut app, &layout, &styles);
         let buffer = terminal.backend().buffer();
-        let chip = &buffer[(1, 2)];
+        // The filter row sits above the list, so Shift+Tab reaches it first.
+        let field = &buffer[(3, 1)];
         let text = buffer_text(buffer);
+        assert_eq!(buffer[(2, 1)].symbol(), "/", "{text}");
         if level == ColorLevel::Monochrome {
-            assert!(
-                text.contains("{/ Filter surahs}") && text.contains("[Read]"),
-                "{text}"
-            );
-            assert!(chip.modifier.contains(Modifier::BOLD));
+            assert_eq!(buffer[(1, 1)].symbol(), "{", "{text}");
+            assert_eq!(buffer[(26, 1)].symbol(), "}", "{text}");
+            assert!(!field.modifier.contains(Modifier::UNDERLINED));
         } else {
-            assert!(
-                text.contains(" / Filter surahs ") && text.contains(" Read "),
-                "{text}"
-            );
             assert!(!text.contains(['[', ']', '{', '}']), "{text}");
-            assert_eq!(chip.bg, styles.surface.bg.unwrap());
-            assert!(
-                chip.modifier
-                    .contains(Modifier::REVERSED | Modifier::UNDERLINED)
-            );
+            assert_eq!(field.bg, styles.raised.bg.unwrap());
+            assert!(field.modifier.contains(Modifier::UNDERLINED));
         }
         insta::assert_snapshot!(format!("chip_focus_{name}_28x12"), terminal.backend());
     }
@@ -316,6 +309,162 @@ fn renders_library_reader_listen_bookmarks_and_help_at_supported_sizes() {
             draw_screen(&mut terminal, &mut app, &layout);
         }
     }
+}
+
+/// Writes an Arabic edition and a translation that cover all 114 surahs.
+fn write_full_editions(root: &Path) -> [PathBuf; 2] {
+    use sha2::{Digest, Sha256};
+
+    let editions = [
+        ("example-uthmani", "1.1", "arabic_text", "ar"),
+        ("example-translation", "2", "translation", "id"),
+    ];
+    editions.map(|(id, revision, kind, language)| {
+        let directory = root.join(id);
+        std::fs::create_dir_all(&directory).unwrap();
+        let mut verses = Vec::new();
+        for number in 1..=114_u16 {
+            let surah = saleh_reader::SurahId::try_from(number).unwrap();
+            for ayah in 1..=saleh_reader::VerseNumbering::Kufan.verse_count(surah) {
+                let text = if kind == "arabic_text" {
+                    format!("نَصٌّ تَجْرِيبِيٌّ {ayah}")
+                } else {
+                    format!("Contoh terjemahan ayat {number}:{ayah}")
+                };
+                verses.push(serde_json::json!({"surah": number, "ayah": ayah, "text": text}));
+            }
+        }
+        let verses = serde_json::to_vec(&verses).unwrap();
+        let mut manifest = serde_json::json!({
+            "schema_version": 1,
+            "provider": "saleh-test",
+            "id": id,
+            "revision": revision,
+            "attribution": {
+                "publisher": "Saleh test data",
+                "source_url": "https://example.invalid/saleh-test-data",
+                "license_url": "https://example.invalid/saleh-test-data",
+                "notice": "Synthetic text created for software tests."
+            },
+            "kind": kind,
+            "language": language,
+            "numbering": "kufan",
+            "first_surah": 1,
+            "last_surah": 114,
+            "verses_sha256": format!("{:x}", Sha256::digest(&verses)),
+        });
+        if kind == "translation" {
+            manifest["translator"] = "Example translator".into();
+        }
+        std::fs::write(directory.join("verses.json"), verses).unwrap();
+        std::fs::write(
+            directory.join("manifest.json"),
+            serde_json::to_vec_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+        directory
+    })
+}
+
+/// A profile with every surah, a recording of Al-Fatihah, and bookmarks in surahs 1 and 2.
+fn full_library_profile(root: &Path) -> PathBuf {
+    let profile = root.join("profile");
+    let library = Library::new(profile.clone());
+    for edition in write_full_editions(&root.join("editions")) {
+        library.install(&edition).unwrap();
+    }
+    let recording = profile.join("recordings/1");
+    std::fs::create_dir_all(&recording).unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recording");
+    for file in ["audio.wav", "manifest.json"] {
+        std::fs::copy(fixture.join(file), recording.join(file)).unwrap();
+    }
+    let (arabic, translation) = library.active_sources(true).unwrap();
+    let arabic =
+        crate::bookmarks::OpenedEdition::open(arabic, saleh_reader::EditionKind::ArabicText)
+            .unwrap();
+    let translation = translation.map(|source| {
+        crate::bookmarks::OpenedEdition::open(source, saleh_reader::EditionKind::Translation)
+            .unwrap()
+    });
+    for (name, surah, ayah) in [("Pagi", 1, 5), ("Kursi", 2, 255)] {
+        let surah = saleh_reader::SurahId::try_from(surah).unwrap();
+        let reference =
+            saleh_reader::VerseRef::new(saleh_reader::VerseNumbering::Kufan, surah, ayah).unwrap();
+        Bookmarks::new(&profile)
+            .save_verse(name, reference, &arabic, translation.as_ref())
+            .unwrap();
+    }
+    profile
+}
+
+#[test]
+fn library_lists_every_surah_with_marks_and_shows_details_from_80_columns() {
+    let temp = tempdir().unwrap();
+    let profile = full_library_profile(temp.path());
+    let layout = VerseLayout::new(false);
+    for (width, height) in [(120, 30), (80, 24), (28, 12)] {
+        let mut app = App::new(profile.clone(), Language::Id, true).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        let output = screen(&mut terminal, &mut app, &layout);
+        assert!(output.contains("/ Cari nama, arti, atau"), "{output}");
+        assert!(output.contains("▌  1  Al-Fatihah"), "{output}");
+        assert_eq!(output.contains("♪●    7"), width >= 80, "{output}");
+        assert_eq!(output.contains("●  286"), width >= 80, "{output}");
+        assert_eq!(
+            output.contains("Pembukaan · Makkiyah · 7 ayat"),
+            width >= 80,
+            "{output}"
+        );
+        assert_eq!(
+            output.contains("♪ 1 rekaman lokal"),
+            width >= 80,
+            "{output}"
+        );
+        assert_eq!(
+            output.contains("Example Uthmani · 1.1") && output.contains("Example Translation · ID"),
+            width >= 80,
+            "{output}"
+        );
+        assert!(!output.contains("example-uthmani"), "{output}");
+        assert!(
+            !output
+                .split(|ch: char| !ch.is_ascii_hexdigit())
+                .any(|word| word.len() >= 16),
+            "{output}"
+        );
+        insta::assert_snapshot!(format!("library_full_{width}x{height}"), terminal.backend());
+    }
+}
+
+#[test]
+fn library_filter_matches_names_meanings_and_numbers() {
+    let temp = tempdir().unwrap();
+    let profile = full_library_profile(temp.path());
+    let layout = VerseLayout::new(false);
+    let mut app = App::new(profile, Language::Id, true).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
+    for (query, expected, count) in [
+        ("sapi", "▌  2  Al-Baqarah", "1 surah"),
+        ("cow", "▌  2  Al-Baqarah", "1 surah"),
+        ("114", "▌114  An-Nas", "1 surah"),
+        ("al-a", "▌  6  Al-An'am", "surah"),
+    ] {
+        press(&mut app, KeyCode::Char('/'));
+        for ch in query.chars() {
+            press(&mut app, KeyCode::Char(ch));
+        }
+        let output = screen(&mut terminal, &mut app, &layout);
+        assert!(output.contains(expected), "{query}: {output}");
+        assert!(output.contains(count), "{query}: {output}");
+        press(&mut app, KeyCode::Esc);
+    }
+    press(&mut app, KeyCode::Char('/'));
+    for ch in "zzz".chars() {
+        press(&mut app, KeyCode::Char(ch));
+    }
+    let output = screen(&mut terminal, &mut app, &layout);
+    assert!(output.contains("Tidak ada surah yang cocok"), "{output}");
 }
 
 #[test]
@@ -478,7 +627,7 @@ fn changes_translation_without_moving_the_ayah_and_reopens_the_bookmarked_editio
     let layout = VerseLayout::new(false);
 
     let output = screen(&mut terminal, &mut app, &layout);
-    assert!(output.contains("▌  001  Al-Fatihah"), "{output}");
+    assert!(output.contains("▌  1  Al-Fatihah"), "{output}");
     assert!(output.contains("Active editions"), "{output}");
     press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Down);
@@ -591,7 +740,7 @@ fn finds_surahs_by_name_and_number_and_jumps_to_an_ayah() {
     press(&mut app, KeyCode::Enter);
     assert!(screen(&mut terminal, &mut app, &layout).contains("No matching surahs"));
     press(&mut app, KeyCode::Esc);
-    assert!(screen(&mut terminal, &mut app, &layout).contains("▌  001  Al-Fatihah"));
+    assert!(screen(&mut terminal, &mut app, &layout).contains("▌  1  Al-Fatihah"));
 
     for query in ["al fatihah", "001"] {
         press(&mut app, KeyCode::Char('/'));
@@ -871,7 +1020,12 @@ fn presents_affordances_at_size_breakpoints_in_both_languages() {
         ] {
             terminal.backend_mut().resize(width, height);
             let home = screen(&mut terminal, &mut app, &layout);
-            assert!(home.contains(read) && home.contains(listen), "{home}");
+            // Below 80 columns the list stands alone, as in the design; Enter and l still work.
+            assert_eq!(
+                home.contains(read) && home.contains(listen),
+                width >= 80,
+                "{home}"
+            );
             assert_eq!(home.contains("≡ Quran"), width < 60, "{home}");
             assert!(home.lines().next().unwrap().contains("◆ Saleh"), "{home}");
             assert_eq!(
@@ -891,7 +1045,7 @@ fn presents_affordances_at_size_breakpoints_in_both_languages() {
                 "? help"
             };
             assert_eq!(home.contains(hint), height >= 16, "{home}");
-            assert!(home.contains("> ") && home.contains("▌  001"), "{home}");
+            assert!(home.contains("/ ") && home.contains("▌  1"), "{home}");
             press(&mut app, KeyCode::Enter);
             let reading = screen(&mut terminal, &mut app, &layout);
             if width >= 96 && height >= 18 {

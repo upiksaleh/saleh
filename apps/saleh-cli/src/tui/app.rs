@@ -82,7 +82,7 @@ impl App {
     pub(super) fn new(profile: PathBuf, language: Language, offline: bool) -> StoreResult<Self> {
         let bookmarks = Bookmarks::new(&profile);
         let library = Library::new(profile.clone());
-        let home = Home::load(&library)?;
+        let home = Home::load(&library, &profile)?;
         let (keymap, warning) = Keymap::load(&profile);
         if let Some(warning) = warning {
             eprintln!("{warning}");
