@@ -1,0 +1,22 @@
+---
+source: apps/saleh-cli/src/tui/tests.rs
+expression: terminal.backend()
+---
+" [Menu] Bookmarks                Offline  [?] "
+" ──────────────────────────────────────────── "
+" > Bookmarks                                  "
+" Morning reading · 1:1                        "
+" ›  Morning reading                       1:1 "
+"                                              "
+"                                              "
+"                                              "
+"                                              "
+"                                              "
+"                                              "
+"                                              "
+"                                              "
+"                                              "
+"                                              "
+"                                              "
+" [Open] [Details] [Back]                      "
+" Esc Back   ↑↓ Move   Tab Focus               "

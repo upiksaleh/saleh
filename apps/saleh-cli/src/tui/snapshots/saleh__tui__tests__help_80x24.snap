@@ -1,0 +1,28 @@
+---
+source: apps/saleh-cli/src/tui/tests.rs
+expression: terminal.backend()
+---
+"  Saleh  [Library] [Listen] [Bookmarks]                           Offline  [?]  "
+"  ────────────────────────────────────────────────────────────────────────────  "
+"  ┌ Help ────────────────────────────────────────────────────────────────────┐  "
+"  │ >Tab and Shift+Tab move focus. Enter activates the focused control. Esc  │  "
+"  │  goes back. Scroll a panel with the wheel. Click a row to select it or   │  "
+"  │  double-click to open it.                                                │  "
+"  │                                                                          │  "
+"  │  ↑↓ selects a surah. Enter reads it. / filters by name or number. e      │  "
+"  │  selects editions, l opens Listen, b opens Bookmarks, r reloads the      │  "
+"  │  profile, and q quits.                                                   │  "
+"  │                                                                          │  "
+"  │                                                                          │  "
+"  │                                                                          │  "
+"  │                                                                          │  "
+"  │                                                                          │  "
+"  │                                                                          │  "
+"  │                                                                          │  "
+"  │                                                                          │  "
+"  │                                                                          │  "
+"  │                                                                          │  "
+"  │ [Close] [Quit]                                                           │  "
+"  └──────────────────────────────────────────────────────────────────────────┘  "
+"  [Read] [Listen] [Editions]                                                    "
+"  ↑↓ Move   Enter Read   / Find surah   Tab Focus   q Quit                      "

@@ -1,0 +1,28 @@
+---
+source: apps/saleh-cli/src/tui/tests.rs
+expression: terminal.backend()
+---
+"  Saleh  [Library] [Listen] [Bookmarks]                           Offline  [?]  "
+"  ────────────────────────────────────────────────────────────────────────────  "
+"  > Surahs · 001 Al-Fatihah                                                     "
+"  [/ Find surah]                                                                "
+"  ›  001  Al-Fatihah                                                   7 ayahs  "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"  [Read] [Listen] [Editions]                                                    "
+"  ↑↓ Move   Enter Read   / Find surah   Tab Focus   q Quit                      "

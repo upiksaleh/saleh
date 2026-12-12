@@ -1,0 +1,28 @@
+---
+source: apps/saleh-cli/src/tui/tests.rs
+expression: terminal.backend()
+---
+"  Saleh  [Library] [Listen] [Bookmarks]                           Offline  [?]  "
+"  ────────────────────────────────────────────────────────────────────────────  "
+"   > Al-Fatihah  ·  Ayah 1 / 7                                         [Ayah]   "
+"                                                                                "
+"                                                                 1 ﻲٌّﺒِﻳﺮِﺠْﺗَ ﺺٌّﻧَ    "
+"                                                                                "
+"   Translation · ID                                                             "
+"   Contoh A ayat 1                                                              "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"   [‹] [›] [Actions] [Back]                                                     "
+"  Esc Back   ↑↓ Ayah   PgUp/PgDn Scroll   Tab Focus   l Listen                  "

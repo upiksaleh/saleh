@@ -1,0 +1,16 @@
+---
+source: apps/saleh-cli/src/tui/tests.rs
+expression: terminal.backend()
+---
+" [Menu] Libra… Offline  [?] "
+" ┌ Help ──────────────────┐ "
+" │ >Tab and Shift+Tab   ┃ │ "
+" │  move focus. Enter   ┃ │ "
+" │  activates the       │ │ "
+" │  focused control. Esc│ │ "
+" │  goes back. Scroll a │ │ "
+" │  panel with the      │ │ "
+" │                        │ "
+" │ [Close] [Quit]         │ "
+" └────────────────────────┘ "
+" ↑↓ Move   Enter Read       "

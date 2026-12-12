@@ -1,0 +1,28 @@
+---
+source: apps/saleh-cli/src/tui/tests.rs
+expression: terminal.backend()
+---
+"  Saleh  [Library] [Listen] [Bookmarks]                           Offline  [?]  "
+"  ────────────────────────────────────────────────────────────────────────────  "
+"  > Local recordings                                                            "
+"  Al-Fatihah · Synthetic tone                                                   "
+"  ›  001  Al-Fatihah · Synthetic tone                           active · local  "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"                                                                                "
+"  [Play] [From start] [Details] [Search MP3Quran] [Back]                        "
+"  Esc Back   ↑↓ Move   Tab Focus                                                "

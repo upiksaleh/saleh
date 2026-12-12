@@ -1,0 +1,16 @@
+---
+source: apps/saleh-cli/src/tui/tests.rs
+expression: terminal.backend()
+---
+" [Menu] Libra… Offline  [?] "
+" ────────────────────────── "
+" > Surahs · 001 Al-Fatihah  "
+" [/ Find surah]             "
+" ›  001  Al-Fatihah         "
+"                            "
+"                            "
+"                            "
+"                            "
+"                            "
+" [Read] [Listen] [Editions] "
+" ↑↓ Move   Enter Read       "

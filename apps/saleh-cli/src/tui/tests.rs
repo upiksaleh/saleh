@@ -27,12 +27,16 @@ fn press(app: &mut App, code: KeyCode) -> Effect {
     app.on_key(KeyEvent::new(code, KeyModifiers::NONE))
 }
 
-fn screen(terminal: &mut Terminal<TestBackend>, app: &mut App, layout: &VerseLayout) -> String {
+fn draw_screen(terminal: &mut Terminal<TestBackend>, app: &mut App, layout: &VerseLayout) {
     let mut map = None;
     terminal
         .draw(|frame| map = Some(render::draw(frame, app, layout)))
         .unwrap();
     app.set_frame(map.unwrap());
+}
+
+fn screen(terminal: &mut Terminal<TestBackend>, app: &mut App, layout: &VerseLayout) -> String {
+    draw_screen(terminal, app, layout);
     let buffer = terminal.backend().buffer();
     buffer
         .content()
@@ -40,6 +44,56 @@ fn screen(terminal: &mut Terminal<TestBackend>, app: &mut App, layout: &VerseLay
         .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+#[test]
+fn renders_library_reader_listen_bookmarks_and_help_at_supported_sizes() {
+    let temp = tempdir().unwrap();
+    let profile = temp.path();
+    let library = Library::new(profile.to_owned());
+    for name in ["edition", "translation-a"] {
+        library.install(&fixtures().join(name)).unwrap();
+    }
+    let recording = profile.join("recordings/1");
+    std::fs::create_dir_all(&recording).unwrap();
+    let recording_fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recording");
+    for file in ["audio.wav", "manifest.json"] {
+        std::fs::copy(recording_fixture.join(file), recording.join(file)).unwrap();
+    }
+
+    let layout = VerseLayout::new(false);
+    let mut setup = App::new(profile.to_owned(), Language::En, true).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    draw_screen(&mut terminal, &mut setup, &layout);
+    press(&mut setup, KeyCode::Enter);
+    draw_screen(&mut terminal, &mut setup, &layout);
+    press(&mut setup, KeyCode::Char('m'));
+    draw_screen(&mut terminal, &mut setup, &layout);
+    for ch in "Morning reading".chars() {
+        press(&mut setup, KeyCode::Char(ch));
+    }
+    press(&mut setup, KeyCode::Enter);
+    assert_eq!(Bookmarks::new(profile).list().unwrap().len(), 1);
+
+    for (width, height) in [(160, 40), (120, 30), (80, 24), (46, 18), (28, 12)] {
+        let mut app = App::new(profile.to_owned(), Language::En, true).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        draw_screen(&mut terminal, &mut app, &layout);
+        insta::assert_snapshot!(format!("library_{width}x{height}"), terminal.backend());
+
+        for (screen, key) in [
+            ("reader", KeyCode::Enter),
+            ("listen", KeyCode::Char('l')),
+            ("bookmarks", KeyCode::Char('b')),
+            ("help", KeyCode::Char('?')),
+        ] {
+            press(&mut app, key);
+            draw_screen(&mut terminal, &mut app, &layout);
+            insta::assert_snapshot!(format!("{screen}_{width}x{height}"), terminal.backend());
+            press(&mut app, KeyCode::Esc);
+            draw_screen(&mut terminal, &mut app, &layout);
+        }
+    }
 }
 
 #[test]
