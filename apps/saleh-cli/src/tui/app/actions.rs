@@ -42,13 +42,6 @@ impl App {
     fn prepare_command(&mut self, id: CommandId) {
         self.pointer.cancel();
         self.toast = None;
-        if matches!(
-            self.dialogs.last().map(|d| &d.content),
-            Some(Dialog::Menu | Dialog::ReaderActions)
-        ) && id != CommandId::Back
-        {
-            self.close_dialog();
-        }
         if matches!(self.dialogs.last().map(|d| &d.content),
             Some(Dialog::Text(text)) if text.recovery == Some(id))
         {

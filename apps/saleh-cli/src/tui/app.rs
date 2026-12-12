@@ -2,6 +2,7 @@ mod actions;
 mod dialogs;
 mod input;
 mod listen;
+mod menus;
 mod playback;
 mod terminal;
 
@@ -19,7 +20,7 @@ use super::hit::{Focus, FrameMap, Layer, Pointer};
 use super::messages::{Language, Messages};
 use super::player::PlayerView;
 use super::sections::{Page, quran::Home};
-use super::ui::{dialog::Dialog, toast::Toast};
+use super::ui::{dialog::Dialog, menu::Menu, toast::Toast};
 
 use listen::BackgroundDownload;
 pub(crate) use terminal::run;
@@ -33,12 +34,12 @@ pub(super) enum Effect {
 pub(super) struct View<'a> {
     pub page: &'a mut Page,
     pub dialog: Option<&'a mut Dialog>,
+    pub menu: Option<&'a mut Menu>,
     pub focus: Option<Focus>,
     pub preferred: Option<Focus>,
     pub messages: &'a Messages,
     pub toast: Option<&'a str>,
     pub offline: bool,
-    pub free_reading: bool,
     pub player: Option<PlayerView>,
     pub last_playback: Option<&'a PlaybackRecord>,
     pub background_progress: Option<(&'a str, &'a str)>,
@@ -54,6 +55,7 @@ pub(super) struct App {
     bookmarks: Bookmarks,
     pages: Vec<Layer<Page>>,
     dialogs: Vec<Layer<Dialog>>,
+    menu: Option<Menu>,
     download: Option<BackgroundDownload>,
     messages: Messages,
     keymap: Keymap,
@@ -84,6 +86,7 @@ impl App {
             bookmarks,
             pages: vec![Layer::new(Page::Home(home))],
             dialogs: Vec::new(),
+            menu: None,
             download: None,
             messages: Messages::new(language),
             keymap,
@@ -156,7 +159,6 @@ impl App {
     pub(super) fn view(&mut self, supported: bool) -> View<'_> {
         let focus = self.requested_focus();
         let preferred = self.preferred_focus();
-        let free_reading = self.current().content.free_reading();
         let player = self.player_view();
         let context = self.context_for(supported);
         View {
@@ -166,12 +168,12 @@ impl App {
                 .expect("the library page stays open")
                 .content,
             dialog: self.dialogs.last_mut().map(|d| &mut d.content),
+            menu: self.menu.as_mut(),
             focus,
             preferred,
             messages: &self.messages,
             toast: self.toast.as_ref().map(|toast| toast.text.as_str()),
             offline: self.offline,
-            free_reading,
             player,
             last_playback: self.last_playback.as_ref(),
             background_progress: self

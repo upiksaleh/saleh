@@ -12,6 +12,7 @@ use super::{App, Effect};
 
 impl App {
     pub(in crate::tui) fn open_dialog(&mut self, dialog: Dialog) {
+        self.close_menu();
         self.dialogs.push(Layer::new(dialog));
         self.invalidate_frame();
     }

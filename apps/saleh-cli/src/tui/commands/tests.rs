@@ -5,10 +5,11 @@ use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::tui::hit::Focus;
 use crate::tui::messages::{Language, Messages};
+use crate::tui::ui::menu::Menu;
 
 use super::Keymap;
 use super::context::{CommandContext, Overlay, Screen};
-use super::registry::{COMMANDS, CommandId};
+use super::registry::{COMMANDS, Category, CommandId};
 
 #[test]
 fn commands_have_unique_names_and_localized_titles() {
@@ -61,6 +62,102 @@ fn default_keys_resolve_without_conflicts_in_each_context() {
         Ok::<(), std::convert::Infallible>(())
     })
     .unwrap();
+}
+
+#[test]
+fn menus_preserve_registry_order_and_filter_only_selection_actions() {
+    use crate::tui::hit::RowId;
+
+    let mut bar = Menu::bar();
+    let actions = Menu::selection(RowId::Ayah(1), None);
+    CommandContext::check_all(|context| {
+        for category in Category::ALL {
+            bar.choose_category(category);
+            assert_eq!(
+                bar.commands(context),
+                COMMANDS
+                    .iter()
+                    .filter(|cmd| cmd.category == category)
+                    .map(|cmd| cmd.id)
+                    .collect::<Vec<_>>()
+            );
+        }
+        assert_eq!(
+            actions.commands(context),
+            context
+                .selection_commands()
+                .map(|cmd| cmd.id)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            CommandId::SelectionActions.definition().is_active(context),
+            !actions.commands(context).is_empty()
+        );
+        Ok::<(), std::convert::Infallible>(())
+    })
+    .unwrap();
+    let library = library();
+    assert_eq!(
+        actions.commands(&library),
+        [CommandId::ListenToSelection, CommandId::OpenSelection]
+    );
+    let reader = CommandContext {
+        screen: Screen::Reader { free: true },
+        ..library
+    };
+    assert_eq!(
+        actions.commands(&reader),
+        [
+            CommandId::ListenToSelection,
+            CommandId::Translations,
+            CommandId::Bookmark,
+            CommandId::Sources,
+            CommandId::Copy
+        ]
+    );
+    let recording = CommandContext {
+        screen: Screen::Listen(super::ListenContext {
+            panel: super::ListenPanel::Local,
+            selected: true,
+            busy: false,
+        }),
+        ..library
+    };
+    assert_eq!(
+        actions.commands(&recording),
+        [
+            CommandId::OpenSelection,
+            CommandId::Details,
+            CommandId::Restart
+        ]
+    );
+    let saved = CommandContext {
+        screen: Screen::Saved { selected: true },
+        ..library
+    };
+    assert_eq!(
+        actions.commands(&saved),
+        [CommandId::OpenSelection, CommandId::Details]
+    );
+}
+
+#[test]
+fn disabled_menu_commands_display_the_configured_shortcut() {
+    let profile = tempfile::tempdir().unwrap();
+    fs::write(
+        profile.path().join("keys.toml"),
+        r#""reader.translation" = "Ctrl+T""#,
+    )
+    .unwrap();
+    let (keymap, warning) = Keymap::load(profile.path());
+    assert_eq!(warning, None);
+    let context = library();
+    let key = KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL);
+    assert_eq!(
+        keymap.menu_key(CommandId::Translations, &context),
+        Some(key)
+    );
+    assert_eq!(keymap.command_for_key(&context, key), None);
 }
 
 fn library() -> CommandContext {

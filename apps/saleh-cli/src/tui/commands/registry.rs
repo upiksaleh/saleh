@@ -16,18 +16,35 @@ pub(in crate::tui) enum Category {
     View,
     Read,
     Playback,
+    Appearance,
     Help,
 }
 
 impl Category {
+    pub const ALL: [Self; 6] = [
+        Self::Saleh,
+        Self::View,
+        Self::Read,
+        Self::Playback,
+        Self::Appearance,
+        Self::Help,
+    ];
+
     pub fn title(self, messages: &Messages) -> Cow<'_, str> {
         messages.text(match self {
             Self::Saleh => "category-saleh",
             Self::View => "category-view",
             Self::Read => "category-read",
             Self::Playback => "category-playback",
+            Self::Appearance => "category-appearance",
             Self::Help => "category-help",
         })
+    }
+
+    pub fn commands(self) -> impl Iterator<Item = &'static Command> {
+        COMMANDS
+            .iter()
+            .filter(move |command| command.category == self)
     }
 }
 
@@ -78,6 +95,7 @@ pub(in crate::tui) struct Command {
     pub name: &'static str,
     pub(super) title_key: &'static str,
     pub category: Category,
+    pub selection_action: bool,
     pub default_keys: &'static [Binding],
     pub hint_priority: u8,
     pub handler: Handler,
@@ -95,9 +113,11 @@ impl Command {
 }
 
 macro_rules! commands {
+    (@selection) => { false };
+    (@selection selection) => { true };
     ($(
         $variant:ident: $name:literal, $title:literal, $category:ident, $priority:literal;
-        $when:expr; $keys:expr; $handler:ident($execute:expr)
+        $when:expr; $keys:expr; $handler:ident($execute:expr) $(; $selection:ident)?
     ),+ $(,)?) => {
         #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
         pub(in crate::tui) enum CommandId {
@@ -110,6 +130,7 @@ macro_rules! commands {
                 name: $name,
                 title_key: $title,
                 category: Category::$category,
+                selection_action: commands!(@selection $($selection)?),
                 default_keys: $keys,
                 hint_priority: $priority,
                 handler: Handler::$handler($execute),
@@ -156,23 +177,22 @@ commands! {
 
     Menu: "app.menu", "menu", Saleh, 70;
     |context| context.page() && !context.busy(); &[plain(F(10))];
-    Command(effect!(app => app.open_dialog(Dialog::Menu))),
+    Command(effect!(app => app.show_menu_bar())),
 
     Library: "view.library", "library", View, 60;
-    |context| context.menu() && !context.busy(); &[];
+    |context| context.page() && !context.busy(); &[];
     Command(effect!(app => app.go_to_library())),
 
     Listen: "view.listen", "listen", View, 60;
-    |context| !context.busy() && (context.menu() || context.overlay == Some(Overlay::ReaderActions));
-    &[plain(Char('l')).when(CommandContext::page)];
+    |context| !context.busy() && context.page(); &[plain(Char('l'))];
     Command(effect!(app => app.show_listen()?)),
 
     ListenToSelection: "library.listen", "command-listen-selection", Playback, 65;
-    CommandContext::library; &[];
-    Command(effect!(app => app.show_listen()?)),
+    |context| context.library() || context.reader(); &[];
+    Command(effect!(app => app.show_listen()?)); selection,
 
     Bookmarks: "view.bookmarks", "bookmarks", View, 60;
-    |context| context.menu() && !context.busy(); &[plain(Char('b')).when(CommandContext::page)];
+    |context| context.page() && !context.busy(); &[plain(Char('b'))];
     Command(effect!(app => app.show_bookmarks()?)),
 
     Help: "help.show", "help", Help, 75;
@@ -181,7 +201,7 @@ commands! {
 
     OpenSelection: "selection.open", "command-open-selection", View, 20;
     CommandContext::open_selection; &[plain(Enter).when(CommandContext::enter_selection)];
-    Command(effect!(app => app.open_selection()?)),
+    Command(effect!(app => app.open_selection()?)); selection,
 
     ActivateFocused: "focus.activate", "command-activate", View, 80;
     CommandContext::enter_button; &[plain(Enter)]; Control(|app| Ok(app.activate_focused())),
@@ -221,9 +241,8 @@ commands! {
     Command(effect!(app => app.choose_edition_dialog(false)?)),
 
     Translations: "reader.translation", "command-change-translation", Read, 65;
-    |context| context.reader_actions() && context.free_reading();
-    &[plain(Char('t')).when(CommandContext::page)];
-    Command(effect!(app => app.choose_edition_dialog(true)?)),
+    |context| context.reader() && context.free_reading(); &[plain(Char('t'))];
+    Command(effect!(app => app.choose_edition_dialog(true)?)); selection,
 
     Ayahs: "reader.ayahs", "ayahs", Read, 75;
     |context| context.reader() && context.free_reading(); &[];
@@ -243,25 +262,26 @@ commands! {
     &[plain(Right).when(CommandContext::reader_arrows)];
     Command(effect!(app => app.move_ayah(Down))),
 
-    ReaderActions: "reader.actions", "actions", Read, 65;
-    CommandContext::reader; &[]; Command(effect!(app => app.open_dialog(Dialog::ReaderActions))),
+    SelectionActions: "reader.actions", "actions", View, 65;
+    |context| context.selection_commands().next().is_some(); &[plain(Char('a'))];
+    Command(effect!(app => app.show_selection_menu(None))),
 
     Bookmark: "reader.mark", "command-mark-ayah", Read, 65;
-    CommandContext::reader_actions; &[plain(Char('m')).when(CommandContext::page)];
-    Command(effect!(app => app.input_dialog(InputKind::Bookmark))),
+    CommandContext::reader; &[plain(Char('m'))];
+    Command(effect!(app => app.input_dialog(InputKind::Bookmark))); selection,
 
     Sources: "reader.sources", "sources", Read, 65;
-    CommandContext::reader_actions; &[plain(Char('a')).when(CommandContext::page)];
-    Command(effect!(app => app.reading_sources())),
+    CommandContext::reader; &[plain(Char('s'))];
+    Command(effect!(app => app.reading_sources())); selection,
 
     Copy: "reader.copy", "action-copy", Read, 65;
-    CommandContext::reader_actions; &[plain(Char('y')).when(CommandContext::page)];
-    Command(|app| Ok(app.copy_ayah())),
+    CommandContext::reader; &[plain(Char('y'))];
+    Command(|app| Ok(app.copy_ayah())); selection,
 
     Details: "selection.details", "action-details", View, 65;
     CommandContext::details;
     &[plain(Char('i')).when(CommandContext::details_shortcut)];
-    Command(effect!(app => app.details())),
+    Command(effect!(app => app.details())); selection,
 
     Catalog: "listen.catalog", "catalog-search", Playback, 65;
     CommandContext::catalog; &[plain(Char('/'))];
@@ -269,11 +289,11 @@ commands! {
 
     Restart: "listen.restart", "action-from-start", Playback, 65;
     CommandContext::restart; &[plain(Char('0')).when(CommandContext::page)];
-    Command(effect!(app => app.browser_action(CommandId::Restart)?)),
+    Command(effect!(app => app.browser_action(CommandId::Restart)?)); selection,
 
     Download: "listen.download", "action-download", Playback, 65;
     CommandContext::download; &[plain(Char('d')).when(CommandContext::page)];
-    Command(effect!(app => app.browser_action(CommandId::Download)?)),
+    Command(effect!(app => app.browser_action(CommandId::Download)?)); selection,
 
     Resume: "playback.resume", "audio-continue", Playback, 55;
     |context| context.page() && !context.playing && !context.busy(); &[plain(Char('c'))];

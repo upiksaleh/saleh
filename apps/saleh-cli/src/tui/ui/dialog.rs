@@ -17,7 +17,6 @@ use super::{
     Button, Ui, button_columns, button_rows,
     layout::{above, after, below, bottom, centered, inset_x, top},
     list::{ListCursor, ListRow},
-    menu,
     text_view::{Scroll, shorten, widest_line, width},
 };
 
@@ -28,8 +27,6 @@ const TEXT_MAX_COLS: u16 = 76;
 const HELP_MAX_COLS: u16 = 60 - FRAME_COLS;
 
 pub(in crate::tui) enum Dialog {
-    Menu,
-    ReaderActions,
     Editions(Editions),
     Ayahs { cursor: ListCursor, total: u16 },
     Text(TextDialog),
@@ -64,7 +61,6 @@ impl Dialog {
             Self::Text(_) => Some(Focus::Text),
             Self::Input(_) => Some(Focus::Input),
             Self::Player => Some(Focus::Button(CommandId::Toggle)),
-            _ => None,
         }
     }
 
@@ -145,36 +141,9 @@ pub(in crate::tui) fn draw(
     shell: Rect,
     dialog: &mut Dialog,
     player: Option<&PlayerView>,
-    free_reading: bool,
 ) {
     let m = ui.messages;
     match dialog {
-        Dialog::Menu => draw_menu(
-            ui,
-            shell,
-            &m.text("menu"),
-            &[
-                Button::with_title(CommandId::Library, m),
-                Button::with_title(CommandId::Listen, m),
-                Button::with_title(CommandId::Bookmarks, m),
-                Button::with_title(CommandId::Quit, m),
-                Button::new(CommandId::Back, m.text("action-close")),
-            ],
-        ),
-        Dialog::ReaderActions => {
-            let mut items = vec![
-                Button::new(CommandId::Translations, m.text("translation")),
-                Button::new(CommandId::Bookmark, m.text("action-bookmark")),
-                Button::with_title(CommandId::Sources, m),
-                Button::with_title(CommandId::Copy, m),
-                Button::with_title(CommandId::Listen, m),
-                Button::new(CommandId::Back, m.text("action-close")),
-            ];
-            if !free_reading {
-                items.remove(0);
-            }
-            draw_menu(ui, shell, &m.text("actions"), &items);
-        }
         Dialog::Editions(editions) => editions.render(ui, shell),
         Dialog::Ayahs { cursor, total } => {
             let title = m.text("ayahs");
@@ -305,16 +274,4 @@ pub(in crate::tui) fn draw(
             }
         }
     }
-}
-
-fn draw_menu(ui: &mut Ui<'_, '_, '_>, shell: Rect, title: &str, buttons: &[Button<'_>]) {
-    let cols = buttons.iter().map(Button::width).max().unwrap_or_default();
-    let area = ui.modal(
-        shell,
-        title,
-        content_width(shell, title, cols),
-        buttons.len() as u16,
-        false,
-    );
-    menu::draw(ui, area, buttons);
 }

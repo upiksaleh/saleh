@@ -12,7 +12,7 @@ use super::theme::Styles;
 use super::ui::{
     Ui, VerseLayout, dialog,
     layout::{above, centered},
-    toast,
+    menu, toast,
 };
 
 use layout::Layout;
@@ -62,19 +62,31 @@ pub(super) fn draw(
         &view.context,
         view.keymap,
     );
-    hints::draw(&mut ui, layout.hints, &view.context, view.keymap);
-    let has_dialog = view.dialog.is_some();
+    if let Some(menu) = view.menu.as_deref() {
+        menu::draw_hints(&mut ui, layout.hints, menu);
+    } else {
+        hints::draw(&mut ui, layout.hints, &view.context, view.keymap);
+    }
+    let has_overlay = view.menu.is_some() || view.dialog.is_some();
     if let Some(overlay) = view.dialog {
         dialog::draw(
             &mut ui,
             above(layout.shell, layout.dock.height + layout.hints.height),
             overlay,
             view.player.as_ref(),
-            view.free_reading,
+        );
+    } else if let Some(menu) = view.menu {
+        menu::draw(
+            &mut ui,
+            layout.chrome,
+            layout.content,
+            menu,
+            &view.context,
+            view.keymap,
         );
     }
     let mut map = ui.finish(view.focus, view.preferred);
-    if let Some(text) = view.toast.filter(|_| !has_dialog) {
+    if let Some(text) = view.toast.filter(|_| !has_overlay) {
         let covered = toast::draw(frame, layout.content, text, text_layout, styles);
         map.cover(covered);
     }

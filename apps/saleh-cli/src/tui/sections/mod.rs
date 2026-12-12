@@ -55,6 +55,17 @@ impl Page {
         }
     }
 
+    pub fn selected_row(&self) -> Option<RowId> {
+        match self {
+            Self::Home(home) => home.selected().map(RowId::Surah),
+            Self::Reading(reading) => Some(RowId::Ayah(reading.ayah)),
+            Self::Listen(browser) => browser.selected_row(),
+            Self::Bookmarks(saved) => saved
+                .selected()
+                .map(|(name, _)| RowId::Bookmark(name.clone())),
+        }
+    }
+
     pub fn free_reading(&self) -> bool {
         matches!(self, Self::Reading(reading) if reading.bookmark.is_none())
     }

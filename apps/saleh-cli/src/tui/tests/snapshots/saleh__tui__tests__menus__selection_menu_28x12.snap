@@ -1,0 +1,16 @@
+---
+source: apps/saleh-cli/src/tui/tests/menus.rs
+expression: terminal.backend()
+---
+" ◆ Saleh ≡ Quran  Luring ⌕? "
+"   1:1 Al-Fatihah     Ayat  "
+" ┌ Aksi ──────────────────┐ "
+" │ Dengarkan surah pilih… │ "
+" │ Ganti terjemahan     t │ "
+" │ Tandai ayat          m │ "
+" │ Sumber dan Lisensi   s │ "
+" │ Salin teks Arab      y │ "
+" └────────────────────────┘ "
+"                            "
+"  ‹   ›   Aksi   Kembali    "
+" ○ Diam · c Lanjutkan       "

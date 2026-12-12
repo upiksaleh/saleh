@@ -7,4 +7,4 @@ mod tests;
 
 pub(super) use context::{CommandContext, ListenContext, ListenPanel};
 pub(super) use keymap::Keymap;
-pub(super) use registry::{CommandId, Handler};
+pub(super) use registry::{Category, CommandId, Handler};

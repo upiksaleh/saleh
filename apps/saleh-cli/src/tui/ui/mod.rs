@@ -3,7 +3,7 @@ pub(super) mod dialog;
 mod input;
 pub(super) mod layout;
 pub(super) mod list;
-mod menu;
+pub(super) mod menu;
 pub(super) mod seek;
 pub(super) mod text_view;
 pub(super) mod toast;

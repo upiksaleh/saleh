@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use ratatui::layout::{Position, Rect};
 use saleh_reader::SurahId;
 
-use super::commands::CommandId;
+use super::commands::{Category, CommandId};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Focus {
@@ -51,6 +51,13 @@ pub(super) enum Target {
     Seek(SeekBar),
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum MenuTarget {
+    Category(Category),
+    Command(CommandId),
+    Panel,
+}
+
 #[derive(Default)]
 pub(super) struct FrameMap {
     pub area: Rect,
@@ -58,6 +65,7 @@ pub(super) struct FrameMap {
     focus_order: Vec<(Position, Focus)>,
     hits: Vec<(Rect, Target)>,
     scroll_areas: Vec<(Rect, Focus)>,
+    menu_hits: Vec<(Rect, MenuTarget)>,
 }
 
 impl FrameMap {
@@ -86,6 +94,33 @@ impl FrameMap {
 
     pub fn row(&mut self, area: Rect, id: RowId) {
         self.hits.push((area, Target::Row(id)));
+    }
+
+    pub fn row_area(&self, row: &RowId) -> Option<Rect> {
+        self.rows().find_map(|(area, target)| {
+            matches!(target, Target::Row(id) if id == row).then_some(*area)
+        })
+    }
+
+    pub fn panel_area(&self, focus: Focus) -> Option<Rect> {
+        self.scroll_areas
+            .iter()
+            .find_map(|&(area, panel)| (panel == focus).then_some(area))
+    }
+
+    pub fn menu_target(&mut self, area: Rect, target: MenuTarget) {
+        self.menu_hits.push((area, target));
+    }
+
+    pub fn menu_at(&self, pos: Position) -> Option<MenuTarget> {
+        self.menu_hits
+            .iter()
+            .rev()
+            .find_map(|(area, target)| area.contains(pos).then_some(*target))
+    }
+
+    pub fn clear_menu(&mut self) {
+        self.menu_hits.clear();
     }
 
     pub fn scroll_area(&mut self, area: Rect, focus: Focus) {

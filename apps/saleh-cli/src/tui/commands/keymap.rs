@@ -108,6 +108,20 @@ impl Keymap {
             .filter(|key| self.keyboard_enhancement || !requires_enhancement(*key))
     }
 
+    pub fn menu_key(&self, id: CommandId, context: &CommandContext) -> Option<KeyEvent> {
+        if id.definition().is_active(context) {
+            return self.keys_for(id, context).next();
+        }
+        let overrides = self.overrides.get(&id);
+        id.definition()
+            .default_keys
+            .iter()
+            .filter(|binding| overrides.is_none() || binding.fallback)
+            .map(|binding| binding.key)
+            .chain(overrides.into_iter().flatten().copied())
+            .find(|key| self.keyboard_enhancement || !requires_enhancement(*key))
+    }
+
     fn bindings_for<'a>(
         &'a self,
         id: CommandId,

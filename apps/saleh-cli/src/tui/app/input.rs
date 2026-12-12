@@ -17,6 +17,13 @@ impl App {
             return Effect::None;
         }
         let pos = Position::new(event.column, event.row);
+        if self.menu.is_some() {
+            return self.on_menu_mouse(event.kind, pos);
+        }
+        if event.kind == MouseEventKind::Down(MouseButton::Right) {
+            self.open_clicked_selection(pos);
+            return Effect::None;
+        }
         let result = match event.kind {
             MouseEventKind::Down(MouseButton::Left) => match self.map.hit(pos).cloned() {
                 Some(Target::Row(row)) => {
@@ -75,7 +82,7 @@ impl App {
         }
     }
 
-    fn select_row(&mut self, row: &RowId) -> bool {
+    pub(super) fn select_row(&mut self, row: &RowId) -> bool {
         if let Some(dialog) = self.dialogs.last_mut() {
             dialog.content.select_row(row)
         } else {
@@ -92,6 +99,9 @@ impl App {
     }
 
     pub(in crate::tui) fn on_key(&mut self, key: KeyEvent) -> Effect {
+        if self.menu.is_some() {
+            return self.on_menu_key(key);
+        }
         let context = self.command_context();
         let command = self.keymap().command_for_key(&context, key);
         if !(key.modifiers - KeyModifiers::SHIFT).is_empty() {

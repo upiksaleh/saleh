@@ -20,6 +20,18 @@ pub(super) enum Screen {
 }
 
 impl Screen {
+    pub fn selected_row(&self) -> Option<RowId> {
+        match self {
+            Self::Installed(rows) => rows
+                .selected()
+                .map(|r| RowId::Recording(r.surah, r.installation, r.digest.clone())),
+            Self::Reciters(rows) => rows.selected().map(|r| RowId::Reciter(r.code.clone())),
+            Self::Sets(rows) => rows.selected().map(|r| RowId::Set(r.code.clone())),
+            Self::Surahs { choices, .. } => choices.selected().copied().map(RowId::Surah),
+            Self::Search(_) => None,
+        }
+    }
+
     pub fn selection(&self) -> Option<String> {
         match self {
             Self::Installed(rows) => rows

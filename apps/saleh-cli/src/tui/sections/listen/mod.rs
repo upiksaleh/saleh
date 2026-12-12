@@ -11,7 +11,7 @@ use crate::audio_library::{AudioLibrary, PlaybackRecord, RevisionChanged};
 use crate::playback::{BackendUnavailable, Playback};
 use crate::profile::StoreResult;
 use crate::tui::commands::{CommandId, ListenContext, ListenPanel};
-use crate::tui::hit::{Focus, Layer};
+use crate::tui::hit::{Focus, Layer, RowId};
 use crate::tui::messages::{Language, Messages};
 use crate::tui::player::stop;
 use crate::tui::surahs;
@@ -99,6 +99,10 @@ impl Browser {
             .last_mut()
             .expect("recording list stays open")
             .content
+    }
+
+    pub fn selected_row(&self) -> Option<RowId> {
+        self.screen().selected_row()
     }
 
     pub fn focus(&self) -> Option<Focus> {

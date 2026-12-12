@@ -29,8 +29,6 @@ pub(super) enum Screen {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Overlay {
-    Menu,
-    ReaderActions,
     Editions { selected: bool, details: bool },
     Ayahs,
     Text { recovery: Option<CommandId> },
@@ -71,8 +69,6 @@ impl CommandContext {
             },
         };
         let overlay = dialog.map(|dialog| match dialog {
-            Dialog::Menu => Overlay::Menu,
-            Dialog::ReaderActions => Overlay::ReaderActions,
             Dialog::Editions(editions) => Overlay::Editions {
                 selected: editions.choices.selected().is_some(),
                 details: editions.choices.selected().is_some_and(Option::is_some),
@@ -96,6 +92,20 @@ impl CommandContext {
 
     pub fn active_commands(&self) -> impl Iterator<Item = &'static Command> + '_ {
         COMMANDS.iter().filter(|command| command.is_active(self))
+    }
+
+    pub fn selection_commands(&self) -> impl Iterator<Item = &'static Command> + '_ {
+        let selected = self.page()
+            && match self.screen {
+                Screen::Library { selected, .. } | Screen::Saved { selected } => selected,
+                Screen::Reader { .. } => true,
+                Screen::Listen(listen) => {
+                    listen.selected && !listen.busy && !matches!(listen.panel, ListenPanel::Search)
+                }
+            };
+        COMMANDS
+            .iter()
+            .filter(move |command| selected && command.selection_action && command.is_active(self))
     }
 
     pub(super) fn check_all<E>(mut check: impl FnMut(&Self) -> Result<(), E>) -> Result<(), E> {
@@ -129,8 +139,6 @@ impl CommandContext {
         }
         let overlays = [
             None,
-            Some(Overlay::Menu),
-            Some(Overlay::ReaderActions),
             Some(Overlay::Editions {
                 selected: false,
                 details: false,
@@ -203,10 +211,6 @@ impl CommandContext {
             )
     }
 
-    pub(super) fn menu(&self) -> bool {
-        self.page() || self.overlay == Some(Overlay::Menu)
-    }
-
     pub(super) fn busy(&self) -> bool {
         matches!(
             self.screen,
@@ -216,10 +220,6 @@ impl CommandContext {
 
     pub(super) fn reader(&self) -> bool {
         self.page() && matches!(self.screen, Screen::Reader { .. })
-    }
-
-    pub(super) fn reader_actions(&self) -> bool {
-        self.reader() || self.overlay == Some(Overlay::ReaderActions)
     }
 
     pub(super) fn free_reading(&self) -> bool {

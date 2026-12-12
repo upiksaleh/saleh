@@ -31,6 +31,8 @@ use super::shell;
 use super::theme::{ColorLevel, Styles, Theme};
 use super::ui::{Ui, VerseLayout, dialog::Dialog, text_view::width};
 
+mod menus;
+
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/saleh-reader/tests/fixtures")
 }
@@ -518,7 +520,7 @@ fn changes_translation_without_moving_the_ayah_and_reopens_the_bookmarked_editio
         "translation-b"
     );
 
-    press(&mut app, KeyCode::Char('a'));
+    press(&mut app, KeyCode::Char('s'));
     let output = screen(&mut terminal, &mut app, &layout);
     assert!(output.contains("Example translator B"), "{output}");
     assert!(output.contains("Example publisher B"), "{output}");
@@ -676,7 +678,7 @@ fn fits_the_editions_and_source_dialogs_to_their_content_in_both_languages() {
         press(&mut app, KeyCode::Esc);
 
         press(&mut app, KeyCode::Enter);
-        press(&mut app, KeyCode::Char('a'));
+        press(&mut app, KeyCode::Char('s'));
         let output = screen(&mut terminal, &mut app, &layout);
         assert!(dialog_width(&output, sources) <= 60, "{output}");
         assert!(

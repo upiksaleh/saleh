@@ -168,7 +168,7 @@ impl Section for Reading {
                 Button::new(CommandId::Copy, m.text("copy")),
             ]);
         } else {
-            actions.push(Button::with_title(CommandId::ReaderActions, m));
+            actions.push(Button::with_title(CommandId::SelectionActions, m));
         }
         actions.push(Button::with_title(CommandId::Back, m));
         let action_height = button_rows(main.width, &actions);
