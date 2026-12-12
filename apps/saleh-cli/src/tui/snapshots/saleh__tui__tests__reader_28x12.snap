@@ -3,7 +3,7 @@ source: apps/saleh-cli/src/tui/tests.rs
 expression: terminal.backend()
 ---
 " ◆ Saleh ≡ Quran Offline ⌕? "
-" > 1:1 Al-Fatihah    [Ayah] "
+" > 1:1 Al-Fatihah     Ayah  "
 "               1 ﻲٌّﺒِﻳﺮِﺠْﺗَ ﺺٌّﻧَ  "
 "                            "
 " Translation · ID           "
@@ -12,5 +12,5 @@ expression: terminal.backend()
 "                            "
 "                            "
 "                            "
-" [‹] [›] [Actions] [Back]   "
+"  ‹   ›   Actions   Back    "
 " ○ No recitation · c Resume "

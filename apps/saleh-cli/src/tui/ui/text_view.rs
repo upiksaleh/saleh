@@ -206,6 +206,13 @@ pub(in crate::tui) fn width(text: &str) -> u16 {
     text.width().try_into().unwrap_or(u16::MAX)
 }
 
+pub(in crate::tui) fn widest_line(text: &str) -> u16 {
+    text.split(['\n', '\u{2028}', '\u{2029}'])
+        .map(width)
+        .max()
+        .unwrap_or_default()
+}
+
 pub(in crate::tui) fn shorten(text: &str, available: u16) -> Cow<'_, str> {
     let text = text.split(['\r', '\n']).next().unwrap_or_default();
     if width(text) <= available {

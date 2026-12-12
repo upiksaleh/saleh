@@ -8,9 +8,11 @@ use crate::profile::StoreResult;
 use super::commands::CommandId;
 use super::theme::BOLD;
 use super::ui::{
-    Button, Ui, button_rows,
-    layout::{after, below, bottom, left_of, right_of, top},
-    text_view::width,
+    Button, Ui, button_columns, button_rows,
+    dialog::content_width,
+    layout::{above, below, bottom, top},
+    seek::ruler_width,
+    text_view::{widest_line, width},
 };
 
 pub(super) struct PlayerView {
@@ -47,24 +49,19 @@ pub(super) fn toggle(player: &PlayerView) -> &'static str {
     }
 }
 
-pub(super) fn controls(ui: &mut Ui<'_, '_, '_>, area: Rect, player: &PlayerView) {
+pub(super) fn controls(ui: &mut Ui<'_, '_, '_>, shell: Rect, player: &PlayerView) {
     let m = ui.messages;
-    ui.label(area, &player.title, BOLD);
-    ui.label(
-        below(area, 1),
-        &format!("{} · {}", m.text(state(player)), m.text(source(player))),
-        ui.styles.muted,
-    );
-    ruler(ui, top(below(area, 2), 1), player);
+    let title = m.text("player");
+    let status = format!("{} · {}", m.text(state(player)), m.text(source(player)));
     let seekable = player.info.seekable && player.info.duration.is_some();
-    if !seekable {
+    let notice = (!seekable).then(|| {
         let label = if player.info.duration.is_none() {
             "duration-unknown"
         } else {
             "seek-unavailable"
         };
-        ui.paragraph(top(below(area, 3), 2), &m.text(label), ui.styles.muted);
-    }
+        m.text(label)
+    });
     let mut buttons = vec![Button::new(CommandId::Toggle, m.text(toggle(player))).primary()];
     if seekable {
         buttons.push(Button::with_title(CommandId::Time, m));
@@ -73,38 +70,27 @@ pub(super) fn controls(ui: &mut Ui<'_, '_, '_>, area: Rect, player: &PlayerView)
         Button::new(CommandId::Credit, m.text("credit")),
         Button::new(CommandId::Back, m.text("action-close")),
     ]);
-    ui.buttons(bottom(area, button_rows(area.width, &buttons)), &buttons);
-}
-
-pub(super) fn ruler(ui: &mut Ui<'_, '_, '_>, area: Rect, player: &PlayerView) {
-    let shown = player.preview.unwrap_or(player.position);
-    let time = time_label(shown);
-    let elapsed = if player.preview.is_some() {
-        format!("→ {time}")
-    } else {
-        time.clone()
-    };
-    let Some(duration) = player.info.duration else {
-        ui.label(area, &elapsed, ui.styles.accent);
-        return;
-    };
-    let total = time_label(duration);
-    // Keep the track in the same cells as the number of elapsed digits changes.
-    let cols = width(&total).max(width(&time)) + 2;
-    if !player.info.seekable {
-        ui.label(area, &format!("{elapsed} / {total}"), ui.styles.accent);
-        return;
+    let cols = content_width(
+        shell,
+        &title,
+        button_columns(&buttons)
+            .max(width(&player.title))
+            .max(width(&status))
+            .max(ruler_width(player))
+            .max(notice.as_deref().map_or(0, widest_line)),
+    );
+    let height = button_rows(cols, &buttons);
+    let notice_rows = notice
+        .as_ref()
+        .map_or(0, |text| ui.layout.lines(text, cols, false).len() as u16);
+    let area = ui.modal(shell, &title, cols, 3 + height + notice_rows, false);
+    ui.label(area, &player.title, BOLD);
+    ui.label(below(area, 1), &status, ui.styles.muted);
+    ui.ruler(top(below(area, 2), 1), player);
+    if let Some(notice) = notice {
+        ui.paragraph(above(below(area, 3), height), &notice, ui.styles.muted);
     }
-
-    let total_cols = width(&total);
-    if area.width < cols + total_cols + 7 {
-        ui.label(area, &format!("{elapsed} / {total}"), ui.styles.accent);
-        return;
-    }
-    ui.label(left_of(area, cols), &elapsed, ui.styles.accent);
-    ui.label(right_of(area, total_cols), &total, ui.styles.muted);
-    let track = after(left_of(area, area.width - total_cols - 1), cols + 1);
-    ui.seek_bar(track, player.session, duration, shown);
+    ui.buttons(bottom(area, height), &buttons);
 }
 
 pub(super) fn stop(playback: &mut Option<Box<Playback>>) -> StoreResult<()> {

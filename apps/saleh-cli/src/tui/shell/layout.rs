@@ -19,12 +19,12 @@ pub(super) struct Layout {
 }
 
 impl Layout {
-    pub fn new(area: Rect, dock_height: u16, flat: bool, has_notice: bool) -> Self {
+    pub fn new(area: Rect, dock_height: u16, flat: bool) -> Self {
         let wide = area.width >= 96 && area.height >= 18;
         let full = area.width >= 60;
         let shell = inset_x(area, if full { 2 } else { 1 });
         let chrome = top(shell, 1 + u16::from(flat && area.height >= 24));
-        let hints = bottom(shell, u16::from(area.height >= 16 || has_notice));
+        let hints = bottom(shell, u16::from(area.height >= 16));
         let content = above(below(shell, chrome.height), hints.height + dock_height);
         let dock = above(bottom(shell, hints.height + dock_height), hints.height);
         Self {

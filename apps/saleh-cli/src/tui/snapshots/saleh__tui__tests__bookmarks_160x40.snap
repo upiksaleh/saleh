@@ -4,7 +4,7 @@ expression: terminal.backend()
 ---
 "  ◆ Saleh Quran · Listen · Saved  › Bookmarks                                                                                                 Offline Search ?  "
 "  > Bookmarks                                                                                                   │ Morning reading                               "
-"  ›  Morning reading                                                                                        1:1 │                                               "
+"  ▌  Morning reading                                                                                        1:1 │                                               "
 "                                                                                                                │ kufan 1:1 · saleh-test/synthetic-example      "
 "                                                                                                                │ (revision 1) · saleh-test/translation-a       "
 "                                                                                                                │ (revision 1)                                  "
@@ -39,6 +39,6 @@ expression: terminal.backend()
 "                                                                                                                │                                               "
 "                                                                                                                │                                               "
 "                                                                                                                │                                               "
-"  [Open] [Details] [Back]                                                                                                                                       "
+"   Open   Details   Back                                                                                                                                        "
 "  ○ No recitation · c Resume                                                                                                                                    "
 "  Esc Back  ↑ Up  ↓ Down  Enter Open selection  : Commands  PgUp Move up one page                                                                       ? Help  "

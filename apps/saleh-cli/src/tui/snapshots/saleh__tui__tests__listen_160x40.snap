@@ -4,7 +4,7 @@ expression: terminal.backend()
 ---
 "  ◆ Saleh Quran · Listen · Saved  › Local recordings                                                                                          Offline Search ?  "
 "  > Local recordings                                                                                                │                                           "
-"  ›  001  Al-Fatihah · Synthetic tone                                                                active · local │ Al-Fatihah · Synthetic tone               "
+"  ▌  001  Al-Fatihah · Synthetic tone                                                                active · local │ Al-Fatihah · Synthetic tone               "
 "                                                                                                                    │ tone-1                                    "
 "                                                                                                                    │ active · local                            "
 "                                                                                                                    │ SHA-256                                   "
@@ -39,6 +39,6 @@ expression: terminal.backend()
 "                                                                                                                    │                                           "
 "                                                                                                                    │                                           "
 "                                                                                                                    │                                           "
-"  [Play] [From start] [Details] [Search MP3Quran] [Back]                                                                                                        "
+"   Play   From start   Details   Search MP3Quran   Back                                                                                                         "
 "  ○ No recitation · c Resume                                                                                                                                    "
 "  Esc Back  ↑ Up  ↓ Down  Enter Open selection  : Commands  PgUp Move up one page                                                                       ? Help  "

@@ -73,6 +73,7 @@ impl Theme {
         let emphasis = if flat { BOLD } else { Style::new() };
         Styles {
             flat,
+            monochrome: cap == ColorLevel::Monochrome,
             base: paint(Fg, Some(Bg)),
             surface: paint(Fg, Some(Surface)),
             raised: paint(Fg, Some(Raised)),
@@ -101,6 +102,7 @@ impl Theme {
 
 pub(super) struct Styles {
     pub flat: bool,
+    pub monochrome: bool,
     pub base: Style,
     pub surface: Style,
     pub raised: Style,

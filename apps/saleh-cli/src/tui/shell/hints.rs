@@ -8,21 +8,10 @@ use crate::tui::ui::{
     text_view::width,
 };
 
-pub(super) fn draw(
-    ui: &mut Ui<'_, '_, '_>,
-    area: Rect,
-    context: &CommandContext,
-    keymap: &Keymap,
-    notice: Option<&str>,
-) {
+pub(super) fn draw(ui: &mut Ui<'_, '_, '_>, area: Rect, context: &CommandContext, keymap: &Keymap) {
     if area.is_empty() {
         return;
     }
-    if let Some(notice) = notice {
-        ui.label(area, notice, ui.styles.accent);
-        return;
-    }
-
     let mut remaining = area;
     if let Some(key) = shortcut(CommandId::Help, context, keymap) {
         let help = format!("{key} {}", ui.messages.text("help"));

@@ -41,7 +41,7 @@ impl App {
 
     fn prepare_command(&mut self, id: CommandId) {
         self.pointer.cancel();
-        self.notice = None;
+        self.toast = None;
         if matches!(
             self.dialogs.last().map(|d| &d.content),
             Some(Dialog::Menu | Dialog::ReaderActions)
@@ -243,7 +243,7 @@ impl App {
             return Effect::None;
         };
         let text = reading.verse().text().to_owned();
-        self.notice = Some(self.messages.text("copy-sent").into_owned());
+        self.notify(self.messages.text("copy-sent").into_owned());
         Effect::Copy(text)
     }
 

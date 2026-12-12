@@ -4,16 +4,22 @@ mod input;
 pub(super) mod layout;
 pub(super) mod list;
 mod menu;
-mod seek;
+pub(super) mod seek;
 pub(super) mod text_view;
+pub(super) mod toast;
 
-pub(super) use chip::{Button, button_rows};
+pub(super) use chip::{Button, button_columns, button_rows};
 pub(super) use input::edit_input;
 pub(super) use text_view::VerseLayout;
 
-use ratatui::{Frame, layout::Rect, style::Style, text::Line, widgets::Block};
+use ratatui::{
+    Frame,
+    layout::Rect,
+    style::{Modifier, Style},
+    text::Line,
+    widgets::Block,
+};
 
-use super::commands::CommandId;
 use super::hit::{Focus, FrameMap};
 use super::messages::Messages;
 use super::theme::{BOLD, Styles};
@@ -76,7 +82,8 @@ impl<'f, 'b, 'a> Ui<'f, 'b, 'a> {
                         .set_style(BOLD);
                 }
                 Mark::Chip => {
-                    let focused = Style::new().add_modifier(ratatui::style::Modifier::REVERSED);
+                    let focused =
+                        Style::new().add_modifier(Modifier::REVERSED | Modifier::UNDERLINED);
                     for x in area.left()..area.right() {
                         buffer[(x, area.y)].set_style(focused);
                     }
@@ -96,18 +103,6 @@ impl<'f, 'b, 'a> Ui<'f, 'b, 'a> {
             self.frame
                 .render_widget(Line::styled(shorten(text, area.width), style), top(area, 1));
         }
-    }
-
-    pub fn chip(&mut self, area: Rect, action: CommandId, label: &str, style: Style) {
-        let cols = width(label);
-        if cols > area.width || cols == 0 || area.is_empty() {
-            return;
-        }
-        let area = top(left_of(area, cols), 1);
-        self.label(area, label, style);
-        let focus = Focus::Button(action);
-        self.map.control(area, focus);
-        self.marks.push((focus, area, Mark::Chip));
     }
 
     pub fn paired(

@@ -98,9 +98,11 @@ fn run_terminal(
     let mut last_tick = Instant::now();
     let mut redraw = true;
     while !interrupted.load(Ordering::Relaxed) {
-        if app.ticking() && last_tick.elapsed() >= TICK {
+        let now = Instant::now();
+        redraw |= app.expire_toast(now);
+        if app.ticking() && now.duration_since(last_tick) >= TICK {
             app.tick();
-            last_tick = Instant::now();
+            last_tick = now;
             redraw = true;
         }
         if redraw {

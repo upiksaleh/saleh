@@ -54,6 +54,7 @@ pub(super) enum Target {
 #[derive(Default)]
 pub(super) struct FrameMap {
     pub area: Rect,
+    covered: Rect,
     focus_order: Vec<(Position, Focus)>,
     hits: Vec<(Rect, Target)>,
     scroll_areas: Vec<(Rect, Focus)>,
@@ -99,6 +100,9 @@ impl FrameMap {
     }
 
     pub fn hit(&self, pos: Position) -> Option<&Target> {
+        if self.covered.contains(pos) {
+            return None;
+        }
         self.hits
             .iter()
             .rev()
@@ -107,11 +111,18 @@ impl FrameMap {
     }
 
     pub fn panel_at(&self, pos: Position) -> Option<Focus> {
+        if self.covered.contains(pos) {
+            return None;
+        }
         self.scroll_areas
             .iter()
             .rev()
             .find(|(area, _)| area.contains(pos))
             .map(|(_, panel)| *panel)
+    }
+
+    pub fn cover(&mut self, area: Rect) {
+        self.covered = area;
     }
 
     pub fn focus(&self, requested: Option<Focus>, preferred: Option<Focus>) -> Option<Focus> {
@@ -163,7 +174,10 @@ impl Pointer {
     }
 
     pub fn redraw(&mut self, previous: &FrameMap, current: &FrameMap) {
-        if previous.area != current.area || !previous.rows().eq(current.rows()) {
+        if previous.area != current.area
+            || previous.covered != current.covered
+            || !previous.rows().eq(current.rows())
+        {
             self.pressed_row = None;
             self.last_click = None;
         }

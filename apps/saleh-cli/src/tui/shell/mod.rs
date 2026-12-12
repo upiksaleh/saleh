@@ -12,6 +12,7 @@ use super::theme::Styles;
 use super::ui::{
     Ui, VerseLayout, dialog,
     layout::{above, centered},
+    toast,
 };
 
 use layout::Layout;
@@ -19,13 +20,13 @@ use layout::Layout;
 pub(super) fn draw(
     frame: &mut Frame,
     app: &mut App,
-    layout: &VerseLayout,
+    text_layout: &VerseLayout,
     styles: &Styles,
 ) -> FrameMap {
     let area = frame.area();
     let supported = layout::supports(area);
     let view = app.view(supported);
-    let mut ui = Ui::new(frame, view.messages, layout, styles);
+    let mut ui = Ui::new(frame, view.messages, text_layout, styles);
     ui.background(area, styles.base);
     if !supported {
         let message = view.messages.text("resize-terminal");
@@ -34,7 +35,7 @@ pub(super) fn draw(
     }
 
     let dock_height = dock::height(area, view.player.is_some());
-    let layout = Layout::new(area, dock_height, styles.flat, view.notice.is_some());
+    let layout = Layout::new(area, dock_height, styles.flat);
     topbar::draw(
         &mut ui,
         layout.chrome,
@@ -61,13 +62,8 @@ pub(super) fn draw(
         &view.context,
         view.keymap,
     );
-    hints::draw(
-        &mut ui,
-        layout.hints,
-        &view.context,
-        view.keymap,
-        view.notice,
-    );
+    hints::draw(&mut ui, layout.hints, &view.context, view.keymap);
+    let has_dialog = view.dialog.is_some();
     if let Some(overlay) = view.dialog {
         dialog::draw(
             &mut ui,
@@ -77,5 +73,10 @@ pub(super) fn draw(
             view.free_reading,
         );
     }
-    ui.finish(view.focus, view.preferred)
+    let mut map = ui.finish(view.focus, view.preferred);
+    if let Some(text) = view.toast.filter(|_| !has_dialog) {
+        let covered = toast::draw(frame, layout.content, text, text_layout, styles);
+        map.cover(covered);
+    }
+    map
 }

@@ -36,7 +36,14 @@ pub(super) fn draw(
 
     let mut row = top(chrome, 1);
     ui.background(row, ui.styles.surface);
-    draw_command(ui, right_of(row, 1), CommandId::Help, "?", context, BOLD);
+    draw_command(
+        ui,
+        right_of(row, 1),
+        CommandId::Help,
+        "?",
+        context,
+        ui.styles.raised.patch(BOLD),
+    );
     row = left_of(
         row,
         row.width
@@ -56,7 +63,7 @@ pub(super) fn draw(
         search,
         &find,
         context,
-        ui.styles.accent,
+        ui.styles.raised.patch(ui.styles.accent),
     );
     row = left_of(row, row.width.saturating_sub(width(&find) + 1));
     if offline {
@@ -84,7 +91,7 @@ pub(super) fn draw(
         CommandId::Menu,
         brand,
         context,
-        ui.styles.accent.patch(BOLD),
+        ui.styles.raised.patch(ui.styles.accent).patch(BOLD),
     );
     row = after(row, width(brand) + 1);
     if let Some(label) = compact_section {
@@ -106,7 +113,7 @@ pub(super) fn draw(
             let style = if id == selected {
                 ui.styles.selected.patch(BOLD)
             } else {
-                ui.styles.surface
+                ui.styles.raised
             };
             draw_command(ui, row, id, &title, context, style);
             row = after(row, width(&title));

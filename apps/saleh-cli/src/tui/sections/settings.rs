@@ -10,9 +10,11 @@ use crate::tui::commands::CommandId;
 use crate::tui::hit::{Focus, RowId};
 use crate::tui::messages::Messages;
 use crate::tui::ui::{
-    Button, Ui, button_rows,
+    Button, Ui, button_columns, button_rows,
+    dialog::content_width,
     layout::{above, below, bottom},
     list::{Choices, ListRow},
+    text_view::width,
 };
 
 pub(in crate::tui) struct Editions {
@@ -44,8 +46,14 @@ impl Editions {
         })
     }
 
-    pub fn render(&mut self, ui: &mut Ui<'_, '_, '_>, area: Rect) {
+    pub fn render(&mut self, ui: &mut Ui<'_, '_, '_>, shell: Rect) {
         let m = ui.messages;
+        let (title, empty) = if self.translations_only {
+            (m.text("translations"), m.text("no-translations"))
+        } else {
+            (m.text("editions"), m.text("no-editions"))
+        };
+        let heading = m.text("installed");
         let mut buttons = vec![];
         if let Some(choice) = self.choices.selected() {
             buttons.push(Button::new(CommandId::OpenSelection, m.text("action-select")).primary());
@@ -54,51 +62,69 @@ impl Editions {
             }
         }
         buttons.push(Button::new(CommandId::Back, m.text("action-close")));
-        let action_height = button_rows(area.width, &buttons);
-        let list = above(area, action_height);
-        ui.panel_title(list, &m.text("installed"), Focus::List, true);
-        let list = below(list, 1);
-        if self.choices.rows.is_empty() {
-            let key = if self.translations_only {
-                "no-translations"
-            } else {
-                "no-editions"
-            };
-            ui.paragraph(list, &m.text(key), ui.styles.muted);
+        let rows: Vec<_> = self
+            .choices
+            .rows
+            .iter()
+            .map(|edition| edition_row(m, edition.as_ref()))
+            .collect();
+        let list_cols = rows
+            .iter()
+            .map(ListRow::width)
+            .max()
+            .map_or(width(&empty), |cols| cols.saturating_add(1));
+        let cols = content_width(
+            shell,
+            &title,
+            button_columns(&buttons)
+                .max(width(&heading) + 2)
+                .max(list_cols),
+        );
+        let action_height = button_rows(cols, &buttons);
+        let list_height = if rows.is_empty() {
+            ui.layout.lines(&empty, cols, false).len()
         } else {
-            let rows = &self.choices.rows;
-            ui.list(
-                list,
-                &mut self.choices.cursor,
-                rows.len(),
-                true,
-                |index| match &rows[index] {
-                    Some(e) => {
-                        let state = if !e.has_files() {
-                            m.text("reinstall")
-                        } else if e.active {
-                            m.text("active")
-                        } else {
-                            kind_name(m, e.kind)
-                        };
-                        let citation = short_citation(m, &e.edition_id, &e.revision);
-                        ListRow::new(
-                            RowId::Edition(Some(e.installation_id)),
-                            format!(
-                                "#{} {} · {}",
-                                e.installation_id,
-                                citation,
-                                e.language.to_uppercase()
-                            ),
-                        )
-                        .hint(state)
-                    }
-                    None => ListRow::new(RowId::Edition(None), m.text("arabic-only")),
-                },
-            );
+            rows.len()
+        };
+        let height = u16::try_from(list_height)
+            .unwrap_or(u16::MAX)
+            .saturating_add(action_height + 1);
+        let area = ui.modal(shell, &title, cols, height, false);
+        let list = above(area, action_height);
+        ui.panel_title(list, &heading, Focus::List, true);
+        let list = below(list, 1);
+        if rows.is_empty() {
+            ui.paragraph(list, &empty, ui.styles.muted);
+        } else {
+            ui.list(list, &mut self.choices.cursor, rows.len(), true, |index| {
+                rows[index].clone()
+            });
         }
         ui.buttons(bottom(area, action_height), &buttons);
     }
+}
+
+fn edition_row(messages: &Messages, edition: Option<&Installation>) -> ListRow {
+    let Some(edition) = edition else {
+        return ListRow::new(RowId::Edition(None), messages.text("arabic-only"));
+    };
+    let state = if !edition.has_files() {
+        messages.text("reinstall")
+    } else if edition.active {
+        messages.text("active")
+    } else {
+        kind_name(messages, edition.kind)
+    };
+    let citation = short_citation(messages, &edition.edition_id, &edition.revision);
+    ListRow::new(
+        RowId::Edition(Some(edition.installation_id)),
+        format!(
+            "#{} {citation} · {}",
+            edition.installation_id,
+            edition.language.to_uppercase()
+        ),
+    )
+    .hint(state)
 }
 
 pub(in crate::tui) fn kind_name(messages: &Messages, kind: EditionKind) -> Cow<'_, str> {

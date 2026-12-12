@@ -9,7 +9,10 @@ use ratatui::{
 
 use crate::tui::hit::{Focus, RowId};
 
-use super::Ui;
+use super::{Ui, text_view::width};
+
+const SELECTED_PREFIX: &str = "▌  ";
+const UNSELECTED_PREFIX: &str = "   ";
 
 #[derive(Clone)]
 pub(in crate::tui) struct ListCursor {
@@ -48,7 +51,7 @@ impl ListCursor {
         self.height = height;
         self.first = self.first.min(len.saturating_sub(height));
         if height > 0 && (self.reveal || keep_visible) {
-            if let Some(selected) = self.selected {
+            if let Some(selected) = self.selected.filter(|&selected| selected < len) {
                 self.first = self
                     .first
                     .clamp((selected + 1).saturating_sub(height), selected);
@@ -120,6 +123,7 @@ impl<T> Choices<T> {
     }
 }
 
+#[derive(Clone)]
 pub(in crate::tui) struct ListRow {
     pub id: RowId,
     pub label: String,
@@ -139,6 +143,15 @@ impl ListRow {
         Self {
             hint: hint.into(),
             ..self
+        }
+    }
+
+    pub fn width(&self) -> u16 {
+        let cols = width(&self.label).saturating_add(width(SELECTED_PREFIX));
+        if self.hint.is_empty() {
+            cols
+        } else {
+            cols.saturating_add(width(&self.hint)).saturating_add(2)
         }
     }
 }
@@ -163,9 +176,9 @@ impl Ui<'_, '_, '_> {
             let (prefix, label_style, hint_style) = if selected {
                 let style = self.styles.selected;
                 self.background(row_area, style);
-                ("›  ", style, style)
+                (SELECTED_PREFIX, style, style)
             } else {
-                ("   ", Style::new(), self.styles.muted)
+                (UNSELECTED_PREFIX, Style::new(), self.styles.muted)
             };
             self.paired(
                 row_area,

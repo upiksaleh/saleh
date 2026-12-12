@@ -1,15 +1,16 @@
 use std::borrow::Cow;
 
-use ratatui::layout::Rect;
+use ratatui::{layout::Rect, style::Style};
 
 use crate::tui::commands::CommandId;
 use crate::tui::hit::Focus;
 use crate::tui::messages::Messages;
+use crate::tui::theme::BOLD;
 
 use super::{
     Mark, Ui,
-    layout::{left_of, top},
-    text_view::{shorten, width},
+    layout::{inset_x, left_of, right_of, top},
+    text_view::width,
 };
 
 pub(in crate::tui) struct Button<'a> {
@@ -49,6 +50,17 @@ impl<'a> Button<'a> {
 }
 
 impl Ui<'_, '_, '_> {
+    pub fn chip(&mut self, area: Rect, action: CommandId, label: &str, style: Style) {
+        let cols = width(label);
+        if cols > area.width || cols == 0 || area.is_empty() {
+            return;
+        }
+        let area = top(left_of(area, cols), 1);
+        self.background(area, style);
+        self.label(area, label, style);
+        self.chip_hit(area, action, Mark::Chip);
+    }
+
     pub fn button(&mut self, area: Rect, button: &Button<'_>) -> u16 {
         let cols = button.width().min(area.width);
         if cols < 3 || area.is_empty() {
@@ -56,18 +68,27 @@ impl Ui<'_, '_, '_> {
         }
         let area = top(left_of(area, cols), 1);
         let style = match button.kind {
+            ButtonKind::Regular if self.styles.flat => self.styles.surface.patch(BOLD),
             ButtonKind::Regular => self.styles.surface,
             ButtonKind::Primary => self.styles.primary,
         };
-        self.label(
-            area,
-            &format!("[{}]", shorten(&button.label, cols - 2)),
-            style,
-        );
-        let focus = Focus::Button(button.action);
-        self.map.control(area, focus);
-        self.marks.push((focus, area, Mark::Brackets));
+        self.background(area, style);
+        self.label(inset_x(area, 1), &button.label, style);
+        let mark = if self.styles.monochrome {
+            self.label(left_of(area, 1), "[", style);
+            self.label(right_of(area, 1), "]", style);
+            Mark::Brackets
+        } else {
+            Mark::Chip
+        };
+        self.chip_hit(area, button.action, mark);
         cols
+    }
+
+    fn chip_hit(&mut self, area: Rect, action: CommandId, mark: Mark) {
+        let focus = Focus::Button(action);
+        self.map.control(area, focus);
+        self.marks.push((focus, area, mark));
     }
 
     pub fn buttons(&mut self, area: Rect, buttons: &[Button<'_>]) {
@@ -104,4 +125,12 @@ pub(in crate::tui) fn button_rows(cols: u16, buttons: &[Button<'_>]) -> u16 {
     button_positions(cols, buttons)
         .last()
         .map_or(0, |(_, _, row)| row + 1)
+}
+
+pub(in crate::tui) fn button_columns(buttons: &[Button<'_>]) -> u16 {
+    buttons
+        .iter()
+        .map(|button| button.width().saturating_add(1))
+        .fold(0, u16::saturating_add)
+        .saturating_sub(1)
 }

@@ -2,7 +2,7 @@ use ratatui::layout::Rect;
 
 use crate::audio_library::PlaybackRecord;
 use crate::tui::commands::{CommandContext, CommandId, Keymap};
-use crate::tui::player::{PlayerView, ruler, source, state, time_label};
+use crate::tui::player::{PlayerView, source, state, time_label};
 use crate::tui::surahs;
 use crate::tui::theme::BOLD;
 use crate::tui::ui::{
@@ -62,7 +62,12 @@ fn idle(
     ui.label(area, &status, ui.styles.muted);
     let row = after(area, width(&status));
     if id.definition().is_active(context) {
-        ui.chip(row, id, &action, ui.styles.accent.patch(BOLD));
+        ui.chip(
+            row,
+            id,
+            &action,
+            ui.styles.surface.patch(ui.styles.accent).patch(BOLD),
+        );
     } else {
         ui.label(row, &action, ui.styles.muted);
     }
@@ -131,5 +136,5 @@ fn controls(ui: &mut Ui<'_, '_, '_>, mut row: Rect, player: &PlayerView, context
         );
         row = left_of(row, row.width.saturating_sub(width(&time) + 1));
     }
-    ruler(ui, row, player);
+    ui.ruler(row, player);
 }

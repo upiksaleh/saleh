@@ -6,6 +6,7 @@ mod playback;
 mod terminal;
 
 use std::path::PathBuf;
+use std::time::Instant;
 
 use crate::audio_library::{AudioLibrary, PlaybackRecord};
 use crate::bookmarks::Bookmarks;
@@ -18,7 +19,7 @@ use super::hit::{Focus, FrameMap, Layer, Pointer};
 use super::messages::{Language, Messages};
 use super::player::PlayerView;
 use super::sections::{Page, quran::Home};
-use super::ui::dialog::Dialog;
+use super::ui::{dialog::Dialog, toast::Toast};
 
 use listen::BackgroundDownload;
 pub(crate) use terminal::run;
@@ -35,7 +36,7 @@ pub(super) struct View<'a> {
     pub focus: Option<Focus>,
     pub preferred: Option<Focus>,
     pub messages: &'a Messages,
-    pub notice: Option<&'a str>,
+    pub toast: Option<&'a str>,
     pub offline: bool,
     pub free_reading: bool,
     pub player: Option<PlayerView>,
@@ -56,7 +57,7 @@ pub(super) struct App {
     download: Option<BackgroundDownload>,
     messages: Messages,
     keymap: Keymap,
-    notice: Option<String>,
+    toast: Option<Toast>,
     playback: Option<Box<Playback>>,
     last_playback: Option<PlaybackRecord>,
     session: u64,
@@ -86,7 +87,7 @@ impl App {
             download: None,
             messages: Messages::new(language),
             keymap,
-            notice: None,
+            toast: None,
             playback: None,
             last_playback,
             session: 0,
@@ -168,10 +169,7 @@ impl App {
             focus,
             preferred,
             messages: &self.messages,
-            notice: self
-                .notice
-                .as_deref()
-                .or_else(|| self.download.as_ref()?.browser.status.as_deref()),
+            toast: self.toast.as_ref().map(|toast| toast.text.as_str()),
             offline: self.offline,
             free_reading,
             player,
@@ -201,6 +199,18 @@ impl App {
 
     pub(super) fn ticking(&self) -> bool {
         self.playback.is_some() || self.listen_ticking()
+    }
+
+    fn notify(&mut self, text: String) {
+        self.toast = Some(Toast::new(text, Instant::now()));
+    }
+
+    pub(super) fn expire_toast(&mut self, now: Instant) -> bool {
+        if self.toast.as_ref().is_some_and(|toast| toast.expired(now)) {
+            self.toast = None;
+            return true;
+        }
+        false
     }
 
     pub(super) fn tick(&mut self) {

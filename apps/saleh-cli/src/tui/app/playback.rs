@@ -43,7 +43,7 @@ impl App {
         self.session = self.session.wrapping_add(1);
         self.seek_info = player.seek_info().unwrap_or_default();
         if !player.resumable {
-            self.notice = Some(self.messages.text("audio-no-revision").into_owned());
+            self.notify(self.messages.text("audio-no-revision").into_owned());
         }
         self.playback = Some(player);
     }
@@ -82,7 +82,7 @@ impl App {
         }) {
             self.dialogs.truncate(index);
         }
-        self.notice = Some(notice);
+        self.notify(notice);
         self.invalidate_frame();
     }
 

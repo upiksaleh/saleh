@@ -2,7 +2,7 @@ use crossterm::event::KeyCode;
 use ratatui::{
     layout::Rect,
     text::Line,
-    widgets::{Block, Borders, Clear},
+    widgets::{Block, Borders, Clear, Paragraph},
 };
 
 use crate::tui::commands::CommandId;
@@ -12,12 +12,15 @@ use crate::tui::sections::settings::Editions;
 use crate::tui::theme::BOLD;
 
 use super::{
-    Button, Ui, button_rows,
+    Button, Ui, button_columns, button_rows,
     layout::{above, after, below, bottom, centered, inset_x, top},
     list::{ListCursor, ListRow},
     menu,
-    text_view::{Scroll, shorten},
+    text_view::{Scroll, shorten, widest_line, width},
 };
+
+const FRAME_COLS: u16 = 4;
+const TEXT_MAX_COLS: u16 = 76;
 
 pub(in crate::tui) enum Dialog {
     Menu,
@@ -96,13 +99,23 @@ impl Dialog {
     }
 }
 
+pub(in crate::tui) fn content_width(shell: Rect, title: &str, cols: u16) -> u16 {
+    cols.max(width(title))
+        .min(shell.width.saturating_sub(FRAME_COLS))
+}
+
 impl Ui<'_, '_, '_> {
-    fn modal(&mut self, area: Rect, title: &str, error: bool) -> Rect {
+    pub fn modal(&mut self, shell: Rect, title: &str, cols: u16, rows: u16, error: bool) -> Rect {
+        let height = rows.saturating_add(2).min(shell.height.saturating_sub(2));
+        let area = centered(
+            top(below(shell, (shell.height - height) / 2), height),
+            cols.saturating_add(FRAME_COLS),
+        );
         self.map = FrameMap::default();
         self.map.area = self.frame.area();
         self.marks.clear();
         self.frame.render_widget(Clear, area);
-        let title_budget = area.width.saturating_sub(4);
+        let title_budget = area.width.saturating_sub(FRAME_COLS);
         let title_style = if error {
             self.styles.error
         } else {
@@ -118,7 +131,7 @@ impl Ui<'_, '_, '_> {
             .style(self.styles.raised);
         let inner = block.inner(area);
         self.frame.render_widget(block, area);
-        inner
+        inset_x(inner, 1)
     }
 }
 
@@ -130,40 +143,11 @@ pub(in crate::tui) fn draw(
     free_reading: bool,
 ) {
     let m = ui.messages;
-    let (title, height, width) = match dialog {
-        Dialog::Menu => ("menu", 7, 30),
-        Dialog::ReaderActions => ("actions", 9, 42),
-        Dialog::Editions(editions) => {
-            let title = if editions.translations_only {
-                "translations"
-            } else {
-                "editions"
-            };
-            (title, 16, 70)
-        }
-        Dialog::Ayahs { .. } => ("ayahs", 16, 44),
-        Dialog::Text(text) => (text.title, 20, 80),
-        Dialog::Input(input) => {
-            let title = match input.kind {
-                InputKind::Bookmark => "bookmark-name",
-                InputKind::Ayah => "jump-ayah",
-                InputKind::Time(_) => "time",
-            };
-            (title, 8, 64)
-        }
-        Dialog::Player => ("player", 9, 76),
-    };
-    let height = height.min(shell.height - 2);
-    let area = centered(
-        top(below(shell, (shell.height - height) / 2), height),
-        width,
-    );
-    let area = inset_x(ui.modal(area, &m.text(title), title == "error"), 1);
-
     match dialog {
-        Dialog::Menu => menu::draw(
+        Dialog::Menu => draw_menu(
             ui,
-            area,
+            shell,
+            &m.text("menu"),
             &[
                 Button::with_title(CommandId::Library, m),
                 Button::with_title(CommandId::Listen, m),
@@ -184,16 +168,16 @@ pub(in crate::tui) fn draw(
             if !free_reading {
                 items.remove(0);
             }
-            menu::draw(ui, area, &items);
+            draw_menu(ui, shell, &m.text("actions"), &items);
         }
-        Dialog::Editions(editions) => editions.render(ui, area),
+        Dialog::Editions(editions) => editions.render(ui, shell),
         Dialog::Ayahs { cursor, total } => {
+            let title = m.text("ayahs");
             let buttons = [
                 Button::new(CommandId::OpenSelection, m.text("action-select")).primary(),
                 Button::new(CommandId::Jump, m.text("number")),
                 Button::new(CommandId::Back, m.text("action-cancel")),
             ];
-            let height = button_rows(area.width, &buttons);
             let position = m.format(
                 "ayah-position",
                 &[
@@ -201,6 +185,13 @@ pub(in crate::tui) fn draw(
                     ("total", &total.to_string()),
                 ],
             );
+            let cols = content_width(
+                shell,
+                &title,
+                button_columns(&buttons).max(width(&position) + 2),
+            );
+            let height = button_rows(cols, &buttons);
+            let area = ui.modal(shell, &title, cols, *total + height + 1, false);
             ui.panel_title(area, &position, Focus::List, true);
             ui.list(
                 above(below(area, 1), height),
@@ -215,6 +206,7 @@ pub(in crate::tui) fn draw(
             ui.buttons(bottom(area, height), &buttons);
         }
         Dialog::Text(text) => {
+            let title = m.text(text.title);
             let mut buttons = vec![];
             if let Some(action) = text.recovery {
                 let recovery = if action == CommandId::Restart {
@@ -228,24 +220,37 @@ pub(in crate::tui) fn draw(
             if text.title == "help" {
                 buttons.push(Button::with_title(CommandId::Quit, m));
             }
-            let height = button_rows(area.width, &buttons);
-            let content = above(area, height + 1);
-            let lines = ui
+            let cols = content_width(
+                shell,
+                &title,
+                widest_line(&text.body)
+                    .saturating_add(2)
+                    .min(TEXT_MAX_COLS)
+                    .max(button_columns(&buttons)),
+            );
+            let height = button_rows(cols, &buttons);
+            let lines: Vec<_> = ui
                 .layout
-                .anchored_lines(&text.body, content.width.saturating_sub(2), false)
+                .anchored_lines(&text.body, cols.saturating_sub(2), false)
                 .into_iter()
                 .map(|(offset, line)| ((0, offset), line))
                 .collect();
+            let rows = u16::try_from(lines.len())
+                .unwrap_or(u16::MAX)
+                .saturating_add(height + 1);
+            let area = ui.modal(shell, &title, cols, rows, text.title == "error");
+            let content = above(area, height + 1);
             ui.panel_title(content, "", Focus::Text, true);
             ui.scrolled(after(content, 1), lines, &mut text.scroll);
             ui.buttons(bottom(area, height), &buttons);
         }
         Dialog::Input(input) => {
-            let label = if matches!(input.kind, InputKind::Bookmark) {
-                "action-save"
-            } else {
-                "action-select"
+            let (title, label) = match input.kind {
+                InputKind::Bookmark => ("bookmark-name", "action-save"),
+                InputKind::Ayah => ("jump-ayah", "action-select"),
+                InputKind::Time(_) => ("time", "action-select"),
             };
+            let title = m.text(title);
             let buttons = [
                 Button::new(CommandId::OpenSelection, m.text(label)).primary(),
                 Button::new(CommandId::Back, m.text("action-cancel")),
@@ -258,17 +263,47 @@ pub(in crate::tui) fn draw(
                     |d| format!("0:00–{}", time_label(d)),
                 ),
             };
-            ui.input(top(below(area, 1), 1), &input.value, &placeholder);
-            let height = button_rows(area.width, &buttons);
-            if let Some(error) = &input.error {
-                ui.paragraph(above(below(area, 2), height), error, ui.styles.error);
+            let error_cols = input.error.as_deref().map_or(0, widest_line);
+            let field_cols = (width(&placeholder) + 2).max(20);
+            let cols = content_width(
+                shell,
+                &title,
+                button_columns(&buttons).max(field_cols).max(error_cols),
+            );
+            let height = button_rows(cols, &buttons);
+            let errors = input
+                .error
+                .as_ref()
+                .map_or_else(Vec::new, |message| ui.layout.lines(message, cols, false));
+            let rows = u16::try_from(errors.len())
+                .unwrap_or(u16::MAX)
+                .saturating_add(height + 1);
+            let area = ui.modal(shell, &title, cols, rows, false);
+            ui.input(top(area, 1), &input.value, &placeholder);
+            if !errors.is_empty() {
+                ui.frame.render_widget(
+                    Paragraph::new(errors).style(ui.styles.error),
+                    above(below(area, 1), height),
+                );
             }
             ui.buttons(bottom(area, height), &buttons);
         }
         Dialog::Player => {
             if let Some(player) = player {
-                player::controls(ui, area, player);
+                player::controls(ui, shell, player);
             }
         }
     }
+}
+
+fn draw_menu(ui: &mut Ui<'_, '_, '_>, shell: Rect, title: &str, buttons: &[Button<'_>]) {
+    let cols = buttons.iter().map(Button::width).max().unwrap_or_default();
+    let area = ui.modal(
+        shell,
+        title,
+        content_width(shell, title, cols),
+        buttons.len() as u16,
+        false,
+    );
+    menu::draw(ui, area, buttons);
 }

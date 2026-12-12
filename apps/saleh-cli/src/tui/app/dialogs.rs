@@ -69,7 +69,7 @@ impl App {
                     match saved {
                         Ok(_) => {
                             self.close_dialog();
-                            self.notice = Some(
+                            self.notify(
                                 self.messages
                                     .format("bookmark-saved", &[("name", &value)])
                                     .into_owned(),

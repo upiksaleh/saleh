@@ -41,16 +41,20 @@ impl App {
             }
         }
         if let Some(download) = &mut self.download {
-            let failure = match download.browser.poll(&self.messages) {
-                Ok(Outcome::Failed(error, _)) => Some(error),
-                Err(error) => Some(error.to_string()),
-                _ => None,
-            };
-            if failure.is_some() {
-                download.failure = failure;
-                download.browser.status = Some(self.messages.text("download-failed").into_owned());
+            match download.browser.poll(&self.messages) {
+                Ok(Outcome::Notify(message)) => self.notify(message),
+                Ok(Outcome::Failed(error, _)) => self.background_download_failed(error),
+                Err(error) => self.background_download_failed(error.to_string()),
+                _ => (),
             }
         }
+    }
+
+    fn background_download_failed(&mut self, error: String) {
+        if let Some(download) = &mut self.download {
+            download.failure = Some(error);
+        }
+        self.notify(self.messages.text("download-failed").into_owned());
     }
 
     fn listen_outcome(&mut self, outcome: Outcome) {
@@ -65,6 +69,7 @@ impl App {
                 self.start_playback(player);
                 self.invalidate_frame();
             }
+            Outcome::Notify(message) => self.notify(message),
             Outcome::Failed(message, recovery) => self.text_dialog("error", message, recovery),
         }
     }

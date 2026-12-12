@@ -108,7 +108,7 @@ fn no_color_preserves_text_selection_focus_errors_and_audio_origin() {
     has_no_colors(buffer);
     assert_eq!(buffer[(2, 1)].symbol(), "─");
     assert_eq!(buffer[(2, 2)].symbol(), ">");
-    assert_eq!(buffer[(2, 4)].symbol(), "›");
+    assert_eq!(buffer[(2, 4)].symbol(), "▌");
     assert!(buffer[(2, 4)].modifier.contains(Modifier::REVERSED));
     assert!(buffer[(74, 4)].modifier.contains(Modifier::REVERSED));
 
@@ -199,6 +199,52 @@ fn renders_library_styles_in_each_builtin_and_indexed_color() {
         output.push('\n');
     }
     insta::assert_snapshot!("library_theme_styles", output);
+}
+
+#[test]
+fn renders_chip_focus_and_padded_backgrounds_at_minimum_width() {
+    let temp = tempdir().unwrap();
+    let profile = temp.path().to_owned();
+    Library::new(profile.clone())
+        .install(&fixtures().join("edition"))
+        .unwrap();
+    let layout = VerseLayout::new(false);
+    for (name, level) in [
+        ("color", ColorLevel::TrueColor),
+        (
+            "no_color",
+            ColorLevel::detect(|key| (key == "NO_COLOR").then(|| "1".into())),
+        ),
+    ] {
+        let styles = Theme::default().styles(level);
+        let mut app = App::new(profile.clone(), Language::En, false).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(28, 12)).unwrap();
+        draw_with_styles(&mut terminal, &mut app, &layout, &styles);
+        press(&mut app, KeyCode::Tab);
+        draw_with_styles(&mut terminal, &mut app, &layout, &styles);
+        let buffer = terminal.backend().buffer();
+        let chip = &buffer[(1, 2)];
+        let text = buffer_text(buffer);
+        if level == ColorLevel::Monochrome {
+            assert!(
+                text.contains("{/ Find surah}") && text.contains("[Read]"),
+                "{text}"
+            );
+            assert!(chip.modifier.contains(Modifier::BOLD));
+        } else {
+            assert!(
+                text.contains(" / Find surah ") && text.contains(" Read "),
+                "{text}"
+            );
+            assert!(!text.contains(['[', ']', '{', '}']), "{text}");
+            assert_eq!(chip.bg, styles.surface.bg.unwrap());
+            assert!(
+                chip.modifier
+                    .contains(Modifier::REVERSED | Modifier::UNDERLINED)
+            );
+        }
+        insta::assert_snapshot!(format!("chip_focus_{name}_28x12"), terminal.backend());
+    }
 }
 
 #[test]
@@ -312,7 +358,7 @@ fn changes_translation_without_moving_the_ayah_and_reopens_the_bookmarked_editio
     let layout = VerseLayout::new(false);
 
     let output = screen(&mut terminal, &mut app, &layout);
-    assert!(output.contains("›  001  Al-Fatihah"), "{output}");
+    assert!(output.contains("▌  001  Al-Fatihah"), "{output}");
     assert!(output.contains("Active editions"), "{output}");
     press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Down);
@@ -425,7 +471,7 @@ fn finds_surahs_by_name_and_number_and_jumps_to_an_ayah() {
     press(&mut app, KeyCode::Enter);
     assert!(screen(&mut terminal, &mut app, &layout).contains("No matching surahs"));
     press(&mut app, KeyCode::Esc);
-    assert!(screen(&mut terminal, &mut app, &layout).contains("›  001  Al-Fatihah"));
+    assert!(screen(&mut terminal, &mut app, &layout).contains("▌  001  Al-Fatihah"));
 
     for query in ["al fatihah", "001"] {
         press(&mut app, KeyCode::Char('/'));
@@ -459,6 +505,45 @@ fn finds_surahs_by_name_and_number_and_jumps_to_an_ayah() {
     assert!(output.contains("g jumps to a number"), "{output}");
     press(&mut app, KeyCode::Esc);
     assert!(screen(&mut terminal, &mut app, &layout).contains("Ayah 7 / 7"));
+}
+
+#[test]
+fn sizes_input_dialogs_to_the_field_and_actions() {
+    let temp = tempdir().unwrap();
+    let profile = temp.path().to_owned();
+    Library::new(profile.clone())
+        .install(&fixtures().join("edition"))
+        .unwrap();
+    let layout = VerseLayout::new(false);
+    let mut app = App::new(profile, Language::En, false).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
+    draw_screen(&mut terminal, &mut app, &layout);
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Char('m'));
+    let output = screen(&mut terminal, &mut app, &layout);
+    let mut rows = output
+        .lines()
+        .skip_while(|line| !line.contains("┌ Bookmark name"));
+    let header = rows.next().unwrap();
+    let columns = header.split_once('┌').unwrap().1.split_once('┐').unwrap().0;
+    let columns = super::ui::text_view::width(columns) + 2;
+    assert!(columns < 40, "{output}");
+    assert!(rows.next().unwrap().contains("{Bookmark name"), "{output}");
+    let actions = rows.next().unwrap();
+    assert!(
+        actions.contains(" Save ") && actions.contains(" Cancel "),
+        "{output}"
+    );
+    assert!(rows.next().unwrap().contains('└'), "{output}");
+
+    terminal.backend_mut().resize(28, 12);
+    let narrow = screen(&mut terminal, &mut app, &layout);
+    assert!(
+        narrow.contains("{Bookmark name")
+            && narrow.contains(" Save ")
+            && narrow.contains(" Cancel "),
+        "{narrow}"
+    );
 }
 
 #[test]
@@ -525,8 +610,8 @@ fn presents_affordances_at_size_breakpoints_in_both_languages() {
     let layout = VerseLayout::new(false);
     for language in [Language::En, Language::Id] {
         let (read, listen, actions, ayahs, reader_position) = match language {
-            Language::En => ("[Read]", "[Listen]", "[Actions]", "Ayahs", "Ayah 1 / 7"),
-            Language::Id => ("[Baca]", "[Dengar]", "[Aksi]", "Daftar ayat", "Ayat 1 / 7"),
+            Language::En => (" Read ", " Listen ", " Actions ", "Ayahs", "Ayah 1 / 7"),
+            Language::Id => (" Baca ", " Dengar ", " Aksi ", "Daftar ayat", "Ayat 1 / 7"),
         };
         let mut app = App::new(temp.path().to_owned(), language, true).unwrap();
         let mut terminal = Terminal::new(TestBackend::new(28, 12)).unwrap();
@@ -562,12 +647,12 @@ fn presents_affordances_at_size_breakpoints_in_both_languages() {
                 "? Help"
             };
             assert_eq!(home.contains(hint), height >= 16, "{home}");
-            assert!(home.contains("> ") && home.contains("›  001"), "{home}");
+            assert!(home.contains("> ") && home.contains("▌  001"), "{home}");
             press(&mut app, KeyCode::Enter);
             let reading = screen(&mut terminal, &mut app, &layout);
             if width >= 96 && height >= 18 {
                 assert!(
-                    reading.contains(ayahs) && reading.contains("›    1"),
+                    reading.contains(ayahs) && reading.contains("▌    1"),
                     "{reading}"
                 );
                 assert!(!reading.contains(actions), "{reading}");

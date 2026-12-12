@@ -58,6 +58,7 @@ pub(in crate::tui) enum Outcome {
     Stay,
     Close,
     Playing(Box<Playback>),
+    Notify(String),
     Failed(String, Option<CommandId>),
 }
 
@@ -248,7 +249,9 @@ impl Browser {
                 let rows = AudioLibrary::local_entries(&self.profile)?;
                 let selected = rows.iter().position(|r| r.installation == Some(id));
                 self.screens = vec![Layer::new(Screen::Installed(Choices::new(rows, selected)))];
-                self.status = Some(messages.text("available-offline").into_owned());
+                return Ok(Outcome::Notify(
+                    messages.text("available-offline").into_owned(),
+                ));
             }
             Err(Failure::RevisionChanged) => {
                 if action == CommandId::Resume {
