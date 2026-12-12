@@ -117,7 +117,7 @@ fn no_color_preserves_text_selection_focus_errors_and_audio_origin() {
     draw_with_styles(&mut terminal, &mut app, &layout, &styles);
     let buffer = terminal.backend().buffer();
     let text = buffer_text(buffer);
-    for label in ["◆ Saleh", "Quran", "Offline", "c Resume", "? Help"] {
+    for label in ["◆ Saleh", "Quran", "Offline", "c Resume", "? help"] {
         assert!(text.contains(label), "{text}");
     }
     has_no_colors(buffer);
@@ -242,13 +242,13 @@ fn renders_chip_focus_and_padded_backgrounds_at_minimum_width() {
         let text = buffer_text(buffer);
         if level == ColorLevel::Monochrome {
             assert!(
-                text.contains("{/ Find surah}") && text.contains("[Read]"),
+                text.contains("{/ Filter surahs}") && text.contains("[Read]"),
                 "{text}"
             );
             assert!(chip.modifier.contains(Modifier::BOLD));
         } else {
             assert!(
-                text.contains(" / Find surah ") && text.contains(" Read "),
+                text.contains(" / Filter surahs ") && text.contains(" Read "),
                 "{text}"
             );
             assert!(!text.contains(['[', ']', '{', '}']), "{text}");
@@ -883,9 +883,9 @@ fn presents_affordances_at_size_breakpoints_in_both_languages() {
             };
             assert!(home.contains(resume), "{home}");
             let hint = if matches!(language, Language::Id) {
-                "? Bantuan"
+                "? bantuan"
             } else {
-                "? Help"
+                "? help"
             };
             assert_eq!(home.contains(hint), height >= 16, "{home}");
             assert!(home.contains("> ") && home.contains("▌  001"), "{home}");

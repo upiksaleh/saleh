@@ -4,7 +4,7 @@ expression: terminal.backend()
 ---
 "  ◆ Saleh Quran · Listen · Saved  › Library                                                    Offline Ctrl+P Search ?  "
 "  > Surahs                                                                    │ 001  Al-Fatihah                         "
-"   / Find surah                                                               │ 7 ayahs                                 "
+"   / Filter surahs                                                            │ 7 ayahs                                 "
 "  ▌  001  Al-Fatihah                                                  7 ayahs │                                         "
 "                                                                              │  Read   Listen   Editions               "
 "                                                                              │                                         "
@@ -31,4 +31,4 @@ expression: terminal.backend()
 "                                                                              │                                         "
 "                                                                              │                                         "
 "  ○ No recitation · c Resume                                                                                            "
-"  Esc Back  ↑ Up  ↓ Down  Ctrl+P Quick open  Enter Open selection  : Commands                                   ? Help  "
+"  Enter open selection   ␣ play / pause   l listen to selected surah   / filter surahs   a actions              ? help  "

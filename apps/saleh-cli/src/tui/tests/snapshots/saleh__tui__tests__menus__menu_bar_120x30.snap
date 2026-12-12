@@ -4,10 +4,10 @@ expression: terminal.backend()
 ---
 "   Saleh · Lihat · Baca · Putar · Tampilan · Bantuan                                                                    "
 "    Surah         ┌───────────────────────┐                                   │ 001  Al-Fatihah                         "
-"   / Cari surah   │ Edisi               e │                                   │ 7 ayat                                  "
+"   / Saring surah │ Edisi               e │                                   │ 7 ayat                                  "
 "  ▌  001  Al-Fatih│ Ganti terjemahan    t │                            7 ayat │                                         "
 "                  │ Daftar ayat           │                                   │  Baca   Dengar   Edisi                  "
-"                  │ Lompat ayat         g │                                   │                                         "
+"                  │ Lompat ke ayat      g │                                   │                                         "
 "                  │ Ayat sebelumnya     ← │                                   │                                         "
 "                  │ Ayat berikutnya     → │                                   │ Edisi aktif                             "
 "                  │ Tandai ayat         m │                                   │                                         "
@@ -31,4 +31,4 @@ expression: terminal.backend()
 "                                                                              │                                         "
 "                                                                              │                                         "
 "  ○ Tidak ada tilawah · c Lanjutkan                                                                                     "
-"  ←→ ↑↓   Enter Pilih   Esc Tutup                                                                                       "
+"  ←→ menu   ↑↓ pilih   ⏎ jalankan   Esc tutup                                                                ? bantuan  "

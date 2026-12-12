@@ -63,7 +63,13 @@ pub(super) fn draw(
         view.keymap,
     );
     if let Some(menu) = view.menu.as_deref() {
-        menu::draw_hints(&mut ui, layout.hints, menu);
+        hints::draw_menu(
+            &mut ui,
+            layout.hints,
+            menu.is_bar(),
+            &view.context,
+            view.keymap,
+        );
     } else {
         hints::draw(&mut ui, layout.hints, &view.context, view.keymap);
     }

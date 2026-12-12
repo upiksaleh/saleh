@@ -25,4 +25,4 @@ expression: terminal.backend()
 "                                                                                "
 "   Open   Details   Back                                                        "
 "  ○ No recitation · c Resume                                                    "
-"  Esc Back  ↑ Up  ↓ Down  Ctrl+P Quick open  Enter Open selection       ? Help  "
+"  Enter open selection   ␣ play / pause   a actions   Ctrl+P search     ? help  "

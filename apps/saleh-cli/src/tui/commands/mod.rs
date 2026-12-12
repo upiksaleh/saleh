@@ -5,6 +5,6 @@ mod registry;
 #[cfg(test)]
 mod tests;
 
-pub(super) use context::{CommandContext, ListenContext, ListenPanel};
+pub(super) use context::{CommandContext, HintLayer, ListenContext, ListenPanel};
 pub(super) use keymap::Keymap;
 pub(super) use registry::{Category, CommandId, Handler};

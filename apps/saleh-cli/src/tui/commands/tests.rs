@@ -147,13 +147,13 @@ fn disabled_menu_commands_display_the_configured_shortcut() {
     let profile = tempfile::tempdir().unwrap();
     fs::write(
         profile.path().join("keys.toml"),
-        r#""reader.translation" = "Ctrl+T""#,
+        r#""reader.translation" = "Ctrl+R""#,
     )
     .unwrap();
     let (keymap, warning) = Keymap::load(profile.path());
     assert_eq!(warning, None);
     let context = library();
-    let key = KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL);
+    let key = KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL);
     assert_eq!(
         keymap.menu_key(CommandId::Translations, &context),
         Some(key)
@@ -190,6 +190,7 @@ fn library() -> CommandContext {
         screen: Screen::Library {
             filterable: true,
             selected: true,
+            searching: false,
         },
         overlay: None,
         focus: Some(Focus::List),
@@ -208,6 +209,11 @@ fn input_reserves_printable_keys_for_text_and_keeps_control_keys() {
         Some(Overlay::Palette { selected: true }),
     ] {
         let context = CommandContext {
+            screen: Screen::Library {
+                filterable: true,
+                selected: true,
+                searching: overlay.is_none(),
+            },
             overlay,
             focus: Some(Focus::Input),
             ..library()

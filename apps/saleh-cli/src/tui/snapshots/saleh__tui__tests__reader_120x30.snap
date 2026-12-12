@@ -31,4 +31,4 @@ expression: terminal.backend()
 "  Example translator A    │                                                                                             "
 "                          │          ‹   ›   Translation   Bookmark   Source and License   Copy   Back                  "
 "  ○ No recitation · c Resume                                                                                            "
-"  Esc Back  ↑ Up  ↓ Down  Ctrl+P Quick open  : Commands  PgUp Move up one page                                  ? Help  "
+"  → next ayah   ␣ play / pause   m bookmark ayah   a actions   g go to ayah   t change translation              ? help  "

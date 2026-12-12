@@ -25,4 +25,4 @@ expression: terminal.backend()
 "                                                                                "
 "    ‹   ›   Actions   Back                                                      "
 "  ○ No recitation · c Resume                                                    "
-"  Esc Back  ↑ Up  ↓ Down  Ctrl+P Quick open  : Commands  c Resume       ? Help  "
+"  → next ayah   ␣ play / pause   m bookmark ayah   a actions            ? help  "

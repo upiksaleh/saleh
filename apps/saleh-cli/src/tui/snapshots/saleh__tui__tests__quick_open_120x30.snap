@@ -4,7 +4,7 @@ expression: terminal.backend()
 ---
 "  ◆ Saleh Quran · Dengar · Tersimpan  › Pustaka                                                   Luring Ctrl+P Cari ?  "
 "    Surah                                                                     │ 001  Al-Fatihah                         "
-"   / Cari surah                                                               │ 7 ayat                                  "
+"   / Saring surah                                                             │ 7 ayat                                  "
 "  ▌  001  Al-Fatihah                                                   7 ayat │                                         "
 "                                                                              │  Baca   Dengar   Edisi                  "
 "                     ┌ Buka cepat ────────────────────────────────────────────────────────────────┐                     "
@@ -31,4 +31,4 @@ expression: terminal.backend()
 "                                                                              │                                         "
 "                                                                              │                                         "
 "  ○ Tidak ada tilawah · Lanjutkan                                                                                       "
-"  Esc Kembali  ↑ Atas  ↓ Bawah  Ctrl+P Buka cepat  Enter Buka pilihan  F1 Perintah                                      "
+"  ↑↓ pilih   ⏎ buka   Esc tutup   > perintah   # surah   : ayat   @ qari   * bookmark                                   "

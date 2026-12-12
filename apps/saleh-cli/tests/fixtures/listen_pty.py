@@ -294,6 +294,26 @@ def check_keyboard(binary, profile):
         term.quit()
 
 
+def check_global_keys(binary, profile):
+    env = prepare_local(binary, profile)
+    with Terminal(binary, env, mouse=False) as term:
+        term.expect("› Library")
+        for key, section in ((b"2", "› Local recordings"), (b"3", "› Bookmarks"),
+                             (b"1", "› Library")):
+            term.send(key)
+            term.expect(section)
+        term.send(b"\x14")
+        term.expect("Theme: ")
+        open_recording(term)
+        term.expect("Playing")
+        term.quit()
+    with Terminal(binary, env, mouse=False) as term:
+        term.expect("› Library")
+        term.send(b" ")
+        term.expect("Playing")
+        term.quit()
+
+
 def read_verse(ayah):
     verses = json.loads((EDITIONS / "edition/verses.json").read_text())
     return verses[ayah - 1]["text"]
@@ -577,7 +597,7 @@ def check_pointer(binary, profile):
         # Click a filtered result after a resize. Heading and modal targets are exclusive.
         term.click_button("Kembali")
         term.expect("Surah ·")
-        term.click_button("/ Cari surah")
+        term.click_button("/ Saring surah")
         term.expect("{Nama Latin atau nomor")
         term.send("012")
         term.expect("{012▏")
@@ -699,6 +719,8 @@ if __name__ == "__main__":
         mode = sys.argv[2] if len(sys.argv) > 2 else ""
         if mode == "download":
             check_download(binary, profile, sys.argv[3:])
+        elif mode == "keys":
+            check_global_keys(binary, profile)
         elif mode == "keyboard":
             check_keyboard(binary, profile)
         elif mode == "mouse":
