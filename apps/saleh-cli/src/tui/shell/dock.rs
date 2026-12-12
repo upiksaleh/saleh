@@ -2,7 +2,7 @@ use ratatui::layout::Rect;
 
 use crate::tui::commands::Action;
 use crate::tui::player::{PlayerView, ruler, source, state, time_label, toggle};
-use crate::tui::theme::tokens::{ACCENT, BOLD, SURFACE};
+use crate::tui::theme::BOLD;
 use crate::tui::ui::{
     Button, Ui,
     layout::{after, below, left_of, right_of, top},
@@ -18,11 +18,14 @@ pub(super) fn height(area: Rect) -> u16 {
 
 pub(super) fn draw(ui: &mut Ui<'_, '_, '_>, area: Rect, player: &PlayerView) {
     let m = ui.messages;
-    ui.background(area, SURFACE);
+    ui.background(area, ui.styles.raised);
     let area = if area.height == 3 {
         ui.rule(top(area, 1));
         below(area, 1)
     } else {
+        if ui.styles.flat && area.x > 0 {
+            ui.divider(Rect::new(area.x - 1, area.y, 1, area.height));
+        }
         area
     };
     let status = top(area, 1);
@@ -34,10 +37,15 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, '_>, area: Rect, player: &PlayerView) {
         ui.label(
             row,
             &format!("{} · {origin}", time_label(player.position)),
-            ACCENT,
+            ui.styles.accent,
         );
     } else {
-        ui.paired(row, &player.title, &origin, BOLD);
+        let origin_style = if player.streaming {
+            ui.styles.muted
+        } else {
+            ui.styles.ok
+        };
+        ui.paired(row, &player.title, &origin, BOLD, origin_style);
         let row = below(area, 1);
         let cols = ui.button(row, &Button::new(Action::Toggle, m.text(toggle(player))));
         let row = after(row, cols + 1);

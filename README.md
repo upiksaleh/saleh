@@ -23,6 +23,22 @@ During playback, **Space** pauses or resumes and **p** opens the controls. Click
 
 Open the same local recording after restarting with `saleh --offline` to resume its saved position. If the recording has changed, choose **From start** or press **0** on the selected recording to play the new revision from the beginning.
 
+### Themes
+
+Saleh Malam (`saleh-night`) is the default. Run `saleh --theme mushaf` to try Mushaf, or choose `saleh-day`, `high-contrast`, `terminal`, or `monochrome`. Saleh adapts to the terminal's color support. Set `NO_COLOR=1` to use monochrome with any theme.
+
+Pass a TOML file to `saleh --theme ./my-theme.toml`. Missing colors come from the theme named in `extends`, which can be a built-in or another TOML file in the same directory. Without `extends`, the file inherits Saleh Malam. `ansi256` is optional and defaults to the closest xterm palette color. Saleh accepts Quranify color names such as `"bg.app"` and `"text.secondary"`. If a file is invalid, Saleh reports the location and uses its default theme.
+
+```toml
+[meta]
+name = "My theme"
+extends = "mushaf"
+kind = "light"
+
+[colors]
+accent = { rgb = "#2f6b4f", ansi256 = 29 }
+```
+
 ## Install an edition for offline reading
 
 From the checkout, prepare complete Tanzil Uthmani and Indonesian Ministry of Religious Affairs editions with Python 3 and an internet connection. Review the publisher terms and update instructions in the [edition guide](docs/editions.md).

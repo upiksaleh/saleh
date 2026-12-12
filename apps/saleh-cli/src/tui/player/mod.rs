@@ -6,7 +6,7 @@ use crate::playback::{Playback, SeekInfo};
 use crate::profile::StoreResult;
 
 use super::commands::Action;
-use super::theme::tokens::{ACCENT, BOLD, MUTED};
+use super::theme::BOLD;
 use super::ui::{
     Button, Ui, button_rows,
     layout::{after, below, bottom, left_of, right_of, top},
@@ -53,7 +53,7 @@ pub(super) fn controls(ui: &mut Ui<'_, '_, '_>, area: Rect, player: &PlayerView)
     ui.label(
         below(area, 1),
         &format!("{} · {}", m.text(state(player)), m.text(source(player))),
-        MUTED,
+        ui.styles.muted,
     );
     ruler(ui, top(below(area, 2), 1), player);
     let seekable = player.info.seekable && player.info.duration.is_some();
@@ -63,7 +63,7 @@ pub(super) fn controls(ui: &mut Ui<'_, '_, '_>, area: Rect, player: &PlayerView)
         } else {
             "seek-unavailable"
         };
-        ui.paragraph(top(below(area, 3), 2), &m.text(label), MUTED);
+        ui.paragraph(top(below(area, 3), 2), &m.text(label), ui.styles.muted);
     }
     let mut buttons = vec![Button::new(Action::Toggle, m.text(toggle(player))).primary()];
     if seekable {
@@ -85,24 +85,24 @@ pub(super) fn ruler(ui: &mut Ui<'_, '_, '_>, area: Rect, player: &PlayerView) {
         time.clone()
     };
     let Some(duration) = player.info.duration else {
-        ui.label(area, &elapsed, ACCENT);
+        ui.label(area, &elapsed, ui.styles.accent);
         return;
     };
     let total = time_label(duration);
     // Keep the track in the same cells as the number of elapsed digits changes.
     let cols = width(&total).max(width(&time)) + 2;
     if !player.info.seekable {
-        ui.label(area, &format!("{elapsed} / {total}"), ACCENT);
+        ui.label(area, &format!("{elapsed} / {total}"), ui.styles.accent);
         return;
     }
 
     let total_cols = width(&total);
     if area.width < cols + total_cols + 7 {
-        ui.label(area, &format!("{elapsed} / {total}"), ACCENT);
+        ui.label(area, &format!("{elapsed} / {total}"), ui.styles.accent);
         return;
     }
-    ui.label(left_of(area, cols), &elapsed, ACCENT);
-    ui.label(right_of(area, total_cols), &total, MUTED);
+    ui.label(left_of(area, cols), &elapsed, ui.styles.accent);
+    ui.label(right_of(area, total_cols), &total, ui.styles.muted);
     let track = after(left_of(area, area.width - total_cols - 1), cols + 1);
     ui.seek_bar(track, player.session, duration, shown);
 }

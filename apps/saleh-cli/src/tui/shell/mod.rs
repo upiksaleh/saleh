@@ -7,19 +7,24 @@ use ratatui::Frame;
 
 use super::app::App;
 use super::hit::FrameMap;
-use super::theme::tokens::{ACCENT, BASE};
+use super::theme::Styles;
 use super::ui::{Ui, VerseLayout, dialog, layout::centered};
 
 use layout::Layout;
 
-pub(super) fn draw(frame: &mut Frame, app: &mut App, layout: &VerseLayout) -> FrameMap {
+pub(super) fn draw(
+    frame: &mut Frame,
+    app: &mut App,
+    layout: &VerseLayout,
+    styles: &Styles,
+) -> FrameMap {
     let view = app.view();
     let area = frame.area();
-    let mut ui = Ui::new(frame, view.messages, layout);
-    ui.background(area, BASE);
+    let mut ui = Ui::new(frame, view.messages, layout, styles);
+    ui.background(area, styles.base);
     if !layout::supports(area) {
         let message = view.messages.text("resize-terminal");
-        ui.paragraph(centered(area, 52), &message, ACCENT);
+        ui.paragraph(centered(area, 52), &message, styles.accent);
         return ui.finish(None, None);
     }
 

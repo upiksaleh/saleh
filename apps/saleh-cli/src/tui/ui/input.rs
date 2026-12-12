@@ -4,7 +4,6 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use crate::tui::hit::Focus;
-use crate::tui::theme::tokens::{MUTED, SURFACE};
 
 use super::{Mark, Ui, layout::right_of, text_view::shorten};
 
@@ -39,15 +38,23 @@ impl Ui<'_, '_, '_> {
         if area.width < 3 || area.is_empty() {
             return;
         }
-        self.background(area, SURFACE);
+        self.background(area, self.styles.surface);
         let content = if text.is_empty() {
             shorten(placeholder, area.width - 2).into_owned()
         } else {
             input_tail(text, area.width - 2)
         };
         let left = format!("[{content}");
-        self.label(area, &left, if text.is_empty() { MUTED } else { SURFACE });
-        self.label(right_of(area, 1), "]", SURFACE);
+        self.label(
+            area,
+            &left,
+            if text.is_empty() {
+                self.styles.muted
+            } else {
+                self.styles.surface
+            },
+        );
+        self.label(right_of(area, 1), "]", self.styles.surface);
         self.map.control(area, Focus::Input);
         self.marks.push((Focus::Input, area, Mark::Brackets));
     }

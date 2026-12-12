@@ -12,7 +12,6 @@ use crate::tui::hit::{Focus, RowId};
 use crate::tui::messages::Messages;
 use crate::tui::sections::{Section, settings::reader_details};
 use crate::tui::surahs;
-use crate::tui::theme::tokens::{ACCENT, MUTED};
 use crate::tui::ui::{
     Button, Ui, button_rows,
     layout::{above, below, bottom, centered, left_of, right_of, top},
@@ -203,7 +202,7 @@ impl Section for Reading {
             ui.label(
                 below(main, 1),
                 &m.format("bookmark-reading", &[("name", bookmark)]),
-                ACCENT,
+                ui.styles.accent,
             );
         }
 
@@ -220,13 +219,16 @@ impl Section for Reading {
                 .into_iter()
                 .map(move |(start, line)| ((block, start), line))
         };
-        lines.extend(laid_out(1, self.verse().text(), true));
+        lines.extend(
+            laid_out(1, self.verse().text(), true)
+                .map(|(anchor, line)| (anchor, line.style(ui.styles.arabic))),
+        );
         if let Some((source, verse)) = self.translated() {
             let language = source.reader.edition().language.to_uppercase();
             let label = format!("{} · {language}", m.text("translation"));
             lines.extend([
                 ((2, 0), Line::default()),
-                ((3, 0), Line::styled(label, ACCENT)),
+                ((3, 0), Line::styled(label, ui.styles.accent)),
             ]);
             lines.extend(laid_out(4, verse.text(), false));
             if let Some(notes) = verse.footnotes() {
@@ -234,7 +236,7 @@ impl Section for Reading {
                     ((5, 0), Line::default()),
                     (
                         (6, 0),
-                        Line::styled(m.text("footnotes").into_owned(), ACCENT),
+                        Line::styled(m.text("footnotes").into_owned(), ui.styles.accent),
                     ),
                 ]);
                 lines.extend(laid_out(7, notes, false));
@@ -246,7 +248,14 @@ impl Section for Reading {
             .or_else(|| self.translation.is_some().then(|| m.text("no-coverage")))
         {
             lines.push(((2, 0), Line::default()));
-            lines.extend(laid_out(4, &message, false));
+            let style = if self.translation_error.is_some() {
+                ui.styles.error
+            } else {
+                ui.styles.warn
+            };
+            lines.extend(
+                laid_out(4, &message, false).map(|(anchor, line)| (anchor, line.style(style))),
+            );
         }
         ui.scrolled(text, lines, &mut self.scroll);
         ui.buttons(bottom(main, action_height), &actions);
@@ -267,18 +276,22 @@ impl Section for Reading {
             if source_rows > 0 {
                 let source = bottom(rail, source_rows);
                 ui.rule(top(source, 1));
-                ui.label(below(source, 1), &m.text("reading-sources"), ACCENT);
+                ui.label(
+                    below(source, 1),
+                    &m.text("reading-sources"),
+                    ui.styles.accent,
+                );
                 ui.label(
                     below(source, 2),
                     &self.arabic.reader.edition().attribution.publisher,
-                    MUTED,
+                    ui.styles.arabic_dim,
                 );
                 if let Some((translation, _)) = self.translated() {
                     let reader = &translation.reader;
                     let translator = reader
                         .translator()
                         .unwrap_or(&reader.edition().attribution.publisher);
-                    ui.paragraph(below(source, 3), translator, MUTED);
+                    ui.paragraph(below(source, 3), translator, ui.styles.muted);
                 }
             }
         }

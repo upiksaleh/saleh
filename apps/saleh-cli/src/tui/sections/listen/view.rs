@@ -5,7 +5,7 @@ use crate::tui::commands::Action;
 use crate::tui::hit::{Focus, RowId};
 use crate::tui::sections::Section;
 use crate::tui::surahs;
-use crate::tui::theme::tokens::{ACCENT, BASE, BOLD, MUTED};
+use crate::tui::theme::BOLD;
 use crate::tui::ui::{
     Button, Ui, button_rows, edit_input,
     layout::{above, below, bottom, top},
@@ -82,7 +82,7 @@ impl Section for Browser {
             ui.paragraph(
                 top(bottom(area, status_height + action_height), status_height),
                 status,
-                ACCENT,
+                ui.styles.accent,
             );
         }
         ui.buttons(bottom(area, action_height), &actions);
@@ -111,19 +111,19 @@ impl Section for Browser {
             .or_else(|| screen.selection());
         if let Some(right) = right {
             if let Some(details) = details(screen, m) {
-                ui.paragraph(below(right, 1), &details, MUTED);
+                ui.paragraph(below(right, 1), &details, ui.styles.muted);
             }
         } else if let Some(selected) = selection {
-            ui.label(list, &selected, MUTED);
+            ui.label(list, &selected, ui.styles.muted);
             list = below(list, 1);
         }
         let offline = self.offline;
         match self.screen_mut() {
             Screen::Search(query) => {
-                ui.paragraph(top(list, 2), &m.text("audio-search"), MUTED);
+                ui.paragraph(top(list, 2), &m.text("audio-search"), ui.styles.muted);
                 let field = top(below(list, 2), 1);
                 if busy {
-                    ui.label(field, query, BASE);
+                    ui.label(field, query, ui.styles.base);
                 } else {
                     ui.input(field, query, &m.text("action-find"));
                 }
@@ -134,7 +134,7 @@ impl Section for Browser {
                     label.push('\n');
                     label.push_str(&m.text("audio-offline"));
                 }
-                ui.paragraph(list, &label, MUTED);
+                ui.paragraph(list, &label, ui.styles.muted);
             }
             Screen::Installed(rows) => draw_choices(ui, list, rows, !busy, |r| {
                 let installation = r.installation.map_or(String::new(), |id| format!("#{id} "));
@@ -209,7 +209,7 @@ fn draw_choices<T>(
     row: impl Fn(&T) -> ListRow,
 ) {
     if choices.rows.is_empty() {
-        ui.paragraph(area, &ui.messages.text("audio-no-matches"), MUTED);
+        ui.paragraph(area, &ui.messages.text("audio-no-matches"), ui.styles.muted);
     } else {
         ui.list(
             area,

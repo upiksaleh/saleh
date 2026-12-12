@@ -1,0 +1,80 @@
+---
+source: apps/saleh-cli/src/tui/tests.rs
+expression: output
+---
+saleh-night (TrueColor)
+  Base           " "  fg #EBE6D5 bg #121614 NONE
+  Title          "S"  fg #D8B25A bg #121614 BOLD
+  Current tab    "["  fg #EBE6D5 bg #23443A UNDERLINED
+  Separator      "─"  fg #557160 bg #121614 NONE
+  List focus     ">"  fg #D8B25A bg #121614 BOLD
+  Selected row   "›"  fg #EBE6D5 bg #23443A NONE
+  Selected hint  "y"  fg #EBE6D5 bg #23443A NONE
+  Read button    "["  fg #121614 bg #D8B25A BOLD
+  Listen button  "["  fg #EBE6D5 bg #1D2923 NONE
+
+saleh-night (Ansi256)
+  Base           " "  fg 254 bg 233 NONE
+  Title          "S"  fg 179 bg 233 BOLD
+  Current tab    "["  fg 254 bg 237 UNDERLINED
+  Separator      "─"  fg 241 bg 233 NONE
+  List focus     ">"  fg 179 bg 233 BOLD
+  Selected row   "›"  fg 254 bg 237 NONE
+  Selected hint  "y"  fg 254 bg 237 NONE
+  Read button    "["  fg 233 bg 179 BOLD
+  Listen button  "["  fg 254 bg 235 NONE
+
+saleh-day (TrueColor)
+  Base           " "  fg #28352E bg #F7F5EF NONE
+  Title          "S"  fg #8A6A12 bg #F7F5EF BOLD
+  Current tab    "["  fg #21352B bg #D9E6DC UNDERLINED
+  Separator      "─"  fg #778575 bg #F7F5EF NONE
+  List focus     ">"  fg #8A6A12 bg #F7F5EF BOLD
+  Selected row   "›"  fg #21352B bg #D9E6DC NONE
+  Selected hint  "y"  fg #21352B bg #D9E6DC NONE
+  Read button    "["  fg #FFF9E7 bg #8A6A12 BOLD
+  Listen button  "["  fg #28352E bg #EAECE4 NONE
+
+mushaf (TrueColor)
+  Base           " "  fg #302B21 bg #F3EAD3 NONE
+  Title          "S"  fg #2F6B4F bg #F3EAD3 BOLD
+  Current tab    "["  fg #294133 bg #CFDCC4 UNDERLINED
+  Separator      "─"  fg #8C856E bg #F3EAD3 NONE
+  List focus     ">"  fg #2F6B4F bg #F3EAD3 BOLD
+  Selected row   "›"  fg #294133 bg #CFDCC4 NONE
+  Selected hint  "y"  fg #294133 bg #CFDCC4 NONE
+  Read button    "["  fg #F6EFDD bg #2F6B4F BOLD
+  Listen button  "["  fg #302B21 bg #EAE0C7 NONE
+
+high-contrast (TrueColor)
+  Base           " "  fg #FFFFFF bg #000000 NONE
+  Title          "S"  fg #FFD400 bg #000000 BOLD
+  Current tab    "["  fg #000000 bg #00E5FF UNDERLINED
+  Separator      "─"  fg #AAAAAA bg #000000 NONE
+  List focus     ">"  fg #FFD400 bg #000000 BOLD
+  Selected row   "›"  fg #000000 bg #00E5FF NONE
+  Selected hint  "y"  fg #000000 bg #00E5FF NONE
+  Read button    "["  fg #000000 bg #FFD400 BOLD
+  Listen button  "["  fg #FFFFFF bg #171717 NONE
+
+terminal (Ansi16)
+  Base           " "  fg Reset bg Reset NONE
+  Title          "S"  fg Yellow bg Reset BOLD
+  Current tab    "["  fg Reset bg Reset UNDERLINED | REVERSED
+  Separator      "─"  fg Reset bg Reset NONE
+  List focus     ">"  fg Yellow bg Reset BOLD
+  Selected row   "›"  fg Reset bg Reset REVERSED
+  Selected hint  "y"  fg Reset bg Reset REVERSED
+  Read button    "["  fg Yellow bg Reset BOLD
+  Listen button  "["  fg Reset bg Reset NONE
+
+monochrome (Monochrome)
+  Base           " "  fg Reset bg Reset NONE
+  Title          "S"  fg Reset bg Reset BOLD
+  Current tab    "["  fg Reset bg Reset UNDERLINED | REVERSED
+  Separator      "─"  fg Reset bg Reset NONE
+  List focus     ">"  fg Reset bg Reset BOLD
+  Selected row   "›"  fg Reset bg Reset REVERSED
+  Selected hint  "y"  fg Reset bg Reset REVERSED
+  Read button    "["  fg Reset bg Reset BOLD
+  Listen button  "["  fg Reset bg Reset NONE

@@ -12,7 +12,7 @@ use crate::tui::sections::{
     settings::{kind_name, short_citation},
 };
 use crate::tui::surahs;
-use crate::tui::theme::tokens::{ACCENT, BASE, BOLD, MUTED};
+use crate::tui::theme::BOLD;
 use crate::tui::ui::{
     Button, Ui, button_rows, edit_input,
     layout::{above, below, bottom, left_of, right_of, top},
@@ -186,7 +186,7 @@ impl Section for Home {
             ui.paragraph(
                 below(above(area, button_rows(area.width, &actions)), 1),
                 &m.text("no-arabic"),
-                BASE,
+                ui.styles.base,
             );
             ui.buttons(bottom(area, button_rows(area.width, &actions)), &actions);
             return;
@@ -230,7 +230,7 @@ impl Section for Home {
         let rows: Vec<_> = self.visible_surahs().collect();
         let body = below(list, 2);
         if rows.is_empty() {
-            ui.paragraph(body, &m.text("no-surahs-found"), MUTED);
+            ui.paragraph(body, &m.text("no-surahs-found"), ui.styles.muted);
         } else {
             ui.list(body, &mut self.cursor, rows.len(), true, |index| {
                 let surah = rows[index];
@@ -253,21 +253,25 @@ impl Section for Home {
                     &format!("{:03}  {}", id.number(), surahs::name(id)),
                     BOLD,
                 );
-                ui.label(below(details, 1), &ayah_count(m, id), MUTED);
+                ui.label(below(details, 1), &ayah_count(m, id), ui.styles.muted);
             }
             ui.buttons(
                 top(below(details, 3), button_rows(details.width, &actions)),
                 &actions,
             );
             let editions = below(details, 6);
-            ui.label(editions, &m.text("active-editions"), ACCENT.patch(BOLD));
+            ui.label(
+                editions,
+                &m.text("active-editions"),
+                ui.styles.accent.patch(BOLD),
+            );
             let mut row = below(editions, 2);
             for edition in &self.editions {
                 ui.label(row, &kind_name(m, edition.kind), BOLD);
                 let citation = short_citation(m, &edition.edition_id, &edition.revision);
-                ui.label(below(row, 1), &citation, MUTED);
+                ui.label(below(row, 1), &citation, ui.styles.muted);
                 if !edition.has_files() {
-                    ui.label(below(row, 2), &m.text("reinstall"), ACCENT);
+                    ui.label(below(row, 2), &m.text("reinstall"), ui.styles.warn);
                 }
                 row = below(row, 4);
             }

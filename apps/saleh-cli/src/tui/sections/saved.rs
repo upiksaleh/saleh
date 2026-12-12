@@ -5,7 +5,7 @@ use crate::bookmarks::Bookmark;
 use crate::tui::commands::Action;
 use crate::tui::hit::{Focus, RowId};
 use crate::tui::sections::Section;
-use crate::tui::theme::tokens::{BOLD, MUTED};
+use crate::tui::theme::BOLD;
 use crate::tui::ui::{
     Button, Ui, button_rows,
     layout::{above, below, bottom},
@@ -48,14 +48,18 @@ impl Section for Saved {
         if let Some((name, bookmark)) = self.selected() {
             if let Some(right) = right {
                 ui.label(right, name, BOLD);
-                ui.paragraph(below(right, 2), &bookmark.to_string(), MUTED);
+                ui.paragraph(below(right, 2), &bookmark.to_string(), ui.styles.muted);
             } else {
-                ui.label(list, &format!("{name} · {}", bookmark.address()), MUTED);
+                ui.label(
+                    list,
+                    &format!("{name} · {}", bookmark.address()),
+                    ui.styles.muted,
+                );
                 list = below(list, 1);
             }
         }
         if self.rows.is_empty() {
-            ui.paragraph(list, &m.text("no-bookmarks"), MUTED);
+            ui.paragraph(list, &m.text("no-bookmarks"), ui.styles.muted);
         } else {
             ui.list(list, &mut self.cursor, self.rows.len(), true, |index| {
                 let (name, b) = &self.rows[index];

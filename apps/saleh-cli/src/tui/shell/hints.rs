@@ -1,12 +1,11 @@
 use ratatui::layout::Rect;
 
 use crate::tui::sections::Page;
-use crate::tui::theme::tokens::{ACCENT, MUTED};
 use crate::tui::ui::{Ui, layout::after, text_view::width};
 
 pub(super) fn draw(ui: &mut Ui<'_, '_, '_>, area: Rect, page: &Page, notice: Option<&str>) {
     if let Some(notice) = notice {
-        ui.label(area, notice, ACCENT);
+        ui.label(area, notice, ui.styles.accent);
         return;
     }
     let m = ui.messages;
@@ -46,7 +45,7 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, '_>, area: Rect, page: &Page, notice: Opt
         let hint = format!("{key} {}", m.text(label));
         let cols = width(&hint);
         if cols <= remaining.width {
-            ui.label(remaining, &hint, MUTED);
+            ui.label(remaining, &hint, ui.styles.faint);
             remaining = after(remaining, cols + 3);
         }
     }

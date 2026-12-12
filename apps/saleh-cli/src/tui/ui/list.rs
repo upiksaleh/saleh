@@ -3,11 +3,11 @@ use std::ops::Range;
 use crossterm::event::KeyCode;
 use ratatui::{
     layout::Rect,
+    style::Style,
     widgets::{Scrollbar, ScrollbarOrientation, ScrollbarState},
 };
 
 use crate::tui::hit::{Focus, RowId};
-use crate::tui::theme::tokens::{BASE, BORDER, MUTED, SELECTED};
 
 use super::Ui;
 
@@ -160,14 +160,19 @@ impl Ui<'_, '_, '_> {
             let row = row(index);
             let selected = Some(index) == cursor.selected();
             let row_area = Rect::new(area.x, y, cols, 1);
-            let style = if selected { SELECTED } else { BASE };
-            let prefix = if selected { "›  " } else { "   " };
-            self.background(row_area, style);
+            let (prefix, label_style, hint_style) = if selected {
+                let style = self.styles.selected;
+                self.background(row_area, style);
+                ("›  ", style, style)
+            } else {
+                ("   ", Style::new(), self.styles.muted)
+            };
             self.paired(
                 row_area,
                 &format!("{prefix}{}", row.label),
                 &row.hint,
-                style,
+                label_style,
+                hint_style,
             );
             if enabled {
                 self.map.row(row_area, row.id);
@@ -192,9 +197,9 @@ impl Ui<'_, '_, '_> {
             .begin_symbol(None)
             .end_symbol(None)
             .track_symbol(Some("│"))
-            .track_style(BORDER)
+            .track_style(self.styles.line)
             .thumb_symbol("┃")
-            .thumb_style(MUTED);
+            .thumb_style(self.styles.muted);
         self.frame
             .render_stateful_widget(scrollbar, area, &mut state);
     }

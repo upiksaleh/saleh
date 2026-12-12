@@ -37,6 +37,9 @@ struct Options {
     /// Disable mouse capture in the interactive interface.
     #[arg(long)]
     no_mouse: bool,
+    /// Use a built-in theme or a TOML theme file in the interactive interface.
+    #[arg(long, value_name = "NAME_OR_FILE")]
+    theme: Option<PathBuf>,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -168,6 +171,7 @@ fn run(options: Options) -> ExitCode {
                 options.terminal_bidi,
                 options.offline,
                 !options.no_mouse,
+                options.theme.as_deref(),
             ) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) => {

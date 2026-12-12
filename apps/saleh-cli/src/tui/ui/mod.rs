@@ -15,7 +15,7 @@ use ratatui::{Frame, layout::Rect, style::Style, text::Line, widgets::Block};
 
 use super::hit::{Focus, FrameMap};
 use super::messages::Messages;
-use super::theme::tokens::{ACCENT, BOLD, BORDER, MUTED};
+use super::theme::{BOLD, Styles};
 
 use layout::{after, left_of, right_of, top};
 use text_view::{shorten, width};
@@ -29,18 +29,25 @@ pub(super) struct Ui<'f, 'b, 'a> {
     pub frame: &'f mut Frame<'b>,
     pub messages: &'a Messages,
     pub layout: &'a VerseLayout,
+    pub styles: &'a Styles,
     map: FrameMap,
     marks: Vec<(Focus, Rect, Mark)>,
 }
 
 impl<'f, 'b, 'a> Ui<'f, 'b, 'a> {
-    pub fn new(frame: &'f mut Frame<'b>, messages: &'a Messages, layout: &'a VerseLayout) -> Self {
+    pub fn new(
+        frame: &'f mut Frame<'b>,
+        messages: &'a Messages,
+        layout: &'a VerseLayout,
+        styles: &'a Styles,
+    ) -> Self {
         let mut map = FrameMap::default();
         map.area = frame.area();
         Self {
             frame,
             messages,
             layout,
+            styles,
             map,
             marks: Vec::new(),
         }
@@ -56,7 +63,9 @@ impl<'f, 'b, 'a> Ui<'f, 'b, 'a> {
             let buffer = self.frame.buffer_mut();
             match mark {
                 Mark::Panel => {
-                    buffer[(area.x, area.y)].set_symbol(">").set_style(ACCENT);
+                    buffer[(area.x, area.y)]
+                        .set_symbol(">")
+                        .set_style(self.styles.accent);
                 }
                 Mark::Brackets => {
                     buffer[(area.x, area.y)].set_symbol("{").set_style(BOLD);
@@ -81,23 +90,34 @@ impl<'f, 'b, 'a> Ui<'f, 'b, 'a> {
         }
     }
 
-    pub fn paired(&mut self, area: Rect, left: &str, right: &str, style: Style) {
+    pub fn paired(
+        &mut self,
+        area: Rect,
+        left: &str,
+        right: &str,
+        left_style: Style,
+        right_style: Style,
+    ) {
         let right_width = width(right);
         if right_width > 0 && right_width <= area.width.saturating_sub(3) {
-            self.label(left_of(area, area.width - right_width - 2), left, style);
-            self.label(right_of(area, right_width), right, MUTED);
+            self.label(
+                left_of(area, area.width - right_width - 2),
+                left,
+                left_style,
+            );
+            self.label(right_of(area, right_width), right, right_style);
         } else {
-            self.label(area, left, style);
+            self.label(area, left, left_style);
         }
     }
 
     pub fn rule(&mut self, area: Rect) {
-        self.label(area, &"─".repeat(usize::from(area.width)), BORDER);
+        self.label(area, &"─".repeat(usize::from(area.width)), self.styles.line);
     }
 
     pub fn divider(&mut self, area: Rect) {
         for y in area.top()..area.bottom() {
-            self.label(Rect::new(area.x, y, 1, 1), "│", BORDER);
+            self.label(Rect::new(area.x, y, 1, 1), "│", self.styles.line);
         }
     }
 

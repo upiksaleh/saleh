@@ -2,7 +2,7 @@ use ratatui::layout::Rect;
 
 use crate::tui::commands::Action;
 use crate::tui::sections::Page;
-use crate::tui::theme::tokens::{ACCENT, BOLD, MUTED};
+use crate::tui::theme::BOLD;
 use crate::tui::ui::{
     Button, Ui,
     layout::{after, below, left_of, right_of, top},
@@ -14,7 +14,7 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, '_>, area: Rect, page: &Page, offline: bo
     let busy = matches!(page, Page::Listen(b) if b.busy());
     let mut row = top(area, 1);
     if full {
-        ui.label(left_of(row, 5), "Saleh", ACCENT.patch(BOLD));
+        ui.label(left_of(row, 5), "Saleh", ui.styles.accent.patch(BOLD));
         row = after(row, 7);
         for (action, label, current) in [
             (Action::Library, "library", matches!(page, Page::Home(_))),
@@ -28,7 +28,7 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, '_>, area: Rect, page: &Page, offline: bo
             let button = Button::new(action, m.text(label));
             let button = if current { button.current() } else { button };
             let cols = if busy {
-                ui.label(row, &button.label, MUTED);
+                ui.label(row, &button.label, ui.styles.muted);
                 width(&button.label)
             } else {
                 ui.button(row, &button)
@@ -53,7 +53,7 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, '_>, area: Rect, page: &Page, offline: bo
         ui.label(
             left_of(row, row.width.saturating_sub(tail + 4)),
             &label,
-            ACCENT.patch(BOLD),
+            ui.styles.accent.patch(BOLD),
         );
     }
 
@@ -64,7 +64,7 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, '_>, area: Rect, page: &Page, offline: bo
     if offline {
         let row = left_of(row, row.width.saturating_sub(help.width() + 2));
         let label = m.text("offline");
-        ui.label(right_of(row, width(&label)), &label, ACCENT);
+        ui.label(right_of(row, width(&label)), &label, ui.styles.warn);
     }
     ui.rule(below(area, 1));
 }

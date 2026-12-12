@@ -9,7 +9,6 @@ use crate::profile::StoreResult;
 use crate::tui::commands::Action;
 use crate::tui::hit::{Focus, RowId};
 use crate::tui::messages::Messages;
-use crate::tui::theme::tokens::MUTED;
 use crate::tui::ui::{
     Button, Ui, button_rows,
     layout::{above, below, bottom},
@@ -65,7 +64,7 @@ impl Editions {
             } else {
                 "no-editions"
             };
-            ui.paragraph(list, &m.text(key), MUTED);
+            ui.paragraph(list, &m.text(key), ui.styles.muted);
         } else {
             let rows = &self.choices.rows;
             ui.list(

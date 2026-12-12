@@ -9,7 +9,7 @@ use crate::tui::commands::Action;
 use crate::tui::hit::{Focus, FrameMap, RowId};
 use crate::tui::player::{self, PlayerView, time_label};
 use crate::tui::sections::settings::Editions;
-use crate::tui::theme::tokens::{ACCENT, BASE, BOLD, BORDER};
+use crate::tui::theme::BOLD;
 
 use super::{
     Button, Ui, button_rows,
@@ -97,20 +97,25 @@ impl Dialog {
 }
 
 impl Ui<'_, '_, '_> {
-    fn modal(&mut self, area: Rect, title: &str) -> Rect {
+    fn modal(&mut self, area: Rect, title: &str, error: bool) -> Rect {
         self.map = FrameMap::default();
         self.map.area = self.frame.area();
         self.marks.clear();
         self.frame.render_widget(Clear, area);
         let title_budget = area.width.saturating_sub(4);
+        let title_style = if error {
+            self.styles.error
+        } else {
+            self.styles.accent
+        };
         let block = Block::default()
             .title(Line::styled(
                 format!(" {} ", shorten(title, title_budget)),
-                ACCENT.patch(BOLD),
+                title_style.patch(BOLD),
             ))
             .borders(Borders::ALL)
-            .border_style(BORDER)
-            .style(BASE);
+            .border_style(self.styles.line)
+            .style(self.styles.raised);
         let inner = block.inner(area);
         self.frame.render_widget(block, area);
         inner
@@ -153,7 +158,7 @@ pub(in crate::tui) fn draw(
         top(below(shell, (shell.height - height) / 2), height),
         width,
     );
-    let area = inset_x(ui.modal(area, &m.text(title)), 1);
+    let area = inset_x(ui.modal(area, &m.text(title), title == "error"), 1);
 
     match dialog {
         Dialog::Menu => menu::draw(
@@ -256,7 +261,7 @@ pub(in crate::tui) fn draw(
             ui.input(top(below(area, 1), 1), &input.value, &placeholder);
             let height = button_rows(area.width, &buttons);
             if let Some(error) = &input.error {
-                ui.paragraph(above(below(area, 2), height), error, ACCENT);
+                ui.paragraph(above(below(area, 2), height), error, ui.styles.error);
             }
             ui.buttons(bottom(area, height), &buttons);
         }

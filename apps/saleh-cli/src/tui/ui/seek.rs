@@ -3,7 +3,6 @@ use std::time::Duration;
 use ratatui::layout::Rect;
 
 use crate::tui::hit::{Focus, SeekBar};
-use crate::tui::theme::tokens::ACCENT;
 
 use super::{Mark, Ui, layout::inset_x};
 
@@ -20,7 +19,7 @@ impl Ui<'_, '_, '_> {
             "━".repeat(thumb),
             "─".repeat(usize::from(track.width) - thumb - 1),
         );
-        self.label(area, &line, ACCENT);
+        self.label(area, &line, self.styles.accent);
         self.map.seek_bar(SeekBar {
             area: track,
             session,

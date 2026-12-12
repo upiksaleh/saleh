@@ -1,13 +1,9 @@
 use std::borrow::Cow;
 
-use ratatui::{
-    layout::Rect,
-    style::{Modifier, Style},
-};
+use ratatui::{layout::Rect, style::Modifier};
 
 use crate::tui::commands::Action;
 use crate::tui::hit::Focus;
-use crate::tui::theme::tokens::{PRIMARY, SELECTED, SURFACE};
 
 use super::{
     Mark, Ui,
@@ -18,7 +14,13 @@ use super::{
 pub(in crate::tui) struct Button<'a> {
     pub action: Action,
     pub label: Cow<'a, str>,
-    pub style: Style,
+    kind: ButtonKind,
+}
+
+enum ButtonKind {
+    Regular,
+    Primary,
+    Current,
 }
 
 impl<'a> Button<'a> {
@@ -26,20 +28,20 @@ impl<'a> Button<'a> {
         Self {
             action,
             label: label.into(),
-            style: SURFACE,
+            kind: ButtonKind::Regular,
         }
     }
 
     pub fn primary(self) -> Self {
         Self {
-            style: PRIMARY,
+            kind: ButtonKind::Primary,
             ..self
         }
     }
 
     pub fn current(self) -> Self {
         Self {
-            style: SELECTED.add_modifier(Modifier::UNDERLINED),
+            kind: ButtonKind::Current,
             ..self
         }
     }
@@ -56,10 +58,15 @@ impl Ui<'_, '_, '_> {
             return 0;
         }
         let area = top(left_of(area, cols), 1);
+        let style = match button.kind {
+            ButtonKind::Regular => self.styles.surface,
+            ButtonKind::Primary => self.styles.primary,
+            ButtonKind::Current => self.styles.selected.add_modifier(Modifier::UNDERLINED),
+        };
         self.label(
             area,
             &format!("[{}]", shorten(&button.label, cols - 2)),
-            button.style,
+            style,
         );
         let focus = Focus::Button(button.action);
         self.map.control(area, focus);

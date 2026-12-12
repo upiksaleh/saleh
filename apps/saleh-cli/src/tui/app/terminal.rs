@@ -1,4 +1,5 @@
 use std::io::{self, Write};
+use std::path::Path;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -18,7 +19,12 @@ use ratatui::{Terminal, backend::CrosstermBackend};
 
 use crate::profile::{StoreResult, data_directory};
 
-use crate::tui::{messages::Language, shell, ui::VerseLayout};
+use crate::tui::{
+    messages::Language,
+    shell,
+    theme::{ColorLevel, Styles, Theme},
+    ui::VerseLayout,
+};
 
 use super::{App, Effect};
 
@@ -29,8 +35,14 @@ pub(crate) fn run(
     terminal_bidi: bool,
     offline: bool,
     mouse: bool,
+    theme: Option<&Path>,
 ) -> StoreResult<()> {
     let mut app = App::new(data_directory()?, language, offline)?;
+    let (theme, warning) = Theme::select(theme);
+    if let Some(warning) = warning {
+        eprintln!("{warning}");
+    }
+    let styles = theme.styles(ColorLevel::detect(|key| std::env::var_os(key)));
     let interrupted = Arc::new(AtomicBool::new(false));
     #[cfg(unix)]
     for signal in [
@@ -44,6 +56,7 @@ pub(crate) fn run(
     let result = run_terminal(
         &mut app,
         &VerseLayout::new(terminal_bidi),
+        &styles,
         mouse,
         &interrupted,
     );
@@ -54,6 +67,7 @@ pub(crate) fn run(
 fn run_terminal(
     app: &mut App,
     layout: &VerseLayout,
+    styles: &Styles,
     mouse: bool,
     interrupted: &AtomicBool,
 ) -> StoreResult<()> {
@@ -74,7 +88,7 @@ fn run_terminal(
         }
         if redraw {
             let mut map = None;
-            terminal.draw(|frame| map = Some(shell::draw(frame, app, layout)))?;
+            terminal.draw(|frame| map = Some(shell::draw(frame, app, layout, styles)))?;
             app.set_frame(map.expect("a successful draw produced a frame"));
             redraw = false;
         }

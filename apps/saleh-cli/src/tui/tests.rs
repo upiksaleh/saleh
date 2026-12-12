@@ -1,12 +1,20 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use fluent_syntax::{
     ast::{Entry, Expression, InlineExpression, PatternElement},
     parser,
 };
-use ratatui::{Terminal, backend::TestBackend};
+use ratatui::{
+    Terminal,
+    backend::TestBackend,
+    buffer::Buffer,
+    style::{Color, Modifier},
+};
 use saleh_reader::Reader;
 use tempfile::tempdir;
 use unicode_segmentation::UnicodeSegmentation;
@@ -15,9 +23,11 @@ use crate::bookmarks::Bookmarks;
 use crate::editions::Library;
 
 use super::app::{App, Effect};
-use super::messages::Language;
+use super::messages::{Language, Messages};
+use super::player::{self, PlayerView};
 use super::shell;
-use super::ui::VerseLayout;
+use super::theme::{ColorLevel, Styles, Theme};
+use super::ui::{Ui, VerseLayout};
 
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/saleh-reader/tests/fixtures")
@@ -28,22 +38,162 @@ fn press(app: &mut App, code: KeyCode) -> Effect {
 }
 
 fn draw_screen(terminal: &mut Terminal<TestBackend>, app: &mut App, layout: &VerseLayout) {
+    static STYLES: LazyLock<Styles> =
+        LazyLock::new(|| Theme::default().styles(ColorLevel::TrueColor));
+    draw_with_styles(terminal, app, layout, &STYLES);
+}
+
+fn draw_with_styles(
+    terminal: &mut Terminal<TestBackend>,
+    app: &mut App,
+    layout: &VerseLayout,
+    styles: &Styles,
+) {
     let mut map = None;
     terminal
-        .draw(|frame| map = Some(shell::draw(frame, app, layout)))
+        .draw(|frame| map = Some(shell::draw(frame, app, layout, styles)))
         .unwrap();
     app.set_frame(map.unwrap());
 }
 
 fn screen(terminal: &mut Terminal<TestBackend>, app: &mut App, layout: &VerseLayout) -> String {
     draw_screen(terminal, app, layout);
-    let buffer = terminal.backend().buffer();
+    buffer_text(terminal.backend().buffer())
+}
+
+fn buffer_text(buffer: &Buffer) -> String {
     buffer
         .content()
         .chunks(usize::from(buffer.area.width))
         .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+#[test]
+fn no_color_preserves_text_selection_focus_errors_and_audio_origin() {
+    let temp = tempdir().unwrap();
+    let profile = temp.path().to_owned();
+    Library::new(profile.clone())
+        .install(&fixtures().join("edition"))
+        .unwrap();
+    let mut app = App::new(profile, Language::En, true).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    let layout = VerseLayout::new(false);
+    let original = screen(&mut terminal, &mut app, &layout);
+    let cap = ColorLevel::detect(|key| {
+        match key {
+            "NO_COLOR" => Some("1"),
+            "COLORTERM" => Some("truecolor"),
+            "TERM" => Some("xterm-256color"),
+            _ => None,
+        }
+        .map(Into::into)
+    });
+    let (theme, _) = Theme::select(Some(Path::new("mushaf")));
+    let styles = theme.styles(cap);
+    let has_no_colors = |buffer: &Buffer| {
+        assert!(
+            buffer
+                .content()
+                .iter()
+                .all(|cell| cell.fg == Color::Reset && cell.bg == Color::Reset)
+        );
+    };
+    draw_with_styles(&mut terminal, &mut app, &layout, &styles);
+    let buffer = terminal.backend().buffer();
+    assert_eq!(buffer_text(buffer), original);
+    has_no_colors(buffer);
+    assert_eq!(buffer[(2, 1)].symbol(), "─");
+    assert_eq!(buffer[(2, 2)].symbol(), ">");
+    assert_eq!(buffer[(2, 4)].symbol(), "›");
+    assert!(buffer[(2, 4)].modifier.contains(Modifier::REVERSED));
+    assert!(buffer[(74, 4)].modifier.contains(Modifier::REVERSED));
+
+    press(&mut app, KeyCode::Char('l'));
+    draw_with_styles(&mut terminal, &mut app, &layout, &styles);
+    press(&mut app, KeyCode::Char('/'));
+    draw_with_styles(&mut terminal, &mut app, &layout, &styles);
+    let buffer = terminal.backend().buffer();
+    let text = buffer_text(buffer);
+    assert!(text.contains("Could not complete the action"), "{text}");
+    assert!(text.contains("--offline"), "{text}");
+    has_no_colors(buffer);
+
+    let messages = Messages::new(Language::En);
+    for (streaming, origin) in [(false, "Local"), (true, "Stream")] {
+        let player = PlayerView {
+            session: 1,
+            position: Duration::ZERO,
+            preview: None,
+            info: Default::default(),
+            paused: false,
+            streaming,
+            title: "Sample recording".into(),
+        };
+        terminal
+            .draw(|frame| {
+                let area = frame.area();
+                let mut ui = Ui::new(frame, &messages, &layout, &styles);
+                player::controls(&mut ui, area, &player);
+            })
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        assert!(buffer_text(buffer).contains(&format!("Playing · {origin}")));
+        has_no_colors(buffer);
+    }
+}
+
+#[test]
+fn renders_library_styles_in_each_builtin_and_indexed_color() {
+    let temp = tempdir().unwrap();
+    let profile = temp.path().to_owned();
+    Library::new(profile.clone())
+        .install(&fixtures().join("edition"))
+        .unwrap();
+    let mut app = App::new(profile, Language::En, true).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    let layout = VerseLayout::new(false);
+    let mut output = String::new();
+    for (id, cap) in [
+        ("saleh-night", ColorLevel::TrueColor),
+        ("saleh-night", ColorLevel::Ansi256),
+        ("saleh-day", ColorLevel::TrueColor),
+        ("mushaf", ColorLevel::TrueColor),
+        ("high-contrast", ColorLevel::TrueColor),
+        ("terminal", ColorLevel::Ansi16),
+        ("monochrome", ColorLevel::Monochrome),
+    ] {
+        let (theme, warning) = Theme::select(Some(Path::new(id)));
+        assert!(warning.is_none());
+        draw_with_styles(&mut terminal, &mut app, &layout, &theme.styles(cap));
+        let buffer = terminal.backend().buffer();
+        writeln!(output, "{id} ({cap:?})").unwrap();
+        for (label, position) in [
+            ("Base", (0, 0)),
+            ("Title", (2, 0)),
+            ("Current tab", (9, 0)),
+            ("Separator", (2, 1)),
+            ("List focus", (2, 2)),
+            ("Selected row", (2, 4)),
+            ("Selected hint", (74, 4)),
+            ("Read button", (2, 22)),
+            ("Listen button", (9, 22)),
+        ] {
+            let cell = &buffer[position];
+            writeln!(
+                output,
+                "  {label:14} {:?}  fg {:<8} bg {:<8} {:?}",
+                cell.symbol(),
+                cell.fg,
+                cell.bg,
+                cell.modifier
+            )
+            .unwrap();
+        }
+        output.push('\n');
+    }
+    insta::assert_snapshot!("library_theme_styles", output);
 }
 
 #[test]
