@@ -4,7 +4,7 @@ use crate::tui::hit::{Focus, Layer};
 use crate::tui::player::parse_time;
 use crate::tui::sections::{Page, settings::edition_details};
 use crate::tui::ui::{
-    dialog::{Dialog, InputDialog, InputKind, TextDialog},
+    dialog::{Dialog, InputDialog, InputKind, TextDialog, help_body},
     text_view::Scroll,
 };
 
@@ -159,21 +159,7 @@ impl App {
         {
             return;
         }
-        let key = match &self.current().content {
-            Page::Home(_) => "help-library",
-            Page::Reading(_) => "help-reader",
-            Page::Listen(_) => "help-listen",
-            Page::Bookmarks(_) => "help-bookmarks",
-        };
-        let mut help = format!(
-            "{}\n\n{}",
-            self.messages.text("help-navigation"),
-            self.messages.text(key)
-        );
-        if self.playback.is_some() {
-            help.push_str("\n\n");
-            help.push_str(&self.messages.text("help-player"));
-        }
+        let help = help_body(&self.messages, &self.command_context(), self.keymap());
         self.text_dialog("help", help, None);
     }
 }

@@ -23,11 +23,13 @@ use crate::bookmarks::Bookmarks;
 use crate::editions::Library;
 
 use super::app::{App, Effect};
+use super::commands::keymap::display_key;
 use super::messages::{Language, Messages};
 use super::player::{self, PlayerView};
+use super::sections::Page;
 use super::shell;
 use super::theme::{ColorLevel, Styles, Theme};
-use super::ui::{Ui, VerseLayout};
+use super::ui::{Ui, VerseLayout, dialog::Dialog, text_view::width};
 
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/saleh-reader/tests/fixtures")
@@ -68,6 +70,17 @@ fn buffer_text(buffer: &Buffer) -> String {
         .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+fn dialog_width(output: &str, title: &str) -> u16 {
+    let heading = format!("┌ {title} ");
+    let line = output
+        .lines()
+        .find(|line| line.contains(&heading))
+        .unwrap_or_else(|| panic!("missing {title} dialog in\n{output}"));
+    let (_, frame) = line.split_once('┌').unwrap();
+    let (inside, _) = frame.split_once('┐').unwrap();
+    width(inside) + 2
 }
 
 #[test]
@@ -298,6 +311,110 @@ fn renders_library_reader_listen_bookmarks_and_help_at_supported_sizes() {
 }
 
 #[test]
+fn help_lists_active_commands_and_effective_shortcuts_by_category_on_each_page() {
+    let temp = tempdir().unwrap();
+    let profile = temp.path().to_owned();
+    Library::new(profile.clone())
+        .install(&fixtures().join("edition"))
+        .unwrap();
+    std::fs::write(
+        profile.join("keys.toml"),
+        r#"
+        "help.show" = "H"
+        "reader.mark" = ["x", "Ctrl+Shift+M"]
+        "navigation.down" = []
+        "#,
+    )
+    .unwrap();
+    let mut app = App::new(profile, Language::En, true).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
+    let layout = VerseLayout::new(false);
+
+    for key in [
+        None,
+        Some(KeyCode::Enter),
+        Some(KeyCode::Char('l')),
+        Some(KeyCode::Char('b')),
+    ] {
+        if let Some(key) = key {
+            press(&mut app, key);
+        }
+        draw_screen(&mut terminal, &mut app, &layout);
+        let expected = {
+            let view = app.view(true);
+            assert!(matches!(
+                (key, view.page),
+                (None, Page::Home(_))
+                    | (Some(KeyCode::Enter), Page::Reading(_))
+                    | (Some(KeyCode::Char('l')), Page::Listen(_))
+                    | (Some(KeyCode::Char('b')), Page::Bookmarks(_))
+            ));
+            let mut groups = BTreeMap::new();
+            for command in view.context.active_commands() {
+                let keys = view
+                    .keymap
+                    .keys_for(command.id, &view.context)
+                    .map(display_key)
+                    .collect::<Vec<_>>();
+                groups
+                    .entry(command.category)
+                    .or_insert_with(|| {
+                        (
+                            command.category.title(view.messages).into_owned(),
+                            Vec::new(),
+                        )
+                    })
+                    .1
+                    .push((command.title(view.messages).into_owned(), keys));
+            }
+            groups.into_values().collect::<Vec<_>>()
+        };
+
+        press(&mut app, KeyCode::Char('H'));
+        let output = screen(&mut terminal, &mut app, &layout);
+        assert!(dialog_width(&output, "Help") <= 60, "{output}");
+        let Some(Dialog::Text(text)) = app.view(true).dialog else {
+            panic!("missing help for {key:?}");
+        };
+        let actual = text.body.split("\n\n").map(|group| {
+            let mut lines = group.lines();
+            let title = lines.next().unwrap();
+            let entries = lines.map(|line| {
+                let entry = line.strip_prefix("  ").unwrap();
+                let (title, keys) = entry.split_once("  ").unwrap_or((entry, ""));
+                let keys = keys.split(" · ").filter(|key| !key.is_empty());
+                (
+                    title.to_owned(),
+                    keys.map(str::to_owned).collect::<Vec<_>>(),
+                )
+            });
+            (title.to_owned(), entries.collect::<Vec<_>>())
+        });
+        assert_eq!(actual.collect::<Vec<_>>(), expected, "{key:?}");
+
+        if key == Some(KeyCode::Enter) {
+            assert!(text.body.contains("Bookmark ayah  x\n"));
+            assert!(!text.body.contains("Ctrl+Shift+M"));
+            assert!(text.body.contains("\n  Down\n"));
+            terminal.backend_mut().resize(28, 12);
+            draw_screen(&mut terminal, &mut app, &layout);
+            press(&mut app, KeyCode::End);
+            let narrow = screen(&mut terminal, &mut app, &layout);
+            assert!(
+                narrow.contains("Help  H") && narrow.contains(" Close "),
+                "{narrow}"
+            );
+            terminal.backend_mut().resize(120, 30);
+        }
+        press(&mut app, KeyCode::Esc);
+        if key.is_some() {
+            press(&mut app, KeyCode::Esc);
+        }
+        draw_screen(&mut terminal, &mut app, &layout);
+    }
+}
+
+#[test]
 fn empty_library_explains_installation_in_indonesian_at_narrow_width() {
     let temp = tempdir().unwrap();
     let profile = temp.path().join("profile");
@@ -497,14 +614,6 @@ fn finds_surahs_by_name_and_number_and_jumps_to_an_ayah() {
     press(&mut app, KeyCode::Enter);
     let output = screen(&mut terminal, &mut app, &layout);
     assert!(output.contains("Ayah 7 / 7"), "{output}");
-    press(&mut app, KeyCode::Char('?'));
-    let output = screen(&mut terminal, &mut app, &layout);
-    assert!(output.contains("Help"), "{output}");
-    press(&mut app, KeyCode::PageDown);
-    let output = screen(&mut terminal, &mut app, &layout);
-    assert!(output.contains("g jumps to a number"), "{output}");
-    press(&mut app, KeyCode::Esc);
-    assert!(screen(&mut terminal, &mut app, &layout).contains("Ayah 7 / 7"));
 }
 
 #[test]
@@ -521,13 +630,11 @@ fn sizes_input_dialogs_to_the_field_and_actions() {
     press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Char('m'));
     let output = screen(&mut terminal, &mut app, &layout);
+    assert!(dialog_width(&output, "Bookmark name") < 40, "{output}");
     let mut rows = output
         .lines()
         .skip_while(|line| !line.contains("┌ Bookmark name"));
-    let header = rows.next().unwrap();
-    let columns = header.split_once('┌').unwrap().1.split_once('┐').unwrap().0;
-    let columns = super::ui::text_view::width(columns) + 2;
-    assert!(columns < 40, "{output}");
+    rows.next().unwrap();
     assert!(rows.next().unwrap().contains("{Bookmark name"), "{output}");
     let actions = rows.next().unwrap();
     assert!(
@@ -544,6 +651,43 @@ fn sizes_input_dialogs_to_the_field_and_actions() {
             && narrow.contains(" Cancel "),
         "{narrow}"
     );
+}
+
+#[test]
+fn fits_the_editions_and_source_dialogs_to_their_content_in_both_languages() {
+    let temp = tempdir().unwrap();
+    let profile = temp.path().to_owned();
+    Library::new(profile.clone())
+        .install(&fixtures().join("edition"))
+        .unwrap();
+    let layout = VerseLayout::new(false);
+
+    for (language, editions, sources, close) in [
+        (Language::En, "Editions", "Source and License", "Close"),
+        (Language::Id, "Edisi", "Sumber dan Lisensi", "Tutup"),
+    ] {
+        let mut app = App::new(profile.clone(), language, true).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
+        draw_screen(&mut terminal, &mut app, &layout);
+        press(&mut app, KeyCode::Char('e'));
+        let output = screen(&mut terminal, &mut app, &layout);
+        assert!(dialog_width(&output, editions) <= 56, "{output}");
+        assert!(output.contains("#1 synthetic-example"), "{output}");
+        press(&mut app, KeyCode::Esc);
+
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Char('a'));
+        let output = screen(&mut terminal, &mut app, &layout);
+        assert!(dialog_width(&output, sources) <= 60, "{output}");
+        assert!(
+            output.contains("https://example.invalid/saleh-test-data"),
+            "{output}"
+        );
+        terminal.backend_mut().resize(28, 12);
+        let output = screen(&mut terminal, &mut app, &layout);
+        assert!(dialog_width(&output, sources) <= 28, "{output}");
+        assert!(output.contains(&format!(" {close} ")), "{output}");
+    }
 }
 
 #[test]

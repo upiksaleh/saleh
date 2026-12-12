@@ -19,6 +19,18 @@ pub(in crate::tui) enum Category {
     Help,
 }
 
+impl Category {
+    pub fn title(self, messages: &Messages) -> Cow<'_, str> {
+        messages.text(match self {
+            Self::Saleh => "category-saleh",
+            Self::View => "category-view",
+            Self::Read => "category-read",
+            Self::Playback => "category-playback",
+            Self::Help => "category-help",
+        })
+    }
+}
+
 pub(in crate::tui) struct Binding {
     pub key: KeyEvent,
     pub(super) when: fn(&CommandContext) -> bool,
@@ -65,7 +77,6 @@ pub(in crate::tui) struct Command {
     pub id: CommandId,
     pub name: &'static str,
     pub(super) title_key: &'static str,
-    #[allow(dead_code, reason = "Metadata for grouped command views")]
     pub category: Category,
     pub default_keys: &'static [Binding],
     pub hint_priority: u8,

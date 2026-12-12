@@ -250,7 +250,7 @@ def prepare_local(binary, profile):
 
 def check_keyboard(binary, profile):
     env = prepare_local(binary, profile)
-    help_text = "Tab and Shift+Tab move focus"
+    help_text = "Focus next control  Tab"
     search = "Latin name or number"
     ctrl_shift_p = b"\x1b[112;6u"
 

@@ -251,6 +251,19 @@ fn parse_key(mut text: &str) -> Option<KeyEvent> {
     Some(normalize(KeyEvent::new(code, modifiers)))
 }
 
+pub(in crate::tui) fn display_key(key: KeyEvent) -> String {
+    if key.modifiers.is_empty() {
+        match key.code {
+            KeyCode::Up => return "↑".into(),
+            KeyCode::Down => return "↓".into(),
+            KeyCode::Left => return "←".into(),
+            KeyCode::Right => return "→".into(),
+            _ => (),
+        }
+    }
+    format_key(key)
+}
+
 pub(in crate::tui) fn format_key(key: KeyEvent) -> String {
     let mut label = String::new();
     for (modifier, prefix) in [

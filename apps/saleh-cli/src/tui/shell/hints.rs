@@ -1,7 +1,6 @@
-use crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 
-use crate::tui::commands::{CommandContext, CommandId, Keymap, keymap::format_key};
+use crate::tui::commands::{CommandContext, CommandId, Keymap, keymap::display_key};
 use crate::tui::ui::{
     Ui,
     layout::{after, left_of, right_of},
@@ -42,17 +41,5 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, '_>, area: Rect, context: &CommandContext
 }
 
 pub(super) fn shortcut(id: CommandId, context: &CommandContext, keymap: &Keymap) -> Option<String> {
-    keymap.keys_for(id, context).next().map(|key| {
-        if key.modifiers.is_empty() {
-            match key.code {
-                KeyCode::Up => return "↑".into(),
-                KeyCode::Down => return "↓".into(),
-                KeyCode::Left => return "←".into(),
-                KeyCode::Right => return "→".into(),
-                KeyCode::Char(' ') => return "Space".into(),
-                _ => (),
-            }
-        }
-        format_key(key)
-    })
+    keymap.keys_for(id, context).next().map(display_key)
 }

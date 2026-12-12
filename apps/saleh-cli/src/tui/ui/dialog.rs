@@ -1,3 +1,5 @@
+mod help;
+
 use crossterm::event::KeyCode;
 use ratatui::{
     layout::Rect,
@@ -19,8 +21,11 @@ use super::{
     text_view::{Scroll, shorten, widest_line, width},
 };
 
+pub(in crate::tui) use help::body as help_body;
+
 const FRAME_COLS: u16 = 4;
 const TEXT_MAX_COLS: u16 = 76;
+const HELP_MAX_COLS: u16 = 60 - FRAME_COLS;
 
 pub(in crate::tui) enum Dialog {
     Menu,
@@ -207,6 +212,7 @@ pub(in crate::tui) fn draw(
         }
         Dialog::Text(text) => {
             let title = m.text(text.title);
+            let is_help = text.title == "help";
             let mut buttons = vec![];
             if let Some(action) = text.recovery {
                 let recovery = if action == CommandId::Restart {
@@ -217,15 +223,20 @@ pub(in crate::tui) fn draw(
                 buttons.push(recovery.primary());
             }
             buttons.push(Button::new(CommandId::Back, m.text("action-close")));
-            if text.title == "help" {
+            if is_help {
                 buttons.push(Button::with_title(CommandId::Quit, m));
             }
+            let max_cols = if is_help {
+                HELP_MAX_COLS
+            } else {
+                TEXT_MAX_COLS
+            };
             let cols = content_width(
                 shell,
                 &title,
                 widest_line(&text.body)
                     .saturating_add(2)
-                    .min(TEXT_MAX_COLS)
+                    .min(max_cols)
                     .max(button_columns(&buttons)),
             );
             let height = button_rows(cols, &buttons);

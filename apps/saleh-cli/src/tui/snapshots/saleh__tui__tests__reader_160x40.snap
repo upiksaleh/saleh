@@ -39,6 +39,6 @@ expression: terminal.backend()
 "  Reading sources         │                                                                                                                                     "
 "  Saleh test data         │                                                                                                                                     "
 "  Example translator A    │                                                                                                                                     "
-"                          │                              ‹   ›   Translation   Bookmark   Sources   Copy   Back                                                 "
+"                          │                              ‹   ›   Translation   Bookmark   Source and License   Copy   Back                                      "
 "  ○ No recitation · c Resume                                                                                                                                    "
 "  Esc Back  ↑ Up  ↓ Down  : Commands  PgUp Move up one page  PgDn Move down one page                                                                    ? Help  "
