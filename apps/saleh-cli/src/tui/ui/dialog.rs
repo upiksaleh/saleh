@@ -1,14 +1,123 @@
-use ratatui::layout::Rect;
-
-use super::app::{Dialog, InputKind, PlayerView, time_label};
-use super::interaction::{Action, Focus, RowId};
-use super::player;
-use super::reading::{kind_name, short_citation};
-use super::widgets::{
-    ACCENT, Button, ListRow, MUTED, Ui, above, below, bottom, button_rows, centered, inset_x, top,
+use crossterm::event::KeyCode;
+use ratatui::{
+    layout::Rect,
+    text::Line,
+    widgets::{Block, Borders, Clear},
 };
 
-pub(super) fn draw(
+use crate::tui::commands::Action;
+use crate::tui::hit::{Focus, FrameMap, RowId};
+use crate::tui::player::{self, PlayerView, time_label};
+use crate::tui::sections::settings::Editions;
+use crate::tui::theme::tokens::{ACCENT, BASE, BOLD, BORDER};
+
+use super::{
+    Button, Ui, button_rows,
+    layout::{above, after, below, bottom, centered, inset_x, top},
+    list::{ListCursor, ListRow},
+    menu,
+    text_view::{Scroll, shorten},
+};
+
+pub(in crate::tui) enum Dialog {
+    Menu,
+    ReaderActions,
+    Editions(Editions),
+    Ayahs { cursor: ListCursor, total: u16 },
+    Text(TextDialog),
+    Input(InputDialog),
+    Player,
+}
+
+pub(in crate::tui) struct TextDialog {
+    pub title: &'static str,
+    pub body: String,
+    pub scroll: Scroll,
+    pub recovery: Option<Action>,
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::tui) enum InputKind {
+    Bookmark,
+    Ayah,
+    Time(u64),
+}
+
+pub(in crate::tui) struct InputDialog {
+    pub kind: InputKind,
+    pub value: String,
+    pub error: Option<String>,
+}
+
+impl Dialog {
+    pub fn preferred_focus(&self) -> Option<Focus> {
+        match self {
+            Self::Editions(_) | Self::Ayahs { .. } => Some(Focus::List),
+            Self::Text(_) => Some(Focus::Text),
+            Self::Input(_) => Some(Focus::Input),
+            Self::Player => Some(Focus::Button(Action::Toggle)),
+            _ => None,
+        }
+    }
+
+    pub fn select_row(&mut self, row: &RowId) -> bool {
+        match (self, row) {
+            (Self::Editions(editions), RowId::Edition(id)) => editions
+                .choices
+                .select(|entry| entry.as_ref().map(|edition| edition.installation_id) == *id),
+            (Self::Ayahs { cursor, total }, RowId::Ayah(ayah)) if (1..=*total).contains(ayah) => {
+                cursor.select(Some(usize::from(*ayah - 1)));
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn scroll(&mut self, panel: Focus, delta: isize) {
+        match (self, panel) {
+            (Self::Editions(editions), Focus::List) => editions.choices.scroll(delta),
+            (Self::Ayahs { cursor, total }, Focus::List) => {
+                cursor.scroll(usize::from(*total), delta)
+            }
+            (Self::Text(text), Focus::Text) => text.scroll.scroll(delta),
+            _ => (),
+        }
+    }
+
+    pub fn navigate(&mut self, focus: Option<Focus>, key: KeyCode) {
+        match (self, focus) {
+            (Self::Editions(editions), Some(Focus::List)) => editions.choices.navigate(key),
+            (Self::Ayahs { cursor, total }, Some(Focus::List)) => {
+                cursor.navigate(usize::from(*total), key)
+            }
+            (Self::Text(text), Some(Focus::Text)) => text.scroll.navigate(key, true),
+            _ => (),
+        }
+    }
+}
+
+impl Ui<'_, '_, '_> {
+    fn modal(&mut self, area: Rect, title: &str) -> Rect {
+        self.map = FrameMap::default();
+        self.map.area = self.frame.area();
+        self.marks.clear();
+        self.frame.render_widget(Clear, area);
+        let title_budget = area.width.saturating_sub(4);
+        let block = Block::default()
+            .title(Line::styled(
+                format!(" {} ", shorten(title, title_budget)),
+                ACCENT.patch(BOLD),
+            ))
+            .borders(Borders::ALL)
+            .border_style(BORDER)
+            .style(BASE);
+        let inner = block.inner(area);
+        self.frame.render_widget(block, area);
+        inner
+    }
+}
+
+pub(in crate::tui) fn draw(
     ui: &mut Ui<'_, '_, '_>,
     shell: Rect,
     dialog: &mut Dialog,
@@ -47,7 +156,7 @@ pub(super) fn draw(
     let area = inset_x(ui.modal(area, &m.text(title)), 1);
 
     match dialog {
-        Dialog::Menu => menu(
+        Dialog::Menu => menu::draw(
             ui,
             area,
             &[
@@ -70,62 +179,9 @@ pub(super) fn draw(
             if !free_reading {
                 items.remove(0);
             }
-            menu(ui, area, &items);
+            menu::draw(ui, area, &items);
         }
-        Dialog::Editions(editions) => {
-            let mut buttons = vec![];
-            if let Some(choice) = editions.choices.selected() {
-                buttons.push(Button::new(Action::Primary, m.text("action-select")).primary());
-                if choice.is_some() {
-                    buttons.push(Button::new(Action::Details, m.text("action-details")));
-                }
-            }
-            buttons.push(Button::new(Action::Back, m.text("action-close")));
-            let action_height = button_rows(area.width, &buttons);
-            let list = above(area, action_height);
-            ui.panel_title(list, &m.text("installed"), Focus::List, true);
-            let list = below(list, 1);
-            if editions.choices.rows.is_empty() {
-                let key = if editions.translations_only {
-                    "no-translations"
-                } else {
-                    "no-editions"
-                };
-                ui.paragraph(list, &m.text(key), MUTED);
-            } else {
-                let rows = &editions.choices.rows;
-                ui.list(
-                    list,
-                    &mut editions.choices.cursor,
-                    rows.len(),
-                    true,
-                    |index| match &rows[index] {
-                        Some(e) => {
-                            let state = if !e.has_files() {
-                                m.text("reinstall")
-                            } else if e.active {
-                                m.text("active")
-                            } else {
-                                kind_name(m, e.kind)
-                            };
-                            let citation = short_citation(m, &e.edition_id, &e.revision);
-                            ListRow::new(
-                                RowId::Edition(Some(e.installation_id)),
-                                format!(
-                                    "#{} {} · {}",
-                                    e.installation_id,
-                                    citation,
-                                    e.language.to_uppercase()
-                                ),
-                            )
-                            .hint(state)
-                        }
-                        None => ListRow::new(RowId::Edition(None), m.text("arabic-only")),
-                    },
-                );
-            }
-            ui.buttons(bottom(area, action_height), &buttons);
-        }
+        Dialog::Editions(editions) => editions.render(ui, area),
         Dialog::Ayahs { cursor, total } => {
             let buttons = [
                 Button::new(Action::Primary, m.text("action-select")).primary(),
@@ -176,7 +232,7 @@ pub(super) fn draw(
                 .map(|(offset, line)| ((0, offset), line))
                 .collect();
             ui.panel_title(content, "", Focus::Text, true);
-            ui.scrolled(super::widgets::after(content, 1), lines, &mut text.scroll);
+            ui.scrolled(after(content, 1), lines, &mut text.scroll);
             ui.buttons(bottom(area, height), &buttons);
         }
         Dialog::Input(input) => {
@@ -209,15 +265,5 @@ pub(super) fn draw(
                 player::controls(ui, area, player);
             }
         }
-    }
-}
-
-fn menu(ui: &mut Ui<'_, '_, '_>, area: Rect, items: &[(Action, &str)]) {
-    let m = ui.messages;
-    for (index, &(action, name)) in items.iter().enumerate() {
-        ui.button(
-            top(below(area, index as u16), 1),
-            &Button::new(action, m.text(name)),
-        );
     }
 }

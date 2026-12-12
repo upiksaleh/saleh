@@ -16,8 +16,8 @@ use crate::editions::Library;
 
 use super::app::{App, Effect};
 use super::messages::Language;
-use super::render;
-use super::text::VerseLayout;
+use super::shell;
+use super::ui::VerseLayout;
 
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/saleh-reader/tests/fixtures")
@@ -30,7 +30,7 @@ fn press(app: &mut App, code: KeyCode) -> Effect {
 fn draw_screen(terminal: &mut Terminal<TestBackend>, app: &mut App, layout: &VerseLayout) {
     let mut map = None;
     terminal
-        .draw(|frame| map = Some(render::draw(frame, app, layout)))
+        .draw(|frame| map = Some(shell::draw(frame, app, layout)))
         .unwrap();
     app.set_frame(map.unwrap());
 }
@@ -426,7 +426,7 @@ fn clamps_seek_coordinates_and_cancels_a_drag_when_the_session_changes() {
 
     use ratatui::layout::Rect;
 
-    use super::interaction::{FrameMap, Pointer, SeekBar};
+    use super::hit::{FrameMap, Pointer, SeekBar};
 
     let bar = SeekBar {
         area: Rect::new(10, 1, 13, 1),
@@ -456,7 +456,7 @@ fn clamps_seek_coordinates_and_cancels_a_drag_when_the_session_changes() {
 
 #[test]
 fn rewraps_a_scrolled_text_using_its_current_paragraph_and_offset() {
-    use super::interaction::Scroll;
+    use super::ui::text_view::Scroll;
 
     let layout = VerseLayout::new(false);
     let paragraph = "Some words to wrap at two widths without changing the reading position.";

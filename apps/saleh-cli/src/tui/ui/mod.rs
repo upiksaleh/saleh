@@ -1,0 +1,117 @@
+mod chip;
+pub(super) mod dialog;
+mod input;
+pub(super) mod layout;
+pub(super) mod list;
+mod menu;
+mod seek;
+pub(super) mod text_view;
+
+pub(super) use chip::{Button, button_rows};
+pub(super) use input::edit_input;
+pub(super) use text_view::VerseLayout;
+
+use ratatui::{Frame, layout::Rect, style::Style, text::Line, widgets::Block};
+
+use super::hit::{Focus, FrameMap};
+use super::messages::Messages;
+use super::theme::tokens::{ACCENT, BOLD, BORDER, MUTED};
+
+use layout::{after, left_of, right_of, top};
+use text_view::{shorten, width};
+
+enum Mark {
+    Brackets,
+    Panel,
+}
+
+pub(super) struct Ui<'f, 'b, 'a> {
+    pub frame: &'f mut Frame<'b>,
+    pub messages: &'a Messages,
+    pub layout: &'a VerseLayout,
+    map: FrameMap,
+    marks: Vec<(Focus, Rect, Mark)>,
+}
+
+impl<'f, 'b, 'a> Ui<'f, 'b, 'a> {
+    pub fn new(frame: &'f mut Frame<'b>, messages: &'a Messages, layout: &'a VerseLayout) -> Self {
+        let mut map = FrameMap::default();
+        map.area = frame.area();
+        Self {
+            frame,
+            messages,
+            layout,
+            map,
+            marks: Vec::new(),
+        }
+    }
+
+    pub fn finish(mut self, requested: Option<Focus>, preferred: Option<Focus>) -> FrameMap {
+        self.map.order_focus();
+        let focus = self.map.focus(requested, preferred);
+        for (control, area, mark) in self.marks {
+            if Some(control) != focus {
+                continue;
+            }
+            let buffer = self.frame.buffer_mut();
+            match mark {
+                Mark::Panel => {
+                    buffer[(area.x, area.y)].set_symbol(">").set_style(ACCENT);
+                }
+                Mark::Brackets => {
+                    buffer[(area.x, area.y)].set_symbol("{").set_style(BOLD);
+                    buffer[(area.right() - 1, area.y)]
+                        .set_symbol("}")
+                        .set_style(BOLD);
+                }
+            }
+        }
+        self.map
+    }
+
+    pub fn background(&mut self, area: Rect, style: Style) {
+        self.frame
+            .render_widget(Block::default().style(style), area);
+    }
+
+    pub fn label(&mut self, area: Rect, text: &str, style: Style) {
+        if !area.is_empty() {
+            self.frame
+                .render_widget(Line::styled(shorten(text, area.width), style), top(area, 1));
+        }
+    }
+
+    pub fn paired(&mut self, area: Rect, left: &str, right: &str, style: Style) {
+        let right_width = width(right);
+        if right_width > 0 && right_width <= area.width.saturating_sub(3) {
+            self.label(left_of(area, area.width - right_width - 2), left, style);
+            self.label(right_of(area, right_width), right, MUTED);
+        } else {
+            self.label(area, left, style);
+        }
+    }
+
+    pub fn rule(&mut self, area: Rect) {
+        self.label(area, &"─".repeat(usize::from(area.width)), BORDER);
+    }
+
+    pub fn divider(&mut self, area: Rect) {
+        for y in area.top()..area.bottom() {
+            self.label(Rect::new(area.x, y, 1, 1), "│", BORDER);
+        }
+    }
+
+    pub fn panel_title(&mut self, area: Rect, title: &str, focus: Focus, enabled: bool) {
+        self.label(area, &format!("  {title}"), BOLD);
+        if enabled && !area.is_empty() {
+            self.map.add_focus(area, focus);
+            self.map.scroll_area(area, focus);
+            self.marks.push((focus, area, Mark::Panel));
+        }
+    }
+
+    pub fn split(&mut self, area: Rect, width: u16) -> (Rect, Rect) {
+        self.divider(left_of(after(area, width + 1), 1));
+        (left_of(area, width), after(area, width + 3))
+    }
+}

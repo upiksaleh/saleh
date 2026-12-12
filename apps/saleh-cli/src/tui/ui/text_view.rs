@@ -2,17 +2,22 @@ use std::borrow::Cow;
 use std::ops::Range;
 
 use arabic_reshaper::ArabicReshaper;
-use ratatui::text::Line;
+use crossterm::event::KeyCode;
+use ratatui::{layout::Rect, style::Style, text::Line, widgets::Paragraph};
 use unicode_bidi::{BidiInfo, Level, ParagraphBidiInfo};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-pub(super) struct VerseLayout {
+use crate::tui::hit::Focus;
+
+use super::{Ui, layout::left_of};
+
+pub(in crate::tui) struct VerseLayout {
     reshaper: Option<ArabicReshaper<'static>>,
 }
 
 impl VerseLayout {
-    pub(super) fn new(terminal_bidi: bool) -> Self {
+    pub(in crate::tui) fn new(terminal_bidi: bool) -> Self {
         let reshaper = (!terminal_bidi).then(|| {
             let mut reshaper = ArabicReshaper::new();
             reshaper.configuration.insert("delete_harakat", false);
@@ -22,14 +27,14 @@ impl VerseLayout {
         Self { reshaper }
     }
 
-    pub(super) fn lines(&self, text: &str, width: u16, arabic: bool) -> Vec<Line<'static>> {
+    pub(in crate::tui) fn lines(&self, text: &str, width: u16, arabic: bool) -> Vec<Line<'static>> {
         self.anchored_lines(text, width, arabic)
             .into_iter()
             .map(|(_, line)| line)
             .collect()
     }
 
-    pub(super) fn anchored_lines(
+    pub(in crate::tui) fn anchored_lines(
         &self,
         text: &str,
         width: u16,
@@ -148,4 +153,109 @@ fn wrap(text: &str, width: u16) -> Vec<Range<usize>> {
         lines.push(0..0);
     }
     lines
+}
+
+pub(in crate::tui) type TextAnchor = (usize, usize);
+
+#[derive(Default)]
+pub(in crate::tui) struct Scroll {
+    anchor: TextAnchor,
+    lines: Vec<TextAnchor>,
+    first: usize,
+    height: usize,
+}
+
+impl Scroll {
+    pub fn visible(&mut self, lines: Vec<TextAnchor>, height: u16) -> Range<usize> {
+        self.height = usize::from(height);
+        self.first = lines
+            .partition_point(|&line| line <= self.anchor)
+            .saturating_sub(1)
+            .min(lines.len().saturating_sub(self.height));
+        self.lines = lines;
+        self.first..(self.first + self.height).min(self.lines.len())
+    }
+
+    pub fn scroll(&mut self, delta: isize) {
+        self.scroll_to(self.first.saturating_add_signed(delta));
+    }
+
+    pub fn navigate(&mut self, key: KeyCode, arrows: bool) {
+        let page = self.height.max(1) as isize;
+        match key {
+            KeyCode::PageUp => self.scroll(-page),
+            KeyCode::PageDown => self.scroll(page),
+            KeyCode::Up if arrows => self.scroll(-1),
+            KeyCode::Down if arrows => self.scroll(1),
+            KeyCode::Home if arrows => self.scroll_to(0),
+            KeyCode::End if arrows => self.scroll_to(usize::MAX),
+            _ => (),
+        }
+    }
+
+    fn scroll_to(&mut self, index: usize) {
+        let first = index.min(self.lines.len().saturating_sub(self.height));
+        if let Some(&anchor) = self.lines.get(first) {
+            self.anchor = anchor;
+            self.first = first;
+        }
+    }
+}
+
+pub(in crate::tui) fn width(text: &str) -> u16 {
+    text.width().try_into().unwrap_or(u16::MAX)
+}
+
+pub(in crate::tui) fn shorten(text: &str, available: u16) -> Cow<'_, str> {
+    let text = text.split(['\r', '\n']).next().unwrap_or_default();
+    if width(text) <= available {
+        return Cow::Borrowed(text);
+    }
+    if available == 0 {
+        return Cow::Borrowed("");
+    }
+    let mut length = 0;
+    let mut end = 0;
+    for (index, grapheme) in text.grapheme_indices(true) {
+        length += grapheme.width();
+        if length >= usize::from(available) {
+            break;
+        }
+        end = index + grapheme.len();
+    }
+    Cow::Owned(format!("{}…", &text[..end]))
+}
+
+impl Ui<'_, '_, '_> {
+    pub fn paragraph(&mut self, area: Rect, text: &str, style: Style) {
+        let lines = self.layout.lines(text, area.width, false);
+        self.frame
+            .render_widget(Paragraph::new(lines).style(style), area);
+    }
+
+    pub fn scrolled(
+        &mut self,
+        area: Rect,
+        lines: Vec<(TextAnchor, Line<'static>)>,
+        scroll: &mut Scroll,
+    ) {
+        let count = lines.len();
+        let visible = scroll.visible(
+            lines.iter().map(|(anchor, _)| *anchor).collect(),
+            area.height,
+        );
+        self.scrollbar(area, count, visible.start);
+        let body = left_of(area, area.width.saturating_sub(1));
+        let paragraph = Paragraph::new(
+            lines
+                .into_iter()
+                .skip(visible.start)
+                .take(visible.len())
+                .map(|(_, line)| line)
+                .collect::<Vec<_>>(),
+        );
+        self.frame.render_widget(paragraph, body);
+        self.map.control(body, Focus::Text);
+        self.map.scroll_area(area, Focus::Text);
+    }
 }

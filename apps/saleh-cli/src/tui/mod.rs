@@ -1,142 +1,16 @@
 mod app;
-mod interaction;
-mod listen;
+mod commands;
+mod hit;
 mod messages;
-mod overlays;
 mod player;
-mod reading;
-mod render;
+mod sections;
+mod shell;
 mod surahs;
-mod text;
-mod widgets;
+mod theme;
+mod ui;
 
 #[cfg(test)]
 mod tests;
 
-use std::io::{self, Write};
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
-use std::time::{Duration, Instant};
-
-use base64::{Engine, engine::general_purpose::STANDARD};
-use crossterm::{
-    cursor::{Hide, Show},
-    event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind, MouseEventKind},
-    execute,
-    terminal::{
-        EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode, size,
-    },
-};
-use ratatui::{Terminal, backend::CrosstermBackend};
-
-use crate::profile::{StoreResult, data_directory};
-
-use app::{App, Effect};
+pub(crate) use app::run;
 pub(crate) use messages::Language;
-use text::VerseLayout;
-
-const TICK: Duration = Duration::from_millis(160);
-
-pub(crate) fn run(
-    language: Language,
-    terminal_bidi: bool,
-    offline: bool,
-    mouse: bool,
-) -> StoreResult<()> {
-    let mut app = App::new(data_directory()?, language, offline)?;
-    let interrupted = Arc::new(AtomicBool::new(false));
-    #[cfg(unix)]
-    for signal in [
-        signal_hook::consts::SIGINT,
-        signal_hook::consts::SIGTERM,
-        signal_hook::consts::SIGHUP,
-    ] {
-        signal_hook::flag::register(signal, Arc::clone(&interrupted))?;
-    }
-
-    let result = run_terminal(
-        &mut app,
-        &VerseLayout::new(terminal_bidi),
-        mouse,
-        &interrupted,
-    );
-    let stopped = app.stop();
-    result.and(stopped)
-}
-
-fn run_terminal(
-    app: &mut App,
-    layout: &VerseLayout,
-    mouse: bool,
-    interrupted: &AtomicBool,
-) -> StoreResult<()> {
-    enable_raw_mode()?;
-    let _restore = RestoreTerminal { mouse };
-    execute!(io::stdout(), EnterAlternateScreen, Hide)?;
-    if mouse {
-        execute!(io::stdout(), EnableMouseCapture)?;
-    }
-    let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
-    let mut last_tick = Instant::now();
-    let mut redraw = true;
-    while !interrupted.load(Ordering::Relaxed) {
-        if app.ticking() && last_tick.elapsed() >= TICK {
-            app.tick();
-            last_tick = Instant::now();
-            redraw = true;
-        }
-        if redraw {
-            let mut map = None;
-            terminal.draw(|frame| map = Some(render::draw(frame, app, layout)))?;
-            app.set_frame(map.expect("a successful draw produced a frame"));
-            redraw = false;
-        }
-        if !event::poll(TICK)? {
-            continue;
-        }
-        let effect = match event::read()? {
-            Event::Key(key) if key.kind != KeyEventKind::Release => app.on_key(key),
-            Event::Mouse(event) if mouse && event.kind != MouseEventKind::Moved => {
-                if size()? != app.frame_size() {
-                    app.invalidate_frame();
-                    redraw = true;
-                    continue;
-                }
-                app.on_mouse(event, Instant::now())
-            }
-            Event::Resize(_, _) => {
-                app.invalidate_frame();
-                Effect::None
-            }
-            _ => continue,
-        };
-        redraw = true;
-        match effect {
-            Effect::None => (),
-            Effect::Copy(text) => {
-                let encoded = STANDARD.encode(text);
-                let mut output = io::stdout().lock();
-                write!(output, "\x1b]52;c;{encoded}\x1b\\")?;
-                output.flush()?;
-            }
-            Effect::Quit => break,
-        }
-    }
-    Ok(())
-}
-
-struct RestoreTerminal {
-    mouse: bool,
-}
-
-impl Drop for RestoreTerminal {
-    fn drop(&mut self) {
-        let _ = disable_raw_mode();
-        if self.mouse {
-            let _ = execute!(io::stdout(), DisableMouseCapture);
-        }
-        let _ = execute!(io::stdout(), LeaveAlternateScreen, Show);
-    }
-}

@@ -1,142 +1,26 @@
+mod screen;
+mod view;
+
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 
-use crossterm::event::KeyCode;
 use saleh_reader::SurahId;
 use saleh_recitation::{Recitation, Reciter};
 
-use super::interaction::{Action, Focus, Layer, ListCursor, RowId};
-use super::messages::{Language, Messages};
-use super::surahs;
-use crate::audio_library::{AudioLibrary, RecordingEntry, RevisionChanged};
+use crate::audio_library::{AudioLibrary, RevisionChanged};
 use crate::playback::{BackendUnavailable, Playback};
 use crate::profile::StoreResult;
+use crate::tui::commands::Action;
+use crate::tui::hit::{Focus, Layer};
+use crate::tui::messages::{Language, Messages};
+use crate::tui::player::stop;
+use crate::tui::surahs;
+use crate::tui::ui::list::Choices;
 use crate::{catalog, download};
 
-pub(super) struct Choices<T> {
-    pub rows: Vec<T>,
-    pub cursor: ListCursor,
-}
+use screen::Screen;
 
-impl<T> Choices<T> {
-    pub fn new(rows: Vec<T>, selected: Option<usize>) -> Self {
-        let selected = selected.or_else(|| (!rows.is_empty()).then_some(0));
-        Self {
-            rows,
-            cursor: ListCursor::new(selected),
-        }
-    }
-
-    pub fn selected(&self) -> Option<&T> {
-        self.cursor.selected().and_then(|i| self.rows.get(i))
-    }
-
-    pub fn select(&mut self, matches: impl FnMut(&T) -> bool) -> bool {
-        let Some(index) = self.rows.iter().position(matches) else {
-            return false;
-        };
-        self.cursor.select(Some(index));
-        true
-    }
-
-    pub fn navigate(&mut self, key: KeyCode) {
-        self.cursor.navigate(self.rows.len(), key);
-    }
-
-    pub fn scroll(&mut self, delta: isize) {
-        self.cursor.scroll(self.rows.len(), delta);
-    }
-}
-
-pub(super) enum Screen {
-    Installed(Choices<RecordingEntry>),
-    Search(String),
-    Reciters(Choices<Reciter>),
-    Sets(Choices<Recitation>),
-    Surahs {
-        code: String,
-        choices: Choices<SurahId>,
-    },
-}
-
-impl Screen {
-    pub fn selection(&self) -> Option<String> {
-        match self {
-            Self::Installed(rows) => rows
-                .selected()
-                .map(|r| format!("{} · {}", surahs::name(r.surah), r.reciter)),
-            Self::Search(_) => None,
-            Self::Reciters(rows) => rows.selected().map(|r| format!("{} · {}", r.name, r.code)),
-            Self::Sets(rows) => rows.selected().map(|r| format!("{} · {}", r.code, r.style)),
-            Self::Surahs { choices, .. } => choices.selected().map(|id| surahs::name(*id).into()),
-        }
-    }
-
-    pub fn has_selection(&self) -> bool {
-        match self {
-            Self::Installed(rows) => rows.selected().is_some(),
-            Self::Search(_) => true,
-            Self::Reciters(rows) => rows.selected().is_some(),
-            Self::Sets(rows) => rows.selected().is_some(),
-            Self::Surahs { choices, .. } => choices.selected().is_some(),
-        }
-    }
-
-    pub fn primary_label(&self) -> &'static str {
-        match self {
-            Self::Installed(_) => "action-play",
-            Self::Search(_) => "action-find",
-            Self::Reciters(_) | Self::Sets(_) => "action-select",
-            Self::Surahs { .. } => "action-stream",
-        }
-    }
-
-    pub fn title(&self) -> &'static str {
-        match self {
-            Self::Installed(_) => "recordings",
-            Self::Search(_) => "catalog-search",
-            Self::Reciters(_) => "reciters",
-            Self::Sets(_) => "recitations",
-            Self::Surahs { .. } => "surahs",
-        }
-    }
-
-    pub fn select(&mut self, id: &RowId) -> bool {
-        match (self, id) {
-            (Self::Installed(rows), RowId::Recording(surah, installation, digest)) => {
-                rows.select(|r| {
-                    r.surah == *surah && r.installation == *installation && r.digest == *digest
-                })
-            }
-            (Self::Reciters(rows), RowId::Reciter(code)) => rows.select(|r| r.code == *code),
-            (Self::Sets(rows), RowId::Set(code)) => rows.select(|r| r.code == *code),
-            (Self::Surahs { choices, .. }, RowId::Surah(id)) => choices.select(|surah| surah == id),
-            _ => false,
-        }
-    }
-
-    pub fn navigate(&mut self, key: KeyCode) {
-        match self {
-            Self::Installed(rows) => rows.navigate(key),
-            Self::Reciters(rows) => rows.navigate(key),
-            Self::Sets(rows) => rows.navigate(key),
-            Self::Surahs { choices, .. } => choices.navigate(key),
-            Self::Search(_) => (),
-        }
-    }
-
-    pub fn scroll(&mut self, delta: isize) {
-        match self {
-            Self::Installed(rows) => rows.scroll(delta),
-            Self::Reciters(rows) => rows.scroll(delta),
-            Self::Sets(rows) => rows.scroll(delta),
-            Self::Surahs { choices, .. } => choices.scroll(delta),
-            Self::Search(_) => (),
-        }
-    }
-}
-
-pub(super) struct Browser {
+pub(in crate::tui) struct Browser {
     profile: PathBuf,
     language: Language,
     pub offline: bool,
@@ -170,7 +54,7 @@ enum Failure {
     Other(String),
 }
 
-pub(super) enum Outcome {
+pub(in crate::tui) enum Outcome {
     Stay,
     Close,
     Playing(Box<Playback>),
@@ -200,7 +84,7 @@ impl Browser {
         })
     }
 
-    pub fn screen(&self) -> &Screen {
+    fn screen(&self) -> &Screen {
         &self
             .screens
             .last()
@@ -208,7 +92,7 @@ impl Browser {
             .content
     }
 
-    pub fn screen_mut(&mut self) -> &mut Screen {
+    fn screen_mut(&mut self) -> &mut Screen {
         &mut self
             .screens
             .last_mut()
@@ -471,49 +355,8 @@ impl Browser {
         }
         Ok(Outcome::Stay)
     }
-}
 
-pub(super) fn stop(playback: &mut Option<Box<Playback>>) -> StoreResult<()> {
-    if let Some(player) = playback {
-        player.checkpoint()?;
-    }
-    *playback = None;
-    Ok(())
-}
-
-pub(super) fn recording_status(recording: &RecordingEntry) -> &'static str {
-    match (recording.available, recording.active) {
-        (false, _) => "reinstall",
-        (true, false) => "installed",
-        (true, true) => "active-local",
-    }
-}
-
-pub(super) fn details(screen: &Screen, messages: &Messages) -> Option<String> {
-    match screen {
-        Screen::Installed(rows) => rows.selected().map(|r| {
-            format!(
-                "{} · {}\n{}\n{}\nSHA-256 {}",
-                surahs::name(r.surah),
-                r.reciter,
-                r.code,
-                messages.text(recording_status(r)),
-                r.digest,
-            )
-        }),
-        Screen::Reciters(rows) => rows.selected().map(|r| format!("{}\n{}", r.name, r.code)),
-        Screen::Sets(rows) => rows.selected().map(|r| {
-            format!(
-                "{}\n{}\n{}\n{}",
-                r.reciter.name,
-                r.code,
-                r.style,
-                r.riwayahs.join(", "),
-            )
-        }),
-        Screen::Surahs { code, choices } => choices
-            .selected()
-            .map(|id| format!("{} · {}\n{code}", id.number(), surahs::name(*id),)),
-        Screen::Search(_) => None,
+    pub fn details(&self, messages: &Messages) -> Option<String> {
+        screen::details(self.screen(), messages)
     }
 }

@@ -1,0 +1,201 @@
+use std::ops::Range;
+
+use crossterm::event::KeyCode;
+use ratatui::{
+    layout::Rect,
+    widgets::{Scrollbar, ScrollbarOrientation, ScrollbarState},
+};
+
+use crate::tui::hit::{Focus, RowId};
+use crate::tui::theme::tokens::{BASE, BORDER, MUTED, SELECTED};
+
+use super::Ui;
+
+#[derive(Clone)]
+pub(in crate::tui) struct ListCursor {
+    selected: Option<usize>,
+    first: usize,
+    height: usize,
+    reveal: bool,
+}
+
+impl ListCursor {
+    pub fn new(selected: Option<usize>) -> Self {
+        Self {
+            selected,
+            first: 0,
+            height: 0,
+            reveal: true,
+        }
+    }
+
+    pub fn selected(&self) -> Option<usize> {
+        self.selected
+    }
+
+    pub fn select(&mut self, index: Option<usize>) {
+        self.selected = index;
+        self.reveal = true;
+    }
+
+    pub fn visible(&mut self, len: usize, height: u16) -> Range<usize> {
+        let height = usize::from(height);
+        let old = self.first..self.first + self.height;
+        let keep_visible = self.height != height
+            && self
+                .selected
+                .is_some_and(|selected| old.contains(&selected));
+        self.height = height;
+        self.first = self.first.min(len.saturating_sub(height));
+        if height > 0 && (self.reveal || keep_visible) {
+            if let Some(selected) = self.selected {
+                self.first = self
+                    .first
+                    .clamp((selected + 1).saturating_sub(height), selected);
+            }
+            self.reveal = false;
+        }
+        self.first..(self.first + height).min(len)
+    }
+
+    pub fn scroll(&mut self, len: usize, delta: isize) {
+        self.reveal = false;
+        self.first = self
+            .first
+            .saturating_add_signed(delta)
+            .min(len.saturating_sub(self.height));
+    }
+
+    pub fn navigate(&mut self, len: usize, key: KeyCode) {
+        let Some(index) = self.selected.filter(|&index| index < len) else {
+            return;
+        };
+        let last = len - 1;
+        let step = self.height.max(1);
+        let next = match key {
+            KeyCode::Up => index.saturating_sub(1),
+            KeyCode::Down => (index + 1).min(last),
+            KeyCode::PageUp => index.saturating_sub(step),
+            KeyCode::PageDown => (index + step).min(last),
+            KeyCode::Home => 0,
+            KeyCode::End => last,
+            _ => return,
+        };
+        self.select(Some(next));
+    }
+}
+
+pub(in crate::tui) struct Choices<T> {
+    pub rows: Vec<T>,
+    pub cursor: ListCursor,
+}
+
+impl<T> Choices<T> {
+    pub fn new(rows: Vec<T>, selected: Option<usize>) -> Self {
+        let selected = selected.or_else(|| (!rows.is_empty()).then_some(0));
+        Self {
+            rows,
+            cursor: ListCursor::new(selected),
+        }
+    }
+
+    pub fn selected(&self) -> Option<&T> {
+        self.cursor.selected().and_then(|i| self.rows.get(i))
+    }
+
+    pub fn select(&mut self, matches: impl FnMut(&T) -> bool) -> bool {
+        let Some(index) = self.rows.iter().position(matches) else {
+            return false;
+        };
+        self.cursor.select(Some(index));
+        true
+    }
+
+    pub fn navigate(&mut self, key: KeyCode) {
+        self.cursor.navigate(self.rows.len(), key);
+    }
+
+    pub fn scroll(&mut self, delta: isize) {
+        self.cursor.scroll(self.rows.len(), delta);
+    }
+}
+
+pub(in crate::tui) struct ListRow {
+    pub id: RowId,
+    pub label: String,
+    pub hint: String,
+}
+
+impl ListRow {
+    pub fn new(id: RowId, label: impl Into<String>) -> Self {
+        Self {
+            id,
+            label: label.into(),
+            hint: String::new(),
+        }
+    }
+
+    pub fn hint(self, hint: impl Into<String>) -> Self {
+        Self {
+            hint: hint.into(),
+            ..self
+        }
+    }
+}
+
+impl Ui<'_, '_, '_> {
+    pub fn list(
+        &mut self,
+        area: Rect,
+        cursor: &mut ListCursor,
+        len: usize,
+        enabled: bool,
+        row: impl Fn(usize) -> ListRow,
+    ) {
+        let visible = cursor.visible(len, area.height);
+        let cols = area
+            .width
+            .saturating_sub(u16::from(len > usize::from(area.height)));
+        for (y, index) in (area.y..).zip(visible.clone()) {
+            let row = row(index);
+            let selected = Some(index) == cursor.selected();
+            let row_area = Rect::new(area.x, y, cols, 1);
+            let style = if selected { SELECTED } else { BASE };
+            let prefix = if selected { "›  " } else { "   " };
+            self.background(row_area, style);
+            self.paired(
+                row_area,
+                &format!("{prefix}{}", row.label),
+                &row.hint,
+                style,
+            );
+            if enabled {
+                self.map.row(row_area, row.id);
+            }
+        }
+        self.scrollbar(area, len, visible.start);
+        if enabled {
+            // The list title has the focus mark. The content rectangle handles wheel input.
+            self.map.scroll_area(area, Focus::List);
+        }
+    }
+
+    pub(super) fn scrollbar(&mut self, area: Rect, count: usize, first: usize) {
+        let height = usize::from(area.height);
+        if count <= height || area.height < 2 || area.width < 2 {
+            return;
+        }
+        let mut state = ScrollbarState::new(count.saturating_sub(height) + 1)
+            .position(first)
+            .viewport_content_length(height);
+        let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
+            .begin_symbol(None)
+            .end_symbol(None)
+            .track_symbol(Some("│"))
+            .track_style(BORDER)
+            .thumb_symbol("┃")
+            .thumb_style(MUTED);
+        self.frame
+            .render_stateful_widget(scrollbar, area, &mut state);
+    }
+}

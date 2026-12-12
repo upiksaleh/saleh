@@ -1,21 +1,29 @@
+use std::time::Duration;
+
 use ratatui::layout::Rect;
 
-use super::app::{PlayerView, time_label};
-use super::interaction::Action;
-use super::widgets::{
-    ACCENT, BOLD, Button, MUTED, SURFACE, Ui, after, below, button_rows, left_of, right_of, top,
-    width,
+use crate::playback::{Playback, SeekInfo};
+use crate::profile::StoreResult;
+
+use super::commands::Action;
+use super::theme::tokens::{ACCENT, BOLD, MUTED};
+use super::ui::{
+    Button, Ui, button_rows,
+    layout::{after, below, bottom, left_of, right_of, top},
+    text_view::width,
 };
 
-pub(super) fn height(area: Rect) -> u16 {
-    match (area.width, area.height) {
-        (0..=35, _) | (_, 0..=15) => 1,
-        (_, 16..=23) => 2,
-        _ => 3,
-    }
+pub(super) struct PlayerView {
+    pub session: u64,
+    pub position: Duration,
+    pub preview: Option<Duration>,
+    pub info: SeekInfo,
+    pub paused: bool,
+    pub streaming: bool,
+    pub title: String,
 }
 
-fn source(player: &PlayerView) -> &'static str {
+pub(super) fn source(player: &PlayerView) -> &'static str {
     if player.streaming {
         "audio-stream"
     } else {
@@ -23,7 +31,7 @@ fn source(player: &PlayerView) -> &'static str {
     }
 }
 
-fn state(player: &PlayerView) -> &'static str {
+pub(super) fn state(player: &PlayerView) -> &'static str {
     if player.paused {
         "audio-paused"
     } else {
@@ -31,47 +39,11 @@ fn state(player: &PlayerView) -> &'static str {
     }
 }
 
-fn toggle(player: &PlayerView) -> &'static str {
+pub(super) fn toggle(player: &PlayerView) -> &'static str {
     if player.paused {
         "audio-resume"
     } else {
         "audio-pause"
-    }
-}
-
-pub(super) fn bar(ui: &mut Ui<'_, '_, '_>, area: Rect, player: &PlayerView) {
-    let m = ui.messages;
-    ui.background(area, SURFACE);
-    let area = if area.height == 3 {
-        ui.rule(top(area, 1));
-        below(area, 1)
-    } else {
-        area
-    };
-    let status = top(area, 1);
-    let button = Button::new(Action::Player, m.text(state(player)));
-    let cols = ui.button(status, &button);
-    let origin = m.text(source(player));
-    let row = after(status, cols + 1);
-    if area.height == 1 {
-        ui.label(
-            row,
-            &format!("{} · {origin}", time_label(player.position)),
-            ACCENT,
-        );
-    } else {
-        ui.paired(row, &player.title, &origin, BOLD);
-        let row = below(area, 1);
-        let cols = ui.button(row, &Button::new(Action::Toggle, m.text(toggle(player))));
-        let row = after(row, cols + 1);
-        let row = if player.info.seekable && player.info.duration.is_some() {
-            let time = Button::new(Action::Time, m.text("time"));
-            ui.button(right_of(row, time.width()), &time);
-            left_of(row, row.width.saturating_sub(time.width() + 1))
-        } else {
-            row
-        };
-        ruler(ui, row, player);
     }
 }
 
@@ -101,13 +73,10 @@ pub(super) fn controls(ui: &mut Ui<'_, '_, '_>, area: Rect, player: &PlayerView)
         Button::new(Action::Credit, m.text("credit")),
         Button::new(Action::Back, m.text("action-close")),
     ]);
-    ui.buttons(
-        super::widgets::bottom(area, button_rows(area.width, &buttons)),
-        &buttons,
-    );
+    ui.buttons(bottom(area, button_rows(area.width, &buttons)), &buttons);
 }
 
-fn ruler(ui: &mut Ui<'_, '_, '_>, area: Rect, player: &PlayerView) {
+pub(super) fn ruler(ui: &mut Ui<'_, '_, '_>, area: Rect, player: &PlayerView) {
     let shown = player.preview.unwrap_or(player.position);
     let time = time_label(shown);
     let elapsed = if player.preview.is_some() {
@@ -136,4 +105,26 @@ fn ruler(ui: &mut Ui<'_, '_, '_>, area: Rect, player: &PlayerView) {
     ui.label(right_of(area, total_cols), &total, MUTED);
     let track = after(left_of(area, area.width - total_cols - 1), cols + 1);
     ui.seek_bar(track, player.session, duration, shown);
+}
+
+pub(super) fn stop(playback: &mut Option<Box<Playback>>) -> StoreResult<()> {
+    if let Some(player) = playback {
+        player.checkpoint()?;
+    }
+    *playback = None;
+    Ok(())
+}
+
+pub(super) fn time_label(duration: Duration) -> String {
+    let seconds = duration.as_secs();
+    format!("{}:{:02}", seconds / 60, seconds % 60)
+}
+
+pub(super) fn parse_time(text: &str) -> Option<Duration> {
+    let (minutes, seconds) = text.trim().split_once(':')?;
+    let minutes = minutes.parse::<u64>().ok()?;
+    let seconds = seconds.parse::<u64>().ok().filter(|s| *s < 60)?;
+    Some(Duration::from_secs(
+        minutes.checked_mul(60)?.checked_add(seconds)?,
+    ))
 }
