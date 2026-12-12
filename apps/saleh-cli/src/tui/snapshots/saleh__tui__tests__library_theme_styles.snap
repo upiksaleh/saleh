@@ -6,82 +6,82 @@ saleh-night (TrueColor)
   Base           " "  fg #EBE6D5 bg #121614 NONE
   Title          "◆"  fg #D8B25A bg #26372D BOLD
   Current tab    "Q"  fg #EBE6D5 bg #23443A BOLD
-  Separator      ">"  fg #D8B25A bg #121614 BOLD
-  List focus     ">"  fg #D8B25A bg #121614 BOLD
-  Selected row   "▌"  fg #EBE6D5 bg #23443A NONE
-  Selected hint  "y"  fg #EBE6D5 bg #23443A NONE
+  Separator      " "  fg #EBE6D5 bg #26372D NONE
+  List focus     " "  fg #EBE6D5 bg #26372D NONE
+  Selected row   "▌"  fg #D8B25A bg #23443A NONE
+  Selected hint  " "  fg #EBE6D5 bg #121614 NONE
   Idle dock      "○"  fg #97AB9A bg #26372D NONE
-  Read button    " "  fg #121614 bg #D8B25A BOLD
-  Listen button  " "  fg #EBE6D5 bg #1D2923 NONE
+  Read button    " "  fg #EBE6D5 bg #121614 NONE
+  Listen button  " "  fg #EBE6D5 bg #121614 NONE
 
 saleh-night (Ansi256)
   Base           " "  fg 254 bg 233 NONE
   Title          "◆"  fg 179 bg 236 BOLD
   Current tab    "Q"  fg 254 bg 237 BOLD
-  Separator      ">"  fg 179 bg 233 BOLD
-  List focus     ">"  fg 179 bg 233 BOLD
-  Selected row   "▌"  fg 254 bg 237 NONE
-  Selected hint  "y"  fg 254 bg 237 NONE
+  Separator      " "  fg 254 bg 236 NONE
+  List focus     " "  fg 254 bg 236 NONE
+  Selected row   "▌"  fg 179 bg 237 NONE
+  Selected hint  " "  fg 254 bg 233 NONE
   Idle dock      "○"  fg 247 bg 236 NONE
-  Read button    " "  fg 233 bg 179 BOLD
-  Listen button  " "  fg 254 bg 235 NONE
+  Read button    " "  fg 254 bg 233 NONE
+  Listen button  " "  fg 254 bg 233 NONE
 
 saleh-day (TrueColor)
   Base           " "  fg #28352E bg #F7F5EF NONE
   Title          "◆"  fg #8A6A12 bg #E1E5DB BOLD
   Current tab    "Q"  fg #21352B bg #D9E6DC BOLD
-  Separator      ">"  fg #8A6A12 bg #F7F5EF BOLD
-  List focus     ">"  fg #8A6A12 bg #F7F5EF BOLD
-  Selected row   "▌"  fg #21352B bg #D9E6DC NONE
-  Selected hint  "y"  fg #21352B bg #D9E6DC NONE
+  Separator      " "  fg #28352E bg #E1E5DB NONE
+  List focus     " "  fg #28352E bg #E1E5DB NONE
+  Selected row   "▌"  fg #8A6A12 bg #D9E6DC NONE
+  Selected hint  " "  fg #28352E bg #F7F5EF NONE
   Idle dock      "○"  fg #566751 bg #E1E5DB NONE
-  Read button    " "  fg #FFF9E7 bg #8A6A12 BOLD
-  Listen button  " "  fg #28352E bg #EAECE4 NONE
+  Read button    " "  fg #28352E bg #F7F5EF NONE
+  Listen button  " "  fg #28352E bg #F7F5EF NONE
 
 mushaf (TrueColor)
   Base           " "  fg #302B21 bg #F3EAD3 NONE
   Title          "◆"  fg #2F6B4F bg #DDD0B4 BOLD
   Current tab    "Q"  fg #294133 bg #CFDCC4 BOLD
-  Separator      ">"  fg #2F6B4F bg #F3EAD3 BOLD
-  List focus     ">"  fg #2F6B4F bg #F3EAD3 BOLD
-  Selected row   "▌"  fg #294133 bg #CFDCC4 NONE
-  Selected hint  "y"  fg #294133 bg #CFDCC4 NONE
+  Separator      " "  fg #302B21 bg #DDD0B4 NONE
+  List focus     " "  fg #302B21 bg #DDD0B4 NONE
+  Selected row   "▌"  fg #2F6B4F bg #CFDCC4 NONE
+  Selected hint  " "  fg #302B21 bg #F3EAD3 NONE
   Idle dock      "○"  fg #6A604B bg #DDD0B4 NONE
-  Read button    " "  fg #F6EFDD bg #2F6B4F BOLD
-  Listen button  " "  fg #302B21 bg #EAE0C7 NONE
+  Read button    " "  fg #302B21 bg #F3EAD3 NONE
+  Listen button  " "  fg #302B21 bg #F3EAD3 NONE
 
 high-contrast (TrueColor)
   Base           " "  fg #FFFFFF bg #000000 NONE
   Title          "◆"  fg #FFD400 bg #272727 BOLD
   Current tab    "Q"  fg #000000 bg #00E5FF BOLD
-  Separator      ">"  fg #FFD400 bg #000000 BOLD
-  List focus     ">"  fg #FFD400 bg #000000 BOLD
-  Selected row   "▌"  fg #000000 bg #00E5FF NONE
-  Selected hint  "y"  fg #000000 bg #00E5FF NONE
+  Separator      " "  fg #FFFFFF bg #272727 NONE
+  List focus     " "  fg #FFFFFF bg #272727 NONE
+  Selected row   "▌"  fg #FFD400 bg #00E5FF NONE
+  Selected hint  " "  fg #FFFFFF bg #000000 NONE
   Idle dock      "○"  fg #CECECE bg #272727 NONE
-  Read button    " "  fg #000000 bg #FFD400 BOLD
-  Listen button  " "  fg #FFFFFF bg #171717 NONE
+  Read button    " "  fg #FFFFFF bg #000000 NONE
+  Listen button  " "  fg #FFFFFF bg #000000 NONE
 
 terminal (Ansi16)
   Base           " "  fg Reset bg Reset NONE
   Title          "◆"  fg Yellow bg Reset BOLD
   Current tab    "Q"  fg Reset bg Reset BOLD | REVERSED
   Separator      "─"  fg Reset bg Reset NONE
-  List focus     ">"  fg Yellow bg Reset BOLD
-  Selected row   "▌"  fg Reset bg Reset REVERSED
-  Selected hint  "y"  fg Reset bg Reset REVERSED
+  List focus     " "  fg Reset bg Reset NONE
+  Selected row   "▌"  fg Yellow bg Reset REVERSED
+  Selected hint  " "  fg Reset bg Reset NONE
   Idle dock      "○"  fg Reset bg Reset NONE
-  Read button    " "  fg Yellow bg Reset BOLD
-  Listen button  " "  fg Reset bg Reset BOLD
+  Read button    " "  fg Reset bg Reset NONE
+  Listen button  " "  fg Reset bg Reset NONE
 
 monochrome (Monochrome)
   Base           " "  fg Reset bg Reset NONE
   Title          "◆"  fg Reset bg Reset BOLD
   Current tab    "Q"  fg Reset bg Reset BOLD | REVERSED
   Separator      "─"  fg Reset bg Reset NONE
-  List focus     ">"  fg Reset bg Reset BOLD
+  List focus     " "  fg Reset bg Reset NONE
   Selected row   "▌"  fg Reset bg Reset REVERSED
-  Selected hint  "y"  fg Reset bg Reset REVERSED
+  Selected hint  " "  fg Reset bg Reset NONE
   Idle dock      "○"  fg Reset bg Reset NONE
-  Read button    "["  fg Reset bg Reset BOLD
-  Listen button  "["  fg Reset bg Reset BOLD
+  Read button    " "  fg Reset bg Reset NONE
+  Listen button  " "  fg Reset bg Reset NONE

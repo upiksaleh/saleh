@@ -8,10 +8,6 @@ pub(super) enum Revelation {
     Medinan,
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the library currently displays the Latin name")
-)]
 pub(super) struct SurahMetadata {
     pub name: &'static str,
     pub arabic_name: &'static str,

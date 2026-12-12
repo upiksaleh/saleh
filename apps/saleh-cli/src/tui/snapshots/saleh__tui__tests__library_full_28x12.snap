@@ -1,0 +1,16 @@
+---
+source: apps/saleh-cli/src/tui/tests.rs
+expression: terminal.backend()
+---
+" ◆ Saleh ≡ Quran  Luring ⌕? "
+"  / Cari nama, arti, atau…  "
+"                            "
+" ▌  1  Al-Fatihah         ┃ "
+"    2  Al-Baqarah           "
+"    3  Ali 'Imran           "
+"    4  An-Nisa              "
+"    5  Al-Ma'idah           "
+"    6  Al-An'am             "
+"    7  Al-A'raf             "
+"    8  Al-Anfal             "
+" ○ Diam   c Lanjutkan       "

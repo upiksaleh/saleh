@@ -3,9 +3,9 @@ source: apps/saleh-cli/src/tui/tests.rs
 expression: terminal.backend()
 ---
 " ◆ Saleh ≡ Quran  › Library       Offline ⌕ ? "
-" > Surahs · 001 Al-Fatihah                    "
-"  / Filter surahs                             "
-" ▌  001  Al-Fatihah                   7 ayahs "
+"  / Search name, meaning, or surah number     "
+"                                              "
+" ▌  1  Al-Fatihah      ♪●    7      ﺔﺤﺗﺎﻔﻟﺍ   "
 "                                              "
 "                                              "
 "                                              "
@@ -17,6 +17,6 @@ expression: terminal.backend()
 "                                              "
 "                                              "
 "                                              "
-"  Read   Listen   Editions                    "
+"                                              "
 " ○ No recitation   c Resume                   "
 " Enter open selection                  ? help "

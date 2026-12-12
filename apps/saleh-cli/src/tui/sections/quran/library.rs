@@ -1,30 +1,50 @@
-use crossterm::event::KeyCode;
-use ratatui::layout::Rect;
-use saleh_reader::{EditionKind, SurahId, VerseNumbering};
+use std::collections::HashMap;
+use std::path::Path;
 
+use crossterm::event::KeyCode;
+use ratatui::{layout::Rect, style::Style};
+use saleh_reader::{EditionKind, Reader, SurahId, Verse, VerseNumbering, VerseRef};
+
+use crate::audio_library::AudioLibrary;
+use crate::bookmarks::Bookmarks;
 use crate::editions::{Installation, Library};
 use crate::profile::StoreResult;
 use crate::tui::commands::CommandId;
 use crate::tui::hit::{Focus, RowId};
 use crate::tui::messages::Messages;
 use crate::tui::palette::Item;
-use crate::tui::sections::{
-    Section,
-    settings::{kind_name, short_citation},
-};
-use crate::tui::surahs;
+use crate::tui::sections::{Section, settings::kind_name};
+use crate::tui::surahs::{self, Revelation};
 use crate::tui::theme::BOLD;
 use crate::tui::ui::{
-    Button, Ui, button_rows, edit_input,
-    layout::{above, below, bottom, left_of, right_of, top},
-    list::{ListCursor, ListRow},
+    Button, Ui, button_columns, button_rows, edit_input,
+    layout::{above, after, below, bottom, inset_x, left_of, right_of, top},
+    list::ListCursor,
+    text_view::width as width_of,
 };
+
+/// Content width of an 80-column terminal, where the detail panel appears.
+const DETAILS_MIN_COLS: u16 = 76;
+const LIST_MAX_COLS: u16 = 56;
+const ARABIC_ROW_COLS: u16 = 12;
+const ARABIC_TITLE_COLS: u16 = 16;
+const EDITION_LABEL_COLS: u16 = 12;
 
 pub(in crate::tui) struct Home {
     pub editions: Vec<Installation>,
     pub cursor: ListCursor,
     surahs: Vec<SurahId>,
     search: Option<Search>,
+    /// Local recordings and bookmarks per surah, for the ♪ and ● marks.
+    marks: HashMap<u8, Marks>,
+    arabic: Option<Box<Reader>>,
+    translation: Option<Box<Reader>>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Marks {
+    recordings: usize,
+    bookmarks: usize,
 }
 
 struct Search {
@@ -34,19 +54,25 @@ struct Search {
 }
 
 impl Home {
-    pub fn load(library: &Library) -> StoreResult<Self> {
+    pub fn load(library: &Library, profile: &Path) -> StoreResult<Self> {
         let editions = library.installations(true)?;
         let surahs = Self::coverage(&editions);
         let cursor = ListCursor::new((!surahs.is_empty()).then_some(0));
-        Ok(Self {
+        let mut home = Self {
             editions,
             cursor,
             surahs,
             search: None,
-        })
+            marks: HashMap::new(),
+            arabic: None,
+            translation: None,
+        };
+        home.open_readers();
+        home.refresh_marks(profile);
+        Ok(home)
     }
 
-    pub fn refresh(&mut self, library: &Library) -> StoreResult<()> {
+    pub fn refresh(&mut self, library: &Library, profile: &Path) -> StoreResult<()> {
         let editions = library.installations(true)?;
         let coverage = Self::coverage(&editions);
         if self.surahs != coverage {
@@ -55,8 +81,45 @@ impl Home {
             self.surahs = coverage;
             self.reselect(previous);
         }
+        let changed = editions.len() != self.editions.len()
+            || editions
+                .iter()
+                .zip(&self.editions)
+                .any(|(new, old)| new.installation_id != old.installation_id);
         self.editions = editions;
+        if changed {
+            self.open_readers();
+        }
+        self.refresh_marks(profile);
         Ok(())
+    }
+
+    /// Counts recordings and bookmarks again; either can change on another page.
+    pub fn refresh_marks(&mut self, profile: &Path) {
+        let mut marks: HashMap<u8, Marks> = HashMap::new();
+        for entry in AudioLibrary::local_entries(profile).unwrap_or_default() {
+            if entry.available {
+                marks.entry(entry.surah.number()).or_default().recordings += 1;
+            }
+        }
+        for (_, bookmark) in Bookmarks::new(profile).list().unwrap_or_default() {
+            if let Ok(surah) = SurahId::try_from(bookmark.surah()) {
+                marks.entry(surah.number()).or_default().bookmarks += 1;
+            }
+        }
+        self.marks = marks;
+    }
+
+    fn open_readers(&mut self) {
+        let open = |kind| {
+            self.editions
+                .iter()
+                .find(|edition| edition.kind == kind && edition.has_files())
+                .and_then(|edition| edition.open().ok())
+                .map(Box::new)
+        };
+        self.arabic = open(EditionKind::ArabicText);
+        self.translation = open(EditionKind::Translation);
     }
 
     fn coverage(editions: &[Installation]) -> Vec<SurahId> {
@@ -82,7 +145,13 @@ impl Home {
         let number = query.parse::<u8>().ok();
         self.surahs.iter().copied().filter(move |surah| {
             number.map_or_else(
-                || query.is_empty() || search_key(surahs::name(*surah)).contains(&query),
+                || {
+                    let entry = surahs::metadata(*surah);
+                    query.is_empty()
+                        || [entry.name, entry.meaning_id, entry.meaning_en]
+                            .iter()
+                            .any(|text| search_key(text).contains(&query))
+                },
                 |number| surah.number() == number,
             )
         })
@@ -165,16 +234,13 @@ impl Section for Home {
         "library"
     }
 
-    fn render(&mut self, ui: &mut Ui<'_, '_, '_>, area: Rect, wide: bool) {
+    fn render(&mut self, ui: &mut Ui<'_, '_, '_>, area: Rect, _wide: bool) {
         let m = ui.messages;
-        let mut actions = vec![];
-        if self.selected().is_some() {
-            actions.push(Button::new(CommandId::OpenSelection, m.text("reading")).primary());
-        }
-        actions.push(Button::new(CommandId::ListenToSelection, m.text("listen")));
-        actions.push(Button::with_title(CommandId::Editions, m));
         if !self.has_surahs() {
-            actions.push(Button::with_title(CommandId::Refresh, m));
+            let actions = [
+                Button::with_title(CommandId::Editions, m),
+                Button::with_title(CommandId::Refresh, m),
+            ];
             ui.paragraph(
                 below(above(area, button_rows(area.width, &actions)), 1),
                 &m.text("no-arabic"),
@@ -184,94 +250,56 @@ impl Section for Home {
             return;
         }
 
-        let (list, details) = if wide {
-            let (list, details) = ui.split(area, area.width - 41);
+        let (list, details) = if area.width >= DETAILS_MIN_COLS {
+            // The shell keeps two columns on each side, so this is the 80-column layout.
+            let terminal = area.width.saturating_add(4);
+            let width = (terminal * 46 / 100).min(LIST_MAX_COLS) - 1;
+            let (list, details) = ui.split(area, width);
             (list, Some(details))
         } else {
-            let action_height = button_rows(area.width, &actions);
-            (above(area, action_height), None)
+            (area, None)
         };
 
-        let selected = self.selected();
-        let heading = match (selected, details.is_some()) {
-            (Some(id), false) => format!(
-                "{} · {:03} {}",
-                m.text("surahs"),
-                id.number(),
-                surahs::name(id)
-            ),
-            _ => m.text("surahs").into_owned(),
-        };
-        let header = top(list, 1);
-        ui.panel_title(header, &heading, Focus::List, true);
-        let search = top(below(list, 1), 1);
-        if let Some(query) = self.query() {
-            let cancel = Button::new(CommandId::Back, m.text("action-cancel"));
-            ui.input(
-                left_of(search, search.width.saturating_sub(cancel.width() + 1)),
-                query,
-                &m.text("search-placeholder"),
-            );
-            ui.button(right_of(search, cancel.width()), &cancel);
-        } else {
-            ui.button(
-                search,
-                &Button::new(
-                    CommandId::Filter,
-                    format!("/ {}", CommandId::Filter.definition().title(m)),
-                ),
-            );
-        }
         let rows: Vec<_> = self.visible_surahs().collect();
+        let count = surah_count(m, rows.len());
+        ui.search_field(
+            top(list, 1),
+            CommandId::Filter,
+            self.query(),
+            &m.text("search-placeholder"),
+            Some(&count),
+        );
         let body = below(list, 2);
+        ui.focus_area(body, Focus::List);
         if rows.is_empty() {
-            ui.paragraph(body, &m.text("no-surahs-found"), ui.styles.muted);
+            ui.paragraph(
+                inset_x(body, 2),
+                &m.text("no-surahs-found"),
+                ui.styles.muted,
+            );
         } else {
-            ui.list(body, &mut self.cursor, rows.len(), true, |index| {
-                let surah = rows[index];
-                let row = ListRow::new(
-                    RowId::Surah(surah),
-                    format!("{:03}  {}", surah.number(), surahs::name(surah)),
-                );
-                if body.width >= 36 {
-                    row.hint(ayah_count(m, surah))
-                } else {
-                    row
-                }
-            });
+            let marks = &self.marks;
+            ui.list_with(
+                body,
+                &mut self.cursor,
+                rows.len(),
+                true,
+                |ui, row, index, selected| {
+                    let surah = rows[index];
+                    surah_row(
+                        ui,
+                        row,
+                        surah,
+                        marks.get(&surah.number()).copied(),
+                        selected,
+                    );
+                    Some(RowId::Surah(surah))
+                },
+            );
         }
 
-        if let Some(details) = details {
-            if let Some(id) = selected {
-                ui.label(
-                    details,
-                    &format!("{:03}  {}", id.number(), surahs::name(id)),
-                    BOLD,
-                );
-                ui.label(below(details, 1), &ayah_count(m, id), ui.styles.muted);
-            }
-            ui.buttons(
-                top(below(details, 3), button_rows(details.width, &actions)),
-                &actions,
-            );
-            let editions = below(details, 6);
-            ui.label(
-                editions,
-                &m.text("active-editions"),
-                ui.styles.accent.patch(BOLD),
-            );
-            let mut row = below(editions, 2);
-            for edition in &self.editions {
-                ui.label(row, &kind_name(m, edition.kind), BOLD);
-                let citation = short_citation(m, &edition.edition_id, &edition.revision);
-                ui.label(below(row, 1), &citation, ui.styles.muted);
-                if !edition.has_files() {
-                    ui.label(below(row, 2), &m.text("reinstall"), ui.styles.warn);
-                }
-                row = below(row, 4);
-            }
-        } else {
-            ui.buttons(bottom(area, button_rows(area.width, &actions)), &actions);
+        if let (Some(details), Some(surah)) = (details, self.selected()) {
+            self.details(ui, details, surah);
         }
     }
 
@@ -301,6 +329,245 @@ impl Section for Home {
     fn palette_items(&self, items: &mut Vec<Item>, _: &Messages) {
         items.extend(self.surahs.iter().copied().map(Item::surah));
     }
+}
+
+impl Home {
+    fn details(&self, ui: &mut Ui<'_, '_, '_>, area: Rect, surah: SurahId) {
+        let m = ui.messages;
+        let entry = surahs::metadata(surah);
+        let width = area.width;
+        let line = |y: u16| Rect::new(area.x, area.y + y, width, 1);
+        let fits = |y: u16| y < area.height;
+
+        ui.label(line(0), &format!("{:03}", surah.number()), ui.styles.muted);
+        let arabic_cols = ARABIC_TITLE_COLS.min(width.saturating_sub(5 + width_of(entry.name) + 2));
+        ui.label(
+            left_of(after(line(0), 5), width.saturating_sub(5 + arabic_cols)),
+            entry.name,
+            BOLD,
+        );
+        ui.arabic(
+            right_of(line(0), arabic_cols),
+            entry.arabic_name,
+            ui.styles.accent,
+        );
+
+        let revelation = m.text(match entry.revelation {
+            Revelation::Meccan => "meccan",
+            Revelation::Medinan => "medinan",
+        });
+        let meaning = if m.indonesian() {
+            entry.meaning_id
+        } else {
+            entry.meaning_en
+        };
+        ui.label(
+            line(1),
+            &format!("{meaning} · {revelation} · {}", ayah_count(m, surah)),
+            ui.styles.muted,
+        );
+        let marks = self.marks.get(&surah.number()).copied().unwrap_or_default();
+        let info = [
+            (marks.recordings > 0)
+                .then(|| format!("♪ {}", counted(m, "local-recordings", marks.recordings))),
+            (marks.bookmarks > 0)
+                .then(|| format!("● {}", counted(m, "bookmark-count", marks.bookmarks))),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("   ");
+        ui.label(line(2), &info, ui.styles.ok);
+
+        let mut y = 4;
+        if fits(y) {
+            let mut actions = vec![
+                Button::new(CommandId::OpenSelection, m.text("reading"))
+                    .key(ui.shortcut(CommandId::OpenSelection))
+                    .primary(),
+                Button::new(CommandId::ListenToSelection, m.text("listen"))
+                    .key(ui.shortcut(CommandId::ListenToSelection)),
+            ];
+            if width > 34 {
+                actions.push(
+                    Button::with_title(CommandId::SelectionActions, m)
+                        .key(ui.shortcut(CommandId::SelectionActions)),
+                );
+            }
+            while button_columns(&actions) > width && actions.len() > 1 {
+                actions.pop();
+            }
+            ui.buttons(line(y), &actions);
+            y += 2;
+        }
+
+        if let Some(text) = self.first_ayah(surah, EditionKind::Translation) {
+            let arabic = self.first_ayah(surah, EditionKind::ArabicText);
+            let arabic_lines = arabic.map_or_else(Vec::new, |text| {
+                ui.layout
+                    .lines(text, width, true)
+                    .into_iter()
+                    .take(2)
+                    .collect()
+            });
+            let lines = ui.layout.lines(text, width, false);
+            let lines = &lines[..lines.len().min(3)];
+            let needed = 1 + arabic_lines.len() + lines.len() + 1;
+            if fits(y + u16::try_from(needed).unwrap_or(u16::MAX) + 3) {
+                ui.label(line(y), &m.text("first-ayah"), ui.styles.muted);
+                y += 1;
+                for arabic in arabic_lines {
+                    ui.frame
+                        .render_widget(arabic.style(ui.styles.arabic), line(y));
+                    y += 1;
+                }
+                for text in lines {
+                    ui.frame.render_widget(text.clone(), line(y));
+                    y += 1;
+                }
+                y += 1;
+            }
+        }
+
+        if fits(y + 1) {
+            ui.label(line(y), &m.text("active-editions"), ui.styles.muted);
+            y += 1;
+            for edition in &self.editions {
+                if !fits(y) {
+                    break;
+                }
+                ui.label(line(y), &kind_name(m, edition.kind), ui.styles.muted);
+                let (label, style) = if edition.has_files() {
+                    (edition_label(edition), Style::new())
+                } else {
+                    (m.text("reinstall").into_owned(), ui.styles.warn)
+                };
+                ui.label(after(line(y), EDITION_LABEL_COLS), &label, style);
+                y += 1;
+            }
+        }
+    }
+
+    fn first_ayah(&self, surah: SurahId, kind: EditionKind) -> Option<&str> {
+        let reader = match kind {
+            EditionKind::ArabicText => self.arabic.as_deref(),
+            EditionKind::Translation => self.translation.as_deref(),
+        }?;
+        let reference = VerseRef::new(reader.edition().numbering, surah, 1).ok()?;
+        reader.verse(reference).ok().map(Verse::text)
+    }
+}
+
+/// One surah: number, Latin name, ♪ and ● marks, ayah count, and the Arabic name.
+/// Narrow lists drop the Arabic name first, then the marks and the count.
+fn surah_row(
+    ui: &mut Ui<'_, '_, '_>,
+    row: Rect,
+    surah: SurahId,
+    marks: Option<Marks>,
+    selected: bool,
+) {
+    let entry = surahs::metadata(surah);
+    let tint = |style: Style| {
+        if selected {
+            ui.styles.selected.patch(Style {
+                fg: style.fg,
+                ..Style::new()
+            })
+        } else {
+            style
+        }
+    };
+    let (mark, number, name, marks_style, count_style, arabic) = (
+        tint(ui.styles.accent),
+        tint(if selected {
+            ui.styles.accent
+        } else {
+            ui.styles.muted
+        }),
+        if selected {
+            ui.styles.selected.patch(BOLD)
+        } else {
+            Style::new()
+        },
+        tint(ui.styles.ok),
+        tint(ui.styles.muted),
+        tint(if selected {
+            ui.styles.accent
+        } else {
+            ui.styles.arabic
+        }),
+    );
+    let cols = row.width;
+    let at = |x: u16, width: u16| Rect::new(row.x + x, row.y, width.min(cols.saturating_sub(x)), 1);
+    if selected {
+        ui.label(at(0, 1), "▌", mark);
+    }
+    ui.label(at(1, 3), &format!("{:>3}", surah.number()), number);
+    let arabic_cols = if cols >= 40 { ARABIC_ROW_COLS } else { 0 };
+    let counts = cols >= 34;
+    let name_cols = cols
+        .saturating_sub(6 + arabic_cols + if counts { 9 } else { 0 })
+        .saturating_sub(1);
+    ui.label(at(6, name_cols), entry.name, name);
+    if counts {
+        let marks = marks.unwrap_or_default();
+        let text = format!(
+            "{}{}",
+            if marks.recordings > 0 { "♪" } else { " " },
+            if marks.bookmarks > 0 { "●" } else { " " }
+        );
+        ui.label(at(cols - arabic_cols - 10, 2), &text, marks_style);
+        let count = VerseNumbering::Kufan.verse_count(surah);
+        ui.label(
+            at(cols - arabic_cols - 7, 4),
+            &format!("{count:>4}"),
+            count_style,
+        );
+    }
+    if arabic_cols > 0 {
+        ui.arabic(
+            at(cols - arabic_cols - 2, arabic_cols),
+            entry.arabic_name,
+            arabic,
+        );
+    }
+}
+
+/// A readable name for an edition, such as "Tanzil Uthmani · 1.1" or "Translation A · ID".
+fn edition_label(edition: &Installation) -> String {
+    let title = edition
+        .edition_id
+        .split(['-', '_', '.'])
+        .filter(|word| !word.is_empty())
+        .map(|word| {
+            let mut chars = word.chars();
+            chars.next().map_or_else(String::new, |first| {
+                first.to_uppercase().chain(chars).collect()
+            })
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let detail = match edition.kind {
+        EditionKind::ArabicText => edition.revision.clone(),
+        EditionKind::Translation => edition.language.to_uppercase(),
+    };
+    format!("{title} · {detail}")
+}
+
+fn counted(messages: &Messages, key: &str, count: usize) -> String {
+    let one = format!("{key}-one");
+    if count == 1 {
+        messages.text(&one).into_owned()
+    } else {
+        messages
+            .format(key, &[("count", &count.to_string())])
+            .into_owned()
+    }
+}
+
+fn surah_count(messages: &Messages, count: usize) -> String {
+    counted(messages, "surah-count", count)
 }
 
 fn ayah_count(messages: &Messages, surah: saleh_reader::SurahId) -> String {

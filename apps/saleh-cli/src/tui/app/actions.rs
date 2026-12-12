@@ -56,6 +56,7 @@ impl App {
             self.close_dialog();
         } else if matches!(&self.current().content, Page::Listen(_)) {
             self.back_from_listen()?;
+            self.refresh_home_marks();
         } else if let Some(Layer {
             content: Page::Home(home),
             focus,
@@ -68,9 +69,23 @@ impl App {
             self.invalidate_frame();
         } else {
             self.pages.pop();
+            self.refresh_home_marks();
             self.invalidate_frame();
         }
         Ok(Effect::None)
+    }
+
+    /// Recordings and bookmarks change on other pages; recount them on the way back.
+    fn refresh_home_marks(&mut self) {
+        if let [
+            Layer {
+                content: Page::Home(home),
+                ..
+            },
+        ] = self.pages.as_mut_slice()
+        {
+            home.refresh_marks(&self.profile);
+        }
     }
 
     pub(in crate::tui) fn open_selection(&mut self) -> StoreResult<Effect> {
@@ -167,7 +182,7 @@ impl App {
             ..
         }) = self.pages.first_mut()
         {
-            home.refresh(&self.library)?;
+            home.refresh(&self.library, &self.profile)?;
         }
         Ok(())
     }

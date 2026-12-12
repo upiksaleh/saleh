@@ -27,6 +27,7 @@ pub(super) fn draw(
     let supported = layout::supports(area);
     let view = app.view(supported);
     let mut ui = Ui::new(frame, view.messages, text_layout, styles);
+    ui.set_shortcuts(&view.context, view.keymap);
     ui.background(area, styles.base);
     if !supported {
         let message = view.messages.text("resize-terminal");
