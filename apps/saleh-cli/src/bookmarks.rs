@@ -136,6 +136,10 @@ pub(crate) struct BookmarkedVerse {
 }
 
 impl Bookmark {
+    pub(crate) fn address(&self) -> String {
+        format!("{}:{}", self.surah, self.ayah)
+    }
+
     fn reopen(&self) -> StoreResult<BookmarkedVerse> {
         let arabic = self.arabic.reopen(|p| Reader::open(p), &self.numbering)?;
         let translation = self

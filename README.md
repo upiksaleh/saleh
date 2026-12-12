@@ -4,7 +4,9 @@ Saleh installs and reads local Quran editions from the terminal. The `saleh-read
 
 ## Read interactively
 
-Run `saleh` in an interactive terminal to open the library. Use `saleh --lang id` for the Indonesian interface. Install local packages with `saleh quran install DIR` and press `r` in the library to refresh the list.
+Run `saleh` in an interactive terminal of at least 28 × 12 cells. Use `saleh --lang id` for the Indonesian interface. Install local packages with `saleh quran install DIR` and press `r` in the library to refresh the list.
+
+Click a surah to select it, then choose **Read** or **Listen**. Double-click a list row to open it directly. The wheel scrolls the panel under the pointer and keeps the selection. **Tab** and **Shift+Tab** move focus, and **Enter** activates the focused control. Use **Menu** for navigation on a narrow terminal and `saleh --no-mouse` for native terminal text selection.
 
 | Screen | Keys |
 |---|---|
@@ -15,9 +17,11 @@ Run `saleh` in an interactive terminal to open the library. Use `saleh --lang id
 
 Use **?** for the current screen's shortcuts, **Esc** to return, and **q** to quit. To copy in source character order, use **y** in a terminal that accepts OSC 52 clipboard requests. If your terminal handles bidirectional layout and Arabic shaping, run `saleh --terminal-bidi` to use its renderer.
 
-Press **l** from the library or reader to open local recordings. Use **/** to search MP3Quran, then **Enter** to choose a reciter and a set. Select a surah and press **d** to download it or **Enter** to stream. A completed download is selected in the local list. Press **Enter** to play it and return to the open reader or library.
+Choose **Listen** or press **l** from the library or reader to open local recordings. Choose **Search MP3Quran** or press **/** to search for a reciter, then choose a set and surah. Use **Download** (**d**) or **Stream** (**Enter** from the list). A completed download is selected in the local list. **Play** starts a local recording and returns to the open reader or library.
 
-During playback, **Space** pauses or resumes and **i** shows the recording credits from the reader or library. Open the same local recording after restarting with `saleh --offline` to resume its saved position. If the recording has changed, press **0** on the selected recording to start that revision from the beginning.
+During playback, **Space** pauses or resumes and **p** opens the controls. Click the playback status to open the same panel in a narrow terminal. For seekable recordings with a known duration, drag the time bar to preview a position and release to apply it. **Esc** cancels a drag. With the time bar focused, **←/→** seek five seconds. **Time** accepts minutes:seconds and **Credit** (**i** from the reader or library) shows the recording source. Playback controls keep the open ayah and its scroll position.
+
+Open the same local recording after restarting with `saleh --offline` to resume its saved position. If the recording has changed, choose **From start** or press **0** on the selected recording to play the new revision from the beginning.
 
 ## Install an edition for offline reading
 

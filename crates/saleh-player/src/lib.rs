@@ -1,6 +1,4 @@
 //! Control playback of a local file or HTTPS stream through mpv JSON IPC on Unix.
-//! IPC request handling and session cleanup adapted from quranify-rs v0.1.0
-//! (see LICENSE-quranify-rs).
 #![cfg(unix)]
 
 use std::fs::File;
@@ -32,6 +30,13 @@ const TIMEOUT: Duration = Duration::from_secs(8);
 pub enum AudioFormat {
     Wav,
     Mp3,
+}
+
+/// The current media's seek capability and duration as reported by mpv.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SeekInfo {
+    pub seekable: bool,
+    pub duration: Option<Duration>,
 }
 
 pub struct Session {
@@ -177,7 +182,7 @@ impl Session {
         Ok(value)
     }
 
-    fn request(&mut self, command: Value) -> Result<Value> {
+    fn reply(&mut self, command: &Value) -> Result<Value> {
         self.request_id += 1;
         let packet = json!({"command": command, "request_id": self.request_id});
         writeln!(self.ipc.get_mut(), "{packet}")?;
@@ -185,16 +190,48 @@ impl Session {
         loop {
             let reply = self.message(deadline)?;
             if reply["request_id"].as_u64() == Some(self.request_id) {
-                return match reply["error"].as_str() {
-                    Some("success") => Ok(reply["data"].clone()),
-                    error => Err(PlayerError::Backend(format!(
-                        "{}: {}",
-                        command[0],
-                        error.unwrap_or("missing result")
-                    ))),
-                };
+                return Ok(reply);
             }
         }
+    }
+
+    fn request(&mut self, command: Value) -> Result<Value> {
+        let reply = self.reply(&command)?;
+        Self::response(&command, reply)
+    }
+
+    fn response(command: &Value, mut reply: Value) -> Result<Value> {
+        match reply["error"].as_str() {
+            Some("success") => Ok(reply["data"].take()),
+            error => Err(PlayerError::Backend(format!(
+                "{}: {}",
+                command[0],
+                error.unwrap_or("missing result")
+            ))),
+        }
+    }
+
+    fn optional_property(&mut self, name: &str) -> Result<Value> {
+        let command = json!(["get_property", name]);
+        let reply = self.reply(&command)?;
+        match reply["error"].as_str() {
+            Some("property unavailable" | "property not found") => Ok(Value::Null),
+            _ => Self::response(&command, reply),
+        }
+    }
+
+    /// Query seek support without assuming that a stream exposes a duration.
+    pub fn seek_info(&mut self) -> Result<SeekInfo> {
+        let seekable = self
+            .optional_property("seekable")?
+            .as_bool()
+            .unwrap_or(false);
+        let duration = self
+            .optional_property("duration")?
+            .as_f64()
+            .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok())
+            .filter(|duration| !duration.is_zero());
+        Ok(SeekInfo { seekable, duration })
     }
 
     pub fn set_paused(&mut self, paused: bool) -> Result<()> {

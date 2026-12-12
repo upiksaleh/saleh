@@ -31,6 +31,9 @@ struct Options {
     /// Let the terminal handle bidirectional text and Arabic shaping.
     #[arg(long)]
     terminal_bidi: bool,
+    /// Disable mouse capture in the interactive interface.
+    #[arg(long)]
+    no_mouse: bool,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -154,7 +157,12 @@ fn main() -> ExitCode {
         Some(Command::Quran { command }) => quran(command, options.offline, options.lang),
         Some(Command::Bookmark { command }) => bookmarks::run(command),
         None if io::stdin().is_terminal() && io::stdout().is_terminal() => {
-            return match tui::run(options.lang, options.terminal_bidi, options.offline) {
+            return match tui::run(
+                options.lang,
+                options.terminal_bidi,
+                options.offline,
+                !options.no_mouse,
+            ) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) => {
                     eprintln!("{error}");

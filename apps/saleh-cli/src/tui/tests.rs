@@ -28,9 +28,11 @@ fn press(app: &mut App, code: KeyCode) -> Effect {
 }
 
 fn screen(terminal: &mut Terminal<TestBackend>, app: &mut App, layout: &VerseLayout) -> String {
+    let mut map = None;
     terminal
-        .draw(|frame| render::draw(frame, app, layout))
+        .draw(|frame| map = Some(render::draw(frame, app, layout)))
         .unwrap();
+    app.set_frame(map.unwrap());
     let buffer = terminal.backend().buffer();
     buffer
         .content()
@@ -151,7 +153,7 @@ fn changes_translation_without_moving_the_ayah_and_reopens_the_bookmarked_editio
     press(&mut app, KeyCode::Esc);
     terminal.backend_mut().resize(31, 12);
     let narrow = screen(&mut terminal, &mut app, &layout);
-    assert!(narrow.contains("Ayah 2 / 7"), "{narrow}");
+    assert!(narrow.contains("1:2 Al-Fatihah"), "{narrow}");
     assert!(!narrow.contains("Reading sources"), "{narrow}");
     assert!(narrow.contains("[?]"), "{narrow}");
     press(&mut app, KeyCode::PageDown);
@@ -185,7 +187,9 @@ fn changes_translation_without_moving_the_ayah_and_reopens_the_bookmarked_editio
     press(&mut app, KeyCode::Enter);
     let error = screen(&mut terminal, &mut app, &layout);
     assert!(error.contains("translation-a (revision 1)"), "{error}");
-    assert!(error.contains("saleh quran install DIR"), "{error}");
+    press(&mut app, KeyCode::End);
+    let recovery = screen(&mut terminal, &mut app, &layout);
+    assert!(recovery.contains("saleh quran install DIR"), "{recovery}");
 
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Esc);
@@ -241,7 +245,9 @@ fn finds_surahs_by_name_and_number_and_jumps_to_an_ayah() {
     press(&mut app, KeyCode::Char('?'));
     let output = screen(&mut terminal, &mut app, &layout);
     assert!(output.contains("Help"), "{output}");
-    assert!(output.contains("g  Go to ayah"), "{output}");
+    press(&mut app, KeyCode::PageDown);
+    let output = screen(&mut terminal, &mut app, &layout);
+    assert!(output.contains("g jumps to a number"), "{output}");
     press(&mut app, KeyCode::Esc);
     assert!(screen(&mut terminal, &mut app, &layout).contains("Ayah 7 / 7"));
 }
@@ -299,4 +305,121 @@ fn bundled_languages_define_the_same_messages_and_variables() {
         variables(include_str!("en.ftl")),
         variables(include_str!("id.ftl"))
     );
+}
+
+#[test]
+fn presents_affordances_at_size_breakpoints_in_both_languages() {
+    let temp = tempdir().unwrap();
+    Library::new(temp.path().to_owned())
+        .install(&fixtures().join("edition"))
+        .unwrap();
+    let layout = VerseLayout::new(false);
+    for language in [Language::En, Language::Id] {
+        let (read, listen, actions, ayahs, reader_position) = match language {
+            Language::En => ("[Read]", "[Listen]", "[Actions]", "Ayahs", "Ayah 1 / 7"),
+            Language::Id => ("[Baca]", "[Dengar]", "[Aksi]", "Daftar ayat", "Ayat 1 / 7"),
+        };
+        let mut app = App::new(temp.path().to_owned(), language, true).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(28, 12)).unwrap();
+        for (width, height) in [
+            (120, 30),
+            (96, 18),
+            (95, 18),
+            (80, 24),
+            (60, 24),
+            (59, 24),
+            (46, 18),
+            (28, 12),
+        ] {
+            terminal.backend_mut().resize(width, height);
+            let home = screen(&mut terminal, &mut app, &layout);
+            assert!(home.contains(read) && home.contains(listen), "{home}");
+            assert_eq!(home.contains("[Menu]"), width < 60, "{home}");
+            assert!(home.contains("> ") && home.contains("›  001"), "{home}");
+            press(&mut app, KeyCode::Enter);
+            let reading = screen(&mut terminal, &mut app, &layout);
+            if width >= 96 && height >= 18 {
+                assert!(
+                    reading.contains(ayahs) && reading.contains("›    1"),
+                    "{reading}"
+                );
+                assert!(!reading.contains(actions), "{reading}");
+            } else {
+                assert!(reading.contains(actions), "{reading}");
+            }
+            if width < 44 {
+                assert!(reading.contains("1:1 Al-Fatihah"), "{reading}");
+            } else {
+                assert!(reading.contains(reader_position), "{reading}");
+            }
+            if width == 28 {
+                press(&mut app, KeyCode::Down);
+                terminal.backend_mut().resize(26, 9);
+                let minimum = screen(&mut terminal, &mut app, &layout);
+                assert!(minimum.contains("28 × 12"), "{minimum}");
+                terminal.backend_mut().resize(28, 12);
+                let restored = screen(&mut terminal, &mut app, &layout);
+                assert!(restored.contains("1:2 Al-Fatihah"), "{restored}");
+            }
+            press(&mut app, KeyCode::Esc);
+        }
+    }
+}
+
+#[test]
+fn clamps_seek_coordinates_and_cancels_a_drag_when_the_session_changes() {
+    use std::time::Duration;
+
+    use ratatui::layout::Rect;
+
+    use super::interaction::{FrameMap, Pointer, SeekBar};
+
+    let bar = SeekBar {
+        area: Rect::new(10, 1, 13, 1),
+        session: 1,
+        duration: Duration::from_secs(12),
+    };
+    let mut map = FrameMap::default();
+    map.area = bar.area;
+    map.seek_bar(bar);
+    let mut pointer = Pointer::default();
+    pointer.start_drag(bar, 14);
+    assert_eq!(pointer.preview(), Some(Duration::from_secs(4)));
+    pointer.drag(1);
+    assert_eq!(pointer.preview(), Some(Duration::ZERO));
+    pointer.drag(80);
+    assert_eq!(pointer.preview(), Some(bar.duration));
+    assert_eq!(pointer.release(90), Some((bar.session, bar.duration)));
+    assert_eq!(pointer.release(90), None);
+
+    pointer.start_drag(bar, 14);
+    let mut replacement = FrameMap::default();
+    replacement.area = map.area;
+    replacement.seek_bar(SeekBar { session: 2, ..bar });
+    pointer.redraw(&map, &replacement);
+    assert_eq!(pointer.release(22), None);
+}
+
+#[test]
+fn rewraps_a_scrolled_text_using_its_current_paragraph_and_offset() {
+    use super::interaction::Scroll;
+
+    let layout = VerseLayout::new(false);
+    let paragraph = "Some words to wrap at two widths without changing the reading position.";
+    let mut scroll = Scroll::default();
+    let anchors = |width| {
+        layout
+            .anchored_lines(paragraph, width, false)
+            .into_iter()
+            .map(|(start, _)| (1, start))
+            .collect::<Vec<_>>()
+    };
+    let narrow = anchors(10);
+    assert_eq!(scroll.visible(narrow.clone(), 2).start, 0);
+    scroll.scroll(4);
+    let expected = narrow[4];
+    let wide = anchors(23);
+    let visible = scroll.visible(wide.clone(), 2);
+    assert!(wide[visible.start] <= expected && expected < wide[visible.start + 1]);
+    assert_eq!(scroll.visible(narrow, 2).start, 4);
 }

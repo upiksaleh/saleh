@@ -93,7 +93,7 @@ impl Installation {
         })
     }
 
-    fn open(&self) -> StoreResult<Reader> {
+    pub(crate) fn open(&self) -> StoreResult<Reader> {
         let unavailable = |reason: &dyn fmt::Display| {
             format!(
                 "cannot open {}/{} (revision {}) at {}: {reason}\nReinstall this edition with `saleh quran install DIR`.",

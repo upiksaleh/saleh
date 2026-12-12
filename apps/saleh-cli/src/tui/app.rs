@@ -1,18 +1,26 @@
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui::widgets::ListState;
-use saleh_reader::{EditionKind, SurahId, Verse};
-use unicode_segmentation::UnicodeSegmentation;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::layout::Position;
+use saleh_reader::EditionKind;
 
 use crate::bookmarks::{Bookmark, Bookmarks, OpenedEdition};
-use crate::editions::{EditionSource, Installation, Library};
+use crate::editions::{EditionSource, Library};
+use crate::playback::{Playback, SeekInfo};
 use crate::profile::StoreResult;
 
-use super::listen::{self, Action, Browser, Screen};
+use super::interaction::{
+    Action, Focus, FrameMap, Layer, ListCursor, Pointer, RowId, Scroll, Target,
+};
+use super::listen::{self, Browser, Choices, Outcome, Screen};
 use super::messages::{Language, Messages};
-use super::render::{edition_details, source_details};
-use crate::playback::Playback;
+use super::reading::{Editions, Home, Reading, edit_input, edition_details, source_details};
+use super::surahs;
+
+pub(super) const MIN_WIDTH: u16 = 28;
+pub(super) const MIN_HEIGHT: u16 = 12;
+const SEEK_STEP: Duration = Duration::from_secs(5);
 
 pub(super) enum Effect {
     None,
@@ -20,831 +28,1124 @@ pub(super) enum Effect {
     Quit,
 }
 
+pub(super) enum Page {
+    Home(Home),
+    Reading(Box<Reading>),
+    Listen(Browser),
+    Bookmarks(Choices<(String, Bookmark)>),
+}
+
+impl Page {
+    fn preferred_focus(&self) -> Focus {
+        match self {
+            Self::Reading(_) => Focus::Text,
+            Self::Listen(browser) if matches!(browser.screen(), Screen::Search(_)) => Focus::Input,
+            _ => Focus::List,
+        }
+    }
+
+    pub fn title(&self) -> &'static str {
+        match self {
+            Self::Home(_) => "library",
+            Self::Reading(_) => "reading",
+            Self::Listen(browser) => browser.screen().title(),
+            Self::Bookmarks(_) => "bookmarks",
+        }
+    }
+}
+
+pub(super) enum Dialog {
+    Menu,
+    ReaderActions,
+    Editions(Editions),
+    Ayahs { cursor: ListCursor, total: u16 },
+    Text(TextDialog),
+    Input(InputDialog),
+    Player,
+}
+
+impl Dialog {
+    fn preferred_focus(&self) -> Option<Focus> {
+        match self {
+            Self::Editions(_) | Self::Ayahs { .. } => Some(Focus::List),
+            Self::Text(_) => Some(Focus::Text),
+            Self::Input(_) => Some(Focus::Input),
+            Self::Player => Some(Focus::Button(Action::Toggle)),
+            _ => None,
+        }
+    }
+}
+
+pub(super) struct TextDialog {
+    pub title: &'static str,
+    pub body: String,
+    pub scroll: Scroll,
+    pub recovery: Option<Action>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum InputKind {
+    Bookmark,
+    Ayah,
+    Time(u64),
+}
+
+pub(super) struct InputDialog {
+    pub kind: InputKind,
+    pub value: String,
+    pub error: Option<String>,
+}
+
+pub(super) struct PlayerView {
+    pub session: u64,
+    pub position: Duration,
+    pub preview: Option<Duration>,
+    pub info: SeekInfo,
+    pub paused: bool,
+    pub streaming: bool,
+    pub title: String,
+}
+
+pub(super) struct View<'a> {
+    pub page: &'a mut Page,
+    pub dialog: Option<&'a mut Dialog>,
+    pub focus: Option<Focus>,
+    pub preferred: Option<Focus>,
+    pub messages: &'a Messages,
+    pub notice: Option<&'a str>,
+    pub offline: bool,
+    pub free_reading: bool,
+    pub player: Option<PlayerView>,
+}
+
 pub(super) struct App {
     profile: PathBuf,
     language: Language,
     offline: bool,
-    playback: Option<Box<Playback>>,
     library: Library,
     bookmarks: Bookmarks,
-    pages: Vec<Page>,
+    pages: Vec<Layer<Page>>,
+    dialogs: Vec<Layer<Dialog>>,
+    download: Option<BackgroundDownload>,
     messages: Messages,
     notice: Option<String>,
+    playback: Option<Box<Playback>>,
+    session: u64,
+    seek_info: SeekInfo,
+    map: FrameMap,
+    pointer: Pointer,
 }
 
-pub(super) enum Page {
-    Home(Home),
-    Listen(Browser),
-    Editions(Editions),
-    Bookmarks(BookmarkList),
-    Reading(Box<Reading>),
-    Text(TextPage),
-}
-
-pub(super) type Shortcut = (&'static str, &'static str);
-
-impl Page {
-    pub(super) fn shortcuts(&self) -> (&'static [Shortcut], &'static [Shortcut]) {
-        match self {
-            Self::Home(home) if home.search.is_some() => (
-                &[
-                    ("Esc", "action-cancel"),
-                    ("Enter", "action-open"),
-                    ("↑↓", "action-move"),
-                ],
-                &[],
-            ),
-            Self::Home(home) if !home.has_surahs() => (
-                &[
-                    ("r", "action-refresh"),
-                    ("l", "recordings"),
-                    ("e", "editions"),
-                    ("b", "bookmarks"),
-                    ("q", "action-quit"),
-                ],
-                &[],
-            ),
-            Self::Home(_) => (
-                &[
-                    ("↑↓", "action-move"),
-                    ("Enter", "action-open"),
-                    ("l", "recordings"),
-                    ("e", "editions"),
-                    ("b", "bookmarks"),
-                    ("q", "action-quit"),
-                ],
-                &[("/", "action-search"), ("r", "action-refresh")],
-            ),
-            Self::Editions(_) => (
-                &[
-                    ("Enter", "action-select"),
-                    ("Esc", "action-back"),
-                    ("↑↓", "action-move"),
-                    ("i", "action-details"),
-                ],
-                &[],
-            ),
-            Self::Bookmarks(_) => (
-                &[
-                    ("Enter", "action-open"),
-                    ("Esc", "action-back"),
-                    ("↑↓", "action-move"),
-                ],
-                &[],
-            ),
-            Self::Reading(reading) => match &reading.input {
-                Some(ReadingInput::Bookmark(_)) => {
-                    (&[("Enter", "action-save"), ("Esc", "action-cancel")], &[])
-                }
-                Some(ReadingInput::Jump(_)) => {
-                    (&[("Enter", "action-jump"), ("Esc", "action-cancel")], &[])
-                }
-                None if reading.bookmark.is_some() => (
-                    &[
-                        ("Esc", "action-back"),
-                        ("a", "sources"),
-                        ("l", "recordings"),
-                        ("m", "action-bookmark"),
-                    ],
-                    &[("y", "action-copy"), ("PgUp/PgDn", "action-scroll")],
-                ),
-                None => (
-                    &[
-                        ("↑↓", "action-ayah"),
-                        ("g", "action-jump"),
-                        ("t", "translation"),
-                        ("Esc", "action-back"),
-                        ("m", "action-bookmark"),
-                        ("a", "sources"),
-                        ("l", "recordings"),
-                    ],
-                    &[("y", "action-copy"), ("PgUp/PgDn", "action-scroll")],
-                ),
-            },
-            Self::Listen(browser) if browser.busy() => (&[("q", "action-quit")], &[]),
-            Self::Listen(browser) => match browser.screen() {
-                Screen::Installed(_) if browser.offline => (
-                    &[
-                        ("Enter", "action-play"),
-                        ("0", "action-from-start"),
-                        ("Esc", "action-back"),
-                    ],
-                    &[("↑↓", "action-move")],
-                ),
-                Screen::Installed(_) => (
-                    &[
-                        ("/", "catalog-search"),
-                        ("Enter", "action-play"),
-                        ("0", "action-from-start"),
-                        ("Esc", "action-back"),
-                    ],
-                    &[("↑↓", "action-move")],
-                ),
-                Screen::Search(_) => (&[("Enter", "action-find"), ("Esc", "action-back")], &[]),
-                Screen::Reciters(_) | Screen::Sets(_) => (
-                    &[
-                        ("Enter", "action-select"),
-                        ("Esc", "action-back"),
-                        ("↑↓", "action-move"),
-                    ],
-                    &[],
-                ),
-                Screen::Surahs { .. } => (
-                    &[
-                        ("Enter", "action-stream"),
-                        ("d", "action-download"),
-                        ("Esc", "action-back"),
-                    ],
-                    &[("0", "action-from-start"), ("↑↓", "action-move")],
-                ),
-            },
-            Self::Text(_) => (&[("Esc", "action-back"), ("↑↓", "action-scroll")], &[]),
-        }
-    }
-
-    pub(super) fn editing(&self) -> bool {
-        match self {
-            Self::Home(home) => home.search.is_some(),
-            Self::Reading(reading) => reading.input.is_some(),
-            Self::Listen(browser) => browser.editing(),
-            _ => false,
-        }
-    }
-
-    pub(super) fn accepts_help(&self) -> bool {
-        !self.editing()
-            && !matches!(self, Self::Text(text) if text.title == "help")
-            && !matches!(self, Self::Listen(browser) if browser.busy())
-    }
-}
-
-pub(super) struct Home {
-    pub editions: Vec<Installation>,
-    surahs: Vec<SurahId>,
-    search: Option<SurahSearch>,
-    pub cursor: ListState,
-}
-
-struct SurahSearch {
-    query: String,
-    original: SurahId,
-}
-
-impl Home {
-    fn load(library: &Library, previous: Option<SurahId>) -> StoreResult<Self> {
-        let editions = library.installations(true)?;
-        let surahs: Vec<_> = editions
-            .iter()
-            .find(|edition| edition.kind == EditionKind::ArabicText && edition.has_files())
-            .into_iter()
-            .flat_map(|arabic| arabic.first_surah..=arabic.last_surah)
-            .filter_map(|number| SurahId::try_from(u16::from(number)).ok())
-            .collect();
-        let selected = surahs.iter().position(|id| Some(*id) == previous);
-        let cursor = ListState::default().with_selected(selected.or(first_index(&surahs)));
-        Ok(Self {
-            editions,
-            surahs,
-            search: None,
-            cursor,
-        })
-    }
-
-    pub(super) fn has_surahs(&self) -> bool {
-        !self.surahs.is_empty()
-    }
-
-    pub(super) fn query(&self) -> Option<&str> {
-        self.search.as_ref().map(|s| s.query.as_str())
-    }
-
-    pub(super) fn visible_surahs(&self) -> impl Iterator<Item = SurahId> + '_ {
-        let query = search_key(self.query().unwrap_or_default());
-        let number = query.parse::<u8>().ok();
-        self.surahs.iter().copied().filter(move |surah| {
-            number.map_or_else(
-                || query.is_empty() || search_key(super::surahs::name(*surah)).contains(&query),
-                |number| surah.number() == number,
-            )
-        })
-    }
-
-    fn selected(&self) -> Option<SurahId> {
-        self.visible_surahs().nth(self.cursor.selected()?)
-    }
-
-    fn reselect(&mut self, previous: Option<SurahId>) {
-        let selected = self
-            .visible_surahs()
-            .position(|id| Some(id) == previous)
-            .or_else(|| self.visible_surahs().next().map(|_| 0));
-        self.cursor.select(selected);
-    }
-
-    fn on_search(&mut self, code: KeyCode) {
-        let previous = self.selected();
-        let search = self.search.as_mut().expect("surah search is open");
-        match code {
-            KeyCode::Esc => {
-                let original = search.original;
-                self.close_search(original);
-            }
-            code if edit_input(&mut search.query, code) => self.reselect(previous),
-            code => self.move_cursor(code),
-        }
-    }
-
-    fn close_search(&mut self, selected: SurahId) {
-        self.search = None;
-        self.reselect(Some(selected));
-    }
-
-    fn move_cursor(&mut self, code: KeyCode) {
-        let count = self.visible_surahs().count();
-        move_cursor(&mut self.cursor, count, code);
-    }
-}
-
-fn search_key(text: &str) -> String {
-    text.chars()
-        .filter(|ch| ch.is_alphanumeric())
-        .map(|ch| ch.to_ascii_lowercase())
-        .collect()
-}
-
-pub(super) struct Editions {
-    // An empty choice clears the active translation.
-    pub choices: Vec<Option<Installation>>,
-    pub cursor: ListState,
-    pub translations_only: bool,
-}
-
-impl Editions {
-    fn load(library: &Library, translations_only: bool) -> StoreResult<Self> {
-        let (arabic, translations): (Vec<_>, Vec<_>) = library
-            .installations(false)?
-            .into_iter()
-            .partition(|edition| edition.kind == EditionKind::ArabicText);
-        let mut choices = Vec::new();
-        if !translations_only {
-            choices.extend(arabic.into_iter().map(Some));
-        }
-        if !translations.is_empty() {
-            choices.push(None);
-            choices.extend(translations.into_iter().map(Some));
-        }
-        let selected = choices
-            .iter()
-            .position(|choice| choice.as_ref().is_some_and(|edition| edition.active));
-        let cursor = ListState::default().with_selected(selected.or(first_index(&choices)));
-        Ok(Self {
-            choices,
-            cursor,
-            translations_only,
-        })
-    }
-}
-
-pub(super) struct BookmarkList {
-    pub items: Vec<(String, Bookmark)>,
-    pub cursor: ListState,
-}
-
-pub(super) struct Reading {
-    pub arabic: OpenedEdition,
-    pub translation: Option<OpenedEdition>,
-    pub translation_error: Option<String>,
-    pub surah: SurahId,
-    pub ayah: u16,
-    pub bookmark: Option<String>,
-    pub input: Option<ReadingInput>,
-    pub scroll: Scroll,
-}
-
-pub(super) enum ReadingInput {
-    Bookmark(String),
-    Jump(String),
-}
-
-impl Reading {
-    pub(super) fn total(&self) -> u16 {
-        self.arabic
-            .reader
-            .edition()
-            .numbering
-            .verse_count(self.surah)
-    }
-
-    pub(super) fn verse(&self) -> &Verse {
-        let verses = self
-            .arabic
-            .reader
-            .surah(self.surah)
-            .expect("the reader contains the open surah")
-            .verses();
-        &verses[usize::from(self.ayah - 1)]
-    }
-
-    pub(super) fn translated(&self) -> Option<(&OpenedEdition, &Verse)> {
-        let edition = self.translation.as_ref()?;
-        let verse = edition.reader.verse(self.verse().reference()).ok()?;
-        Some((edition, verse))
-    }
-
-    fn move_ayah(&mut self, key: KeyCode) {
-        let ayah = match key {
-            KeyCode::Up | KeyCode::Left => self.ayah.saturating_sub(1).max(1),
-            KeyCode::Down | KeyCode::Right => (self.ayah + 1).min(self.total()),
-            KeyCode::Home => 1,
-            KeyCode::End => self.total(),
-            _ => return,
-        };
-        self.set_ayah(ayah);
-    }
-
-    fn set_ayah(&mut self, ayah: u16) {
-        if self.ayah != ayah {
-            self.ayah = ayah;
-            self.scroll.offset = 0;
-        }
-    }
-}
-
-pub(super) struct TextPage {
-    pub title: &'static str,
-    pub body: String,
-    pub scroll: Scroll,
-}
-
-fn text_page(title: &'static str, body: String) -> Page {
-    Page::Text(TextPage {
-        title,
-        body,
-        scroll: Scroll::default(),
-    })
-}
-
-#[derive(Default)]
-pub(super) struct Scroll {
-    pub offset: usize,
-    pub height: usize,
-}
-
-impl Scroll {
-    fn move_page(&mut self, key: KeyCode) {
-        self.offset = match key {
-            KeyCode::PageUp => self.offset.saturating_sub(self.height.max(1)),
-            KeyCode::PageDown => self.offset.saturating_add(self.height.max(1)),
-            _ => self.offset,
-        };
-    }
-
-    fn move_in_text(&mut self, key: KeyCode) {
-        match key {
-            KeyCode::Up => self.offset = self.offset.saturating_sub(1),
-            KeyCode::Down => self.offset = self.offset.saturating_add(1),
-            KeyCode::Home => self.offset = 0,
-            KeyCode::End => self.offset = usize::MAX,
-            _ => self.move_page(key),
-        }
-    }
+struct BackgroundDownload {
+    browser: Browser,
+    failure: Option<String>,
 }
 
 impl App {
     pub(super) fn new(profile: PathBuf, language: Language, offline: bool) -> StoreResult<Self> {
         let bookmarks = Bookmarks::new(&profile);
         let library = Library::new(profile.clone());
-        let home = Home::load(&library, None)?;
+        let home = Home::load(&library)?;
         Ok(Self {
-            library,
-            bookmarks,
-            messages: Messages::new(language),
             profile,
             language,
             offline,
-            playback: None,
-            pages: vec![Page::Home(home)],
+            library,
+            bookmarks,
+            pages: vec![Layer::new(Page::Home(home))],
+            dialogs: Vec::new(),
+            download: None,
+            messages: Messages::new(language),
             notice: None,
+            playback: None,
+            session: 0,
+            seek_info: SeekInfo::default(),
+            map: FrameMap::default(),
+            pointer: Pointer::default(),
         })
     }
 
-    pub(super) fn view(&mut self) -> (&mut Page, &Messages, Option<&str>) {
-        (
-            self.pages.last_mut().expect("the library page stays open"),
-            &self.messages,
-            self.notice.as_deref(),
-        )
+    fn current(&self) -> &Layer<Page> {
+        self.pages.last().expect("the library page stays open")
     }
 
-    pub(super) fn on_key(&mut self, key: KeyEvent) -> Effect {
-        self.notice = None;
-        match self.apply_key(key) {
-            Ok(effect) => effect,
-            Err(error) => {
-                self.pages.push(text_page("error", error.to_string()));
-                Effect::None
-            }
+    fn page_mut(&mut self) -> &mut Page {
+        &mut self
+            .pages
+            .last_mut()
+            .expect("the library page stays open")
+            .content
+    }
+
+    fn requested_focus(&self) -> Option<Focus> {
+        if let Some(dialog) = self.dialogs.last() {
+            dialog.focus
+        } else if let Page::Listen(browser) = &self.current().content {
+            browser.focus()
+        } else {
+            self.current().focus
         }
     }
 
-    pub fn ticking(&self) -> bool {
-        self.playback.is_some() || matches!(self.pages.last(), Some(Page::Listen(b)) if b.busy())
+    fn preferred_focus(&self) -> Option<Focus> {
+        match self.dialogs.last() {
+            Some(dialog) => dialog.content.preferred_focus(),
+            None => Some(self.current().content.preferred_focus()),
+        }
     }
 
-    pub fn stop(&mut self) -> StoreResult<()> {
+    fn focus(&self) -> Option<Focus> {
+        let requested = self.requested_focus();
+        let preferred = self.preferred_focus();
+        if self.map.area.is_empty() {
+            requested.or(preferred)
+        } else {
+            self.map.focus(requested, preferred)
+        }
+    }
+
+    fn set_focus(&mut self, focus: Focus) {
+        if let Some(dialog) = self.dialogs.last_mut() {
+            dialog.focus = Some(focus);
+        } else if let Page::Listen(browser) = self.page_mut() {
+            browser.set_focus(focus);
+        } else {
+            self.pages
+                .last_mut()
+                .expect("the library page stays open")
+                .focus = Some(focus);
+        }
+    }
+
+    pub(super) fn view(&mut self) -> View<'_> {
+        let focus = self.requested_focus();
+        let preferred = self.preferred_focus();
+        let free_reading = self.free_reading();
+        let player = self.playback.as_ref().map(|p| PlayerView {
+            session: self.session,
+            position: p.position,
+            preview: self.pointer.preview(),
+            info: self.seek_info,
+            paused: p.paused,
+            streaming: p.streaming,
+            title: format!("{} · {}", surahs::name(p.surah), p.reciter),
+        });
+        View {
+            page: &mut self
+                .pages
+                .last_mut()
+                .expect("the library page stays open")
+                .content,
+            dialog: self.dialogs.last_mut().map(|d| &mut d.content),
+            focus,
+            preferred,
+            messages: &self.messages,
+            notice: self
+                .notice
+                .as_deref()
+                .or_else(|| self.download.as_ref()?.browser.status.as_deref()),
+            offline: self.offline,
+            free_reading,
+            player,
+        }
+    }
+
+    pub(super) fn set_frame(&mut self, map: FrameMap) {
+        self.pointer.redraw(&self.map, &map);
+        self.map = map;
+    }
+
+    pub(super) fn frame_size(&self) -> (u16, u16) {
+        (self.map.area.width, self.map.area.height)
+    }
+
+    pub(super) fn invalidate_frame(&mut self) {
+        self.map = FrameMap::default();
+        self.pointer.cancel();
+    }
+
+    fn open_dialog(&mut self, dialog: Dialog) {
+        self.dialogs.push(Layer::new(dialog));
+        self.invalidate_frame();
+    }
+
+    fn close_dialog(&mut self) {
+        self.dialogs.pop();
+        self.invalidate_frame();
+    }
+
+    fn text_dialog(&mut self, title: &'static str, body: String, recovery: Option<Action>) {
+        self.open_dialog(Dialog::Text(TextDialog {
+            title,
+            body,
+            recovery,
+            scroll: Scroll::default(),
+        }));
+    }
+
+    fn input_dialog(&mut self, kind: InputKind) {
+        self.open_dialog(Dialog::Input(InputDialog {
+            kind,
+            value: String::new(),
+            error: None,
+        }));
+    }
+
+    fn error(&mut self, error: Box<dyn std::error::Error>) -> Effect {
+        self.text_dialog("error", error.to_string(), None);
+        Effect::None
+    }
+
+    pub(super) fn ticking(&self) -> bool {
+        self.playback.is_some()
+            || self.busy()
+            || self.download.as_ref().is_some_and(|d| d.browser.busy())
+    }
+
+    pub(super) fn stop(&mut self) -> StoreResult<()> {
         listen::stop(&mut self.playback)
     }
 
-    pub fn tick(&mut self) {
+    pub(super) fn tick(&mut self) {
         if let Some(player) = &mut self.playback {
             match player.poll() {
-                Ok(true) => {
-                    self.playback = None;
-                    self.notice = Some(self.messages.text("audio-finished").into_owned());
-                }
-                Ok(false) => (),
+                Ok(false) => self.seek_info = player.seek_info().unwrap_or_default(),
+                Ok(true) => self.finish_playback(self.messages.text("audio-finished").into_owned()),
+                Err(error) => self.finish_playback(error.to_string()),
+            }
+        }
+        if let Some(Layer {
+            content: Page::Listen(browser),
+            ..
+        }) = self.pages.last_mut()
+        {
+            let was_busy = browser.busy();
+            let outcome = browser.poll(&self.messages);
+            if was_busy && !browser.busy() {
+                self.invalidate_frame();
+            }
+            match outcome {
+                Ok(outcome) => self.listen_outcome(outcome),
                 Err(error) => {
-                    self.playback = None;
-                    self.notice = Some(error.to_string());
+                    self.error(error);
                 }
             }
         }
-        if let Some(Page::Listen(browser)) = self.pages.last_mut() {
-            match browser.poll(&self.messages) {
-                Ok(action) => self.listen_action(action),
-                Err(error) => self.pages.push(text_page("error", error.to_string())),
+        if let Some(download) = &mut self.download {
+            let failure = match download.browser.poll(&self.messages) {
+                Ok(Outcome::Failed(error, _)) => Some(error),
+                Err(error) => Some(error.to_string()),
+                _ => None,
+            };
+            if failure.is_some() {
+                download.failure = failure;
+                download.browser.status = Some(self.messages.text("download-failed").into_owned());
             }
         }
     }
 
-    fn listen_action(&mut self, action: Action) {
-        match action {
-            Action::Stay => (),
-            Action::Close => {
+    fn finish_playback(&mut self, notice: String) {
+        self.playback = None;
+        self.seek_info = SeekInfo::default();
+        if let Some(index) = self.dialogs.iter().position(|d| {
+            matches!(
+                d.content,
+                Dialog::Player
+                    | Dialog::Input(InputDialog {
+                        kind: InputKind::Time(_),
+                        ..
+                    })
+            )
+        }) {
+            self.dialogs.truncate(index);
+        }
+        self.notice = Some(notice);
+        self.invalidate_frame();
+    }
+
+    fn listen_outcome(&mut self, outcome: Outcome) {
+        match outcome {
+            Outcome::Stay => (),
+            Outcome::Close => {
                 self.pages.pop();
+                self.invalidate_frame();
             }
-            Action::Playing(player) => {
+            Outcome::Playing(mut player) => {
                 self.pages.pop();
+                self.session = self.session.wrapping_add(1);
+                self.seek_info = player.seek_info().unwrap_or_default();
                 if !player.resumable {
                     self.notice = Some(self.messages.text("audio-no-revision").into_owned());
                 }
                 self.playback = Some(player);
+                self.invalidate_frame();
+            }
+            Outcome::Failed(message, recovery) => self.text_dialog("error", message, recovery),
+        }
+    }
+
+    pub(super) fn on_mouse(&mut self, event: MouseEvent, now: Instant) -> Effect {
+        if event.modifiers.contains(KeyModifiers::SHIFT) {
+            self.pointer.cancel();
+            return Effect::None;
+        }
+        let pos = Position::new(event.column, event.row);
+        let result = match event.kind {
+            MouseEventKind::Down(MouseButton::Left) => match self.map.hit(pos).cloned() {
+                Some(Target::Row(row)) => {
+                    if self.select_row(&row) {
+                        self.pointer.row_down(row, pos.y);
+                        self.set_focus(Focus::List);
+                    }
+                    Ok(())
+                }
+                Some(Target::Control(Focus::Button(action))) => return self.dispatch(action),
+                Some(Target::Control(focus)) => {
+                    self.pointer.cancel();
+                    self.set_focus(focus);
+                    Ok(())
+                }
+                Some(Target::Seek(bar)) => {
+                    self.set_focus(Focus::Seek);
+                    self.pointer.start_drag(bar, pos.x);
+                    Ok(())
+                }
+                None => {
+                    self.pointer.cancel();
+                    Ok(())
+                }
+            },
+            MouseEventKind::Drag(MouseButton::Left) => {
+                self.pointer.drag(pos.x);
+                Ok(())
+            }
+            MouseEventKind::Up(MouseButton::Left) => {
+                if let Some((session, offset)) = self.pointer.release(pos.x) {
+                    self.seek(session, offset)
+                } else if self.pointer.row_up(self.map.hit(pos), pos.y, now) {
+                    return self.dispatch(Action::Primary);
+                } else {
+                    Ok(())
+                }
+            }
+            MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
+                self.pointer.cancel();
+                if let Some(panel) = self.map.panel_at(pos) {
+                    let delta = if event.kind == MouseEventKind::ScrollDown {
+                        3
+                    } else {
+                        -3
+                    };
+                    self.scroll(panel, delta);
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        };
+        match result {
+            Ok(()) => Effect::None,
+            Err(error) => self.error(error),
+        }
+    }
+
+    fn select_row(&mut self, row: &RowId) -> bool {
+        if let Some(dialog) = self.dialogs.last_mut() {
+            return match (&mut dialog.content, row) {
+                (Dialog::Editions(editions), RowId::Edition(id)) => editions
+                    .choices
+                    .select(|entry| entry.as_ref().map(|edition| edition.installation_id) == *id),
+                (Dialog::Ayahs { cursor, total }, RowId::Ayah(ayah))
+                    if (1..=*total).contains(ayah) =>
+                {
+                    cursor.select(Some(usize::from(*ayah - 1)));
+                    true
+                }
+                _ => false,
+            };
+        }
+        match (self.page_mut(), row) {
+            (Page::Home(home), RowId::Surah(surah)) => home.select(*surah),
+            (Page::Reading(reading), RowId::Ayah(ayah)) => {
+                reading.set_ayah(*ayah);
+                true
+            }
+            (Page::Bookmarks(rows), RowId::Bookmark(name)) => rows.select(|(n, _)| n == name),
+            (Page::Listen(browser), _) if !browser.busy() => browser.screen_mut().select(row),
+            _ => false,
+        }
+    }
+
+    fn scroll(&mut self, panel: Focus, delta: isize) {
+        if let Some(dialog) = self.dialogs.last_mut() {
+            match (&mut dialog.content, panel) {
+                (Dialog::Editions(editions), Focus::List) => editions.choices.scroll(delta),
+                (Dialog::Ayahs { cursor, total }, Focus::List) => {
+                    cursor.scroll(usize::from(*total), delta)
+                }
+                (Dialog::Text(text), Focus::Text) => text.scroll.scroll(delta),
+                _ => (),
+            }
+        } else {
+            match (self.page_mut(), panel) {
+                (Page::Home(home), Focus::List) => home.scroll(delta),
+                (Page::Reading(reading), Focus::List) => {
+                    let total = reading.total();
+                    reading.ayahs.scroll(usize::from(total), delta);
+                }
+                (Page::Reading(reading), Focus::Text) => reading.scroll.scroll(delta),
+                (Page::Bookmarks(rows), Focus::List) => rows.scroll(delta),
+                (Page::Listen(browser), Focus::List) => browser.screen_mut().scroll(delta),
+                _ => (),
             }
         }
     }
 
-    pub(super) fn offline(&self) -> bool {
-        self.offline
-    }
-
-    pub fn player_status(&self) -> Option<(String, &str, &str)> {
-        let p = self.playback.as_ref()?;
-        let state = self.messages.text(if p.paused {
-            "audio-paused"
-        } else {
-            "audio-playing"
-        });
-        let source = self.messages.text(if p.streaming {
-            "audio-stream"
-        } else {
-            "audio-local"
-        });
-        let seconds = p.position.as_secs();
-        let status = format!("{state} {}:{:02} · {source}", seconds / 60, seconds % 60);
-        Some((status, &p.reciter, &p.source))
-    }
-
-    fn apply_key(&mut self, key: KeyEvent) -> StoreResult<Effect> {
+    pub(super) fn on_key(&mut self, key: KeyEvent) -> Effect {
         if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
-            return Ok(Effect::Quit);
+            return Effect::Quit;
         }
         if key
             .modifiers
             .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER)
         {
-            return Ok(Effect::None);
+            return Effect::None;
         }
-        match self.pages.last_mut() {
-            Some(Page::Home(home)) if home.search.is_some() => {
-                if key.code == KeyCode::Enter {
-                    if let Some(surah) = home.selected() {
-                        let page = open_surah(&self.library, surah)?;
-                        home.close_search(surah);
-                        self.pages.push(page);
-                    }
-                } else {
-                    home.on_search(key.code);
+        let was_dragging = self.pointer.dragging();
+        self.pointer.cancel();
+        if !self.map.area.is_empty()
+            && (self.map.area.width < MIN_WIDTH || self.map.area.height < MIN_HEIGHT)
+        {
+            return if key.code == KeyCode::Char('q') {
+                Effect::Quit
+            } else {
+                Effect::None
+            };
+        }
+        let code = key.code;
+        let focus = self.focus();
+        match code {
+            KeyCode::Esc if was_dragging => return Effect::None,
+            KeyCode::Esc => return self.dispatch(Action::Back),
+            KeyCode::Tab | KeyCode::BackTab => {
+                let reverse =
+                    code == KeyCode::BackTab || key.modifiers.contains(KeyModifiers::SHIFT);
+                if let Some(next) = self.map.tab(focus, reverse) {
+                    self.set_focus(next);
                 }
-                return Ok(Effect::None);
+                return Effect::None;
             }
-            Some(Page::Reading(reading)) if reading.input.is_some() => {
-                self.notice = edit_reading(reading, &self.bookmarks, &self.messages, key.code)?;
-                return Ok(Effect::None);
+            KeyCode::Enter => {
+                return match focus {
+                    Some(Focus::Button(action)) => self.dispatch(action),
+                    Some(Focus::List | Focus::Input) => self.dispatch(Action::Primary),
+                    Some(Focus::Seek) => self.dispatch(Action::Time),
+                    _ => Effect::None,
+                };
             }
             _ => (),
         }
-        let typing_query = matches!(self.pages.last(), Some(Page::Listen(b)) if b.editing());
-        if !typing_query {
-            match key.code {
-                KeyCode::Char('q') => return Ok(Effect::Quit),
-                KeyCode::Char(' ') => {
-                    if let Some(player) = &mut self.playback {
-                        player.pause(!player.paused)?;
-                    }
-                    return Ok(Effect::None);
+        if focus == Some(Focus::Input) {
+            self.type_input(code);
+            return Effect::None;
+        }
+        if focus == Some(Focus::Seek) && matches!(code, KeyCode::Left | KeyCode::Right) {
+            return match self.seek_relative(code == KeyCode::Right) {
+                Ok(()) => Effect::None,
+                Err(error) => self.error(error),
+            };
+        }
+        if let Some(action) = self.shortcut(code) {
+            return self.dispatch(action);
+        }
+        self.navigate(code, focus);
+        Effect::None
+    }
+
+    fn type_input(&mut self, code: KeyCode) {
+        if let Some(Layer {
+            content: Dialog::Input(input),
+            ..
+        }) = self.dialogs.last_mut()
+        {
+            if edit_input(&mut input.value, code) {
+                input.error = None;
+            }
+            return;
+        }
+        match self.page_mut() {
+            Page::Home(home) => home.edit_search(code),
+            Page::Listen(browser) if !browser.busy() => {
+                if let Screen::Search(query) = browser.screen_mut() {
+                    edit_input(query, code);
                 }
+            }
+            _ => (),
+        }
+    }
+
+    fn shortcut(&self, key: KeyCode) -> Option<Action> {
+        if let Some(dialog) = self.dialogs.last() {
+            return match (&dialog.content, key) {
+                (Dialog::Input(_), _) => None,
+                (_, KeyCode::Char('q')) => Some(Action::Quit),
+                (Dialog::Editions(_), KeyCode::Char('i')) => Some(Action::Details),
+                (Dialog::Ayahs { .. }, KeyCode::Char('g')) => Some(Action::Jump),
+                (Dialog::Player, KeyCode::Char(' ')) => Some(Action::Toggle),
+                (Dialog::Player, KeyCode::Char('i')) => Some(Action::Credit),
+                _ => None,
+            };
+        }
+        match (&self.current().content, key) {
+            (_, KeyCode::Char('q')) => Some(Action::Quit),
+            (_, KeyCode::Char(' ')) if self.playback.is_some() => Some(Action::Toggle),
+            (_, KeyCode::Char('?')) => Some(Action::Help),
+            (_, KeyCode::Char('p')) if self.playback.is_some() => Some(Action::Player),
+            (_, KeyCode::Char('l')) => Some(Action::Listen),
+            (_, KeyCode::Char('b')) => Some(Action::Bookmarks),
+            (_, KeyCode::Char('i'))
+                if self.playback.is_some()
+                    && !matches!(&self.current().content, Page::Listen(_)) =>
+            {
+                Some(Action::Credit)
+            }
+            (Page::Home(_), KeyCode::Char('/')) => Some(Action::Filter),
+            (Page::Home(_), KeyCode::Char('e')) => Some(Action::Editions),
+            (Page::Home(_), KeyCode::Char('r')) => Some(Action::Refresh),
+            (Page::Reading(_), KeyCode::Char('g')) => Some(Action::Jump),
+            (Page::Reading(_), KeyCode::Char('t')) => Some(Action::Translations),
+            (Page::Reading(_), KeyCode::Char('m')) => Some(Action::Bookmark),
+            (Page::Reading(_), KeyCode::Char('a')) => Some(Action::Sources),
+            (Page::Reading(_), KeyCode::Char('y')) => Some(Action::Copy),
+            (Page::Listen(_), KeyCode::Char('/')) => Some(Action::Catalog),
+            (Page::Listen(_), KeyCode::Char('0')) => Some(Action::Restart),
+            (Page::Listen(_), KeyCode::Char('d')) => Some(Action::Download),
+            (Page::Listen(_) | Page::Bookmarks(_), KeyCode::Char('i')) => Some(Action::Details),
+            _ => None,
+        }
+    }
+
+    fn navigate(&mut self, key: KeyCode, focus: Option<Focus>) {
+        if let Some(dialog) = self.dialogs.last_mut() {
+            match (&mut dialog.content, focus) {
+                (Dialog::Editions(editions), Some(Focus::List)) => editions.choices.navigate(key),
+                (Dialog::Ayahs { cursor, total }, Some(Focus::List)) => {
+                    cursor.navigate(usize::from(*total), key)
+                }
+                (Dialog::Text(text), Some(Focus::Text)) => text.scroll.navigate(key, true),
                 _ => (),
             }
+            return;
         }
-        let page = self.pages.last().expect("the library page stays open");
-        if key.code == KeyCode::Char('?') && page.accepts_help() {
-            let (primary, more) = page.shortcuts();
-            let mut help: Vec<_> = primary
-                .iter()
-                .chain(more)
-                .map(|(key, label)| format!("{key}  {}", self.messages.text(label)))
-                .collect();
-            if self.playback.is_some() {
-                help.push(self.messages.text("keys-player").into_owned());
-                if matches!(page, Page::Home(_) | Page::Reading(_)) {
-                    help.push(format!("i  {}", self.messages.text("audio-source")));
-                }
+        match (self.page_mut(), focus) {
+            (Page::Home(home), Some(Focus::List)) => home.navigate(key),
+            (Page::Reading(reading), Some(Focus::List | Focus::Text)) => {
+                reading.scroll.navigate(key, reading.bookmark.is_some());
+                reading.move_ayah(key);
             }
-            self.pages.push(text_page("help", help.join("\n")));
-            return Ok(Effect::None);
-        }
-        if let Some(Page::Listen(browser)) = self.pages.last_mut() {
-            let action = browser.key(key.code, &self.messages, &mut self.playback)?;
-            self.listen_action(action);
-            return Ok(Effect::None);
-        }
-        if matches!(self.pages.last(), Some(Page::Reading(_) | Page::Home(_))) {
-            if key.code == KeyCode::Char('l') {
-                let preferred = match self.pages.last() {
-                    Some(Page::Reading(reading)) => Some(reading.surah),
-                    Some(Page::Home(home)) => home.selected(),
-                    _ => None,
-                };
-                self.pages.push(Page::Listen(Browser::new(
-                    &self.profile,
-                    self.language,
-                    self.offline,
-                    preferred,
-                )?));
-                return Ok(Effect::None);
-            }
-            if key.code == KeyCode::Char('i') {
-                if let Some(p) = &self.playback {
-                    self.pages.push(text_page(
-                        "audio-source",
-                        format!("{}\n{}\n{}", p.reciter, p.source, p.attribution),
-                    ));
-                    return Ok(Effect::None);
-                }
-            }
-        }
-        match key.code {
-            KeyCode::Esc if self.pages.len() == 1 => return Ok(Effect::Quit),
-            KeyCode::Esc => {
-                self.pages.pop();
-                self.refresh_home()?;
-                return Ok(Effect::None);
+            (Page::Bookmarks(rows), Some(Focus::List)) => rows.navigate(key),
+            (Page::Listen(browser), Some(Focus::List)) if !browser.busy() => {
+                browser.screen_mut().navigate(key);
             }
             _ => (),
         }
+    }
 
-        let page = self.pages.last_mut().expect("the library page stays open");
-        let next = match page {
-            Page::Home(home) => match key.code {
-                KeyCode::Char('/') => {
-                    home.search = home.selected().map(|original| SurahSearch {
-                        query: String::new(),
-                        original,
-                    });
-                    None
-                }
-                KeyCode::Char('e') => Some(Page::Editions(Editions::load(&self.library, false)?)),
-                KeyCode::Char('b') => {
-                    let items = self.bookmarks.list()?;
-                    let cursor = ListState::default().with_selected(first_index(&items));
-                    Some(Page::Bookmarks(BookmarkList { items, cursor }))
-                }
-                KeyCode::Char('r') => {
-                    *home = Home::load(&self.library, home.selected())?;
-                    None
-                }
-                KeyCode::Enter => home
-                    .selected()
-                    .map(|id| open_surah(&self.library, id))
-                    .transpose()?,
-                code => {
-                    home.move_cursor(code);
-                    None
-                }
-            },
-            Page::Editions(editions) => match key.code {
-                KeyCode::Enter => {
-                    if let Some(index) = editions.cursor.selected() {
-                        let id = editions.choices[index]
-                            .as_ref()
-                            .map(|edition| edition.installation_id);
-                        self.choose_edition(id)?;
+    fn dispatch(&mut self, action: Action) -> Effect {
+        self.pointer.cancel();
+        self.notice = None;
+        match self.activate(action) {
+            Ok(effect) => effect,
+            Err(error) => self.error(error),
+        }
+    }
+
+    fn activate(&mut self, action: Action) -> StoreResult<Effect> {
+        if matches!(
+            self.dialogs.last().map(|d| &d.content),
+            Some(Dialog::Menu | Dialog::ReaderActions)
+        ) && !matches!(action, Action::Back | Action::Quit)
+        {
+            self.close_dialog();
+        }
+        if matches!(self.dialogs.last().map(|d| &d.content),
+            Some(Dialog::Text(text)) if text.recovery == Some(action))
+        {
+            self.close_dialog();
+        }
+        match action {
+            Action::Quit => return Ok(Effect::Quit),
+            Action::Back => return self.back(),
+            Action::Primary => self.primary()?,
+            Action::Menu => self.open_dialog(Dialog::Menu),
+            Action::ReaderActions => self.open_dialog(Dialog::ReaderActions),
+            Action::Library => self.go_to_library(),
+            Action::Bookmarks => self.show_bookmarks()?,
+            Action::Listen | Action::ListenToSelection => self.show_listen()?,
+            Action::Help => self.help(),
+            Action::Filter => {
+                let focus = self.requested_focus();
+                if let Page::Home(home) = self.page_mut() {
+                    if home.has_surahs() {
+                        home.start_search(focus);
+                        self.set_focus(Focus::Input);
+                        self.invalidate_frame();
                     }
-                    None
                 }
-                KeyCode::Char('i') => editions
-                    .cursor
-                    .selected()
-                    .and_then(|index| editions.choices[index].as_ref())
-                    .map(|edition| text_page("details", edition_details(&self.messages, edition))),
-                code => {
-                    move_cursor(&mut editions.cursor, editions.choices.len(), code);
-                    None
-                }
-            },
-            Page::Bookmarks(bookmarks) => match key.code {
-                KeyCode::Enter => bookmarks
-                    .cursor
-                    .selected()
-                    .map(|index| open_bookmark(&self.bookmarks, &bookmarks.items[index].0))
-                    .transpose()?,
-                code => {
-                    move_cursor(&mut bookmarks.cursor, bookmarks.items.len(), code);
-                    None
-                }
-            },
-            Page::Reading(reading) => match key.code {
-                KeyCode::Char('t') if reading.bookmark.is_none() => {
-                    Some(Page::Editions(Editions::load(&self.library, true)?))
-                }
-                KeyCode::Char('a') => Some(text_page(
-                    "sources",
-                    source_details(&self.messages, reading),
-                )),
-                KeyCode::Char('m') => {
-                    reading.input = Some(ReadingInput::Bookmark(String::new()));
-                    None
-                }
-                KeyCode::Char('g') if reading.bookmark.is_none() => {
-                    reading.input = Some(ReadingInput::Jump(String::new()));
-                    None
-                }
-                KeyCode::Char('y') => {
-                    self.notice = Some(self.messages.text("copy-sent").into_owned());
-                    return Ok(Effect::Copy(reading.verse().text().to_owned()));
-                }
-                code => {
-                    reading.scroll.move_page(code);
-                    if reading.bookmark.is_none() {
-                        reading.move_ayah(code);
-                    }
-                    None
-                }
-            },
-            Page::Listen(_) => unreachable!("recording keys handled above"),
-            Page::Text(text) => {
-                text.scroll.move_in_text(key.code);
-                None
             }
-        };
-        self.pages.extend(next);
+            Action::Refresh => self.refresh_home()?,
+            Action::Editions => {
+                self.open_dialog(Dialog::Editions(Editions::load(&self.library, false)?))
+            }
+            Action::Translations => {
+                if self.free_reading() {
+                    self.open_dialog(Dialog::Editions(Editions::load(&self.library, true)?));
+                }
+            }
+            Action::Ayahs => {
+                if let Page::Reading(reading) = &self.current().content {
+                    let cursor = ListCursor::new(Some(usize::from(reading.ayah - 1)));
+                    self.open_dialog(Dialog::Ayahs {
+                        cursor,
+                        total: reading.total(),
+                    });
+                }
+            }
+            Action::Jump if self.free_reading() => self.input_dialog(InputKind::Ayah),
+            Action::Jump => (),
+            Action::Previous | Action::Next => {
+                if let Page::Reading(reading) = self.page_mut() {
+                    reading.move_ayah(if action == Action::Next {
+                        KeyCode::Down
+                    } else {
+                        KeyCode::Up
+                    });
+                }
+            }
+            Action::Bookmark => self.input_dialog(InputKind::Bookmark),
+            Action::Sources => {
+                if let Page::Reading(reading) = &self.current().content {
+                    self.text_dialog("sources", source_details(&self.messages, reading), None);
+                }
+            }
+            Action::Copy => {
+                if let Page::Reading(reading) = &self.current().content {
+                    let text = reading.verse().text().to_owned();
+                    self.notice = Some(self.messages.text("copy-sent").into_owned());
+                    return Ok(Effect::Copy(text));
+                }
+            }
+            Action::Details => self.details(),
+            Action::Catalog | Action::Restart | Action::Download => self.browser_action(action)?,
+            Action::Player => {
+                if self.playback.is_some() {
+                    self.open_dialog(Dialog::Player);
+                }
+            }
+            Action::Toggle => {
+                if let Some(player) = &mut self.playback {
+                    player.pause(!player.paused)?;
+                }
+            }
+            Action::Time => {
+                if self.seek_limit().is_some() {
+                    self.input_dialog(InputKind::Time(self.session));
+                }
+            }
+            Action::Credit => {
+                if let Some(p) = &self.playback {
+                    self.text_dialog(
+                        "audio-source",
+                        format!(
+                            "{} · {}\n{}\n{}",
+                            surahs::name(p.surah),
+                            p.reciter,
+                            p.source,
+                            p.attribution
+                        ),
+                        None,
+                    );
+                }
+            }
+        }
         Ok(Effect::None)
     }
 
-    fn refresh_home(&mut self) -> StoreResult<()> {
-        if let Some(Page::Home(home)) = self.pages.last_mut() {
-            *home = Home::load(&self.library, home.selected())?;
+    fn free_reading(&self) -> bool {
+        matches!(&self.current().content, Page::Reading(reading) if reading.bookmark.is_none())
+    }
+
+    fn back(&mut self) -> StoreResult<Effect> {
+        if !self.dialogs.is_empty() {
+            self.close_dialog();
+        } else if matches!(&self.current().content, Page::Listen(browser) if browser.downloading())
+        {
+            if let Some(Layer {
+                content: Page::Listen(browser),
+                ..
+            }) = self.pages.pop()
+            {
+                self.download = Some(BackgroundDownload {
+                    browser,
+                    failure: None,
+                });
+                self.invalidate_frame();
+            }
+        } else if matches!(&self.current().content, Page::Listen(_)) {
+            self.browser_action(Action::Back)?;
+        } else if let Some(Layer {
+            content: Page::Home(home),
+            focus,
+        }) = self.pages.last_mut()
+        {
+            if home.query().is_none() {
+                return Ok(Effect::Quit);
+            }
+            *focus = home.cancel_search();
+            self.invalidate_frame();
+        } else {
+            self.pages.pop();
+            self.invalidate_frame();
+        }
+        Ok(Effect::None)
+    }
+
+    fn primary(&mut self) -> StoreResult<()> {
+        if let Some(dialog) = self.dialogs.last() {
+            match &dialog.content {
+                Dialog::Input(_) => self.submit_input()?,
+                Dialog::Editions(editions) => {
+                    if let Some(choice) = editions.choices.selected() {
+                        self.choose_edition(
+                            choice.as_ref().map(|e| e.installation_id),
+                            editions.translations_only,
+                        )?;
+                    }
+                }
+                Dialog::Ayahs { cursor, .. } => {
+                    if let Some(ayah) = cursor.selected().map(|idx| idx as u16 + 1) {
+                        self.close_dialog();
+                        if let Page::Reading(reading) = self.page_mut() {
+                            reading.set_ayah(ayah);
+                        }
+                    }
+                }
+                _ => (),
+            }
+            return Ok(());
+        }
+        match &self.current().content {
+            Page::Home(home) => {
+                if let Some(surah) = home.selected() {
+                    let reading = Reading::open(&self.library, surah)?;
+                    if let Some(Layer {
+                        content: Page::Home(home),
+                        focus,
+                    }) = self.pages.last_mut()
+                    {
+                        if home.query().is_some() {
+                            *focus = home.finish_search(surah);
+                        }
+                    }
+                    self.pages
+                        .push(Layer::new(Page::Reading(Box::new(reading))));
+                    self.invalidate_frame();
+                }
+            }
+            Page::Bookmarks(rows) => {
+                if let Some((name, _)) = rows.selected() {
+                    let reading = Reading::open_bookmark(&self.bookmarks, name)?;
+                    self.pages
+                        .push(Layer::new(Page::Reading(Box::new(reading))));
+                    self.invalidate_frame();
+                }
+            }
+            Page::Listen(_) => self.browser_action(Action::Primary)?,
+            Page::Reading(_) => (),
         }
         Ok(())
     }
 
-    fn choose_edition(&mut self, id: Option<i64>) -> StoreResult<()> {
+    fn submit_input(&mut self) -> StoreResult<()> {
+        let Some(Layer {
+            content: Dialog::Input(input),
+            ..
+        }) = self.dialogs.last()
+        else {
+            return Ok(());
+        };
+        let value = input.value.clone();
+        match input.kind {
+            InputKind::Bookmark => {
+                if let Page::Reading(reading) = &self.current().content {
+                    let saved = self.bookmarks.save_verse(
+                        &value,
+                        reading.verse().reference(),
+                        &reading.arabic,
+                        reading.translated().map(|(edition, _)| edition),
+                    );
+                    match saved {
+                        Ok(_) => {
+                            self.close_dialog();
+                            self.notice = Some(
+                                self.messages
+                                    .format("bookmark-saved", &[("name", &value)])
+                                    .into_owned(),
+                            );
+                        }
+                        Err(error) => self.input_error(error.to_string()),
+                    }
+                }
+            }
+            InputKind::Ayah => {
+                if let Page::Reading(reading) = self.page_mut() {
+                    let total = reading.total();
+                    if let Some(ayah) = value
+                        .trim()
+                        .parse::<u16>()
+                        .ok()
+                        .filter(|n| (1..=total).contains(n))
+                    {
+                        reading.set_ayah(ayah);
+                        self.close_dialog();
+                        if matches!(
+                            self.dialogs.last().map(|d| &d.content),
+                            Some(Dialog::Ayahs { .. })
+                        ) {
+                            self.close_dialog();
+                        }
+                    } else {
+                        let error = self
+                            .messages
+                            .format("invalid-ayah", &[("total", &total.to_string())])
+                            .into_owned();
+                        self.input_error(error);
+                    }
+                }
+            }
+            InputKind::Time(session) => {
+                if let Some(offset) = parse_time(&value)
+                    .filter(|offset| self.seek_limit().is_some_and(|d| *offset <= d))
+                {
+                    self.close_dialog();
+                    self.seek(session, offset)?;
+                } else {
+                    self.input_error(self.messages.text("invalid-time").into_owned());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn input_error(&mut self, error: String) {
+        if let Some(Layer {
+            content: Dialog::Input(input),
+            focus,
+        }) = self.dialogs.last_mut()
+        {
+            input.error = Some(error);
+            *focus = Some(Focus::Input);
+        }
+    }
+
+    fn browser_action(&mut self, action: Action) -> StoreResult<()> {
+        if let Some(Layer {
+            content: Page::Listen(browser),
+            ..
+        }) = self.pages.last_mut()
+        {
+            let outcome = browser.activate(action, &self.messages, &mut self.playback)?;
+            self.invalidate_frame();
+            self.listen_outcome(outcome);
+        }
+        Ok(())
+    }
+
+    fn go_to_library(&mut self) {
+        if !self.busy() {
+            self.pages.truncate(1);
+            self.invalidate_frame();
+        }
+    }
+
+    fn show_bookmarks(&mut self) -> StoreResult<()> {
+        if self.busy() || matches!(&self.current().content, Page::Bookmarks(_)) {
+            return Ok(());
+        }
+        let items = self.bookmarks.list()?;
+        if let Some(index) = self
+            .pages
+            .iter()
+            .rposition(|p| matches!(p.content, Page::Bookmarks(_)))
+        {
+            self.pages.truncate(index + 1);
+            if let Page::Bookmarks(rows) = self.page_mut() {
+                let selected = rows.selected().map(|(name, _)| name);
+                let index = items.iter().position(|(name, _)| Some(name) == selected);
+                *rows = Choices::new(items, index);
+            }
+        } else {
+            self.pages
+                .push(Layer::new(Page::Bookmarks(Choices::new(items, None))));
+        }
+        self.invalidate_frame();
+        Ok(())
+    }
+
+    fn show_listen(&mut self) -> StoreResult<()> {
+        if matches!(&self.current().content, Page::Listen(_)) {
+            return Ok(());
+        }
+        if let Some(download) = self.download.take() {
+            self.pages.push(Layer::new(Page::Listen(download.browser)));
+            self.invalidate_frame();
+            if let Some(error) = download.failure {
+                self.text_dialog("error", error, Some(Action::Download));
+            }
+            return Ok(());
+        }
+        let preferred = self.pages.iter().rev().find_map(|p| match &p.content {
+            Page::Home(home) => home.selected(),
+            Page::Reading(reading) => Some(reading.surah),
+            _ => None,
+        });
+        self.pages.push(Layer::new(Page::Listen(Browser::new(
+            &self.profile,
+            self.language,
+            self.offline,
+            preferred,
+        )?)));
+        self.invalidate_frame();
+        Ok(())
+    }
+
+    fn busy(&self) -> bool {
+        matches!(&self.current().content, Page::Listen(browser) if browser.busy())
+    }
+
+    fn refresh_home(&mut self) -> StoreResult<()> {
+        if let Some(Layer {
+            content: Page::Home(home),
+            ..
+        }) = self.pages.first_mut()
+        {
+            home.refresh(&self.library)?;
+        }
+        Ok(())
+    }
+
+    fn choose_edition(&mut self, id: Option<i64>, translations_only: bool) -> StoreResult<()> {
         let selected = if let Some(id) = id {
             Some(self.library.select(id)?)
         } else {
             self.library.clear_translation()?;
             None
         };
-        self.pages.pop();
-        if let Some(Page::Reading(reading)) = self.pages.last_mut() {
-            reading.translation = selected
+        if translations_only {
+            let translation = selected
                 .map(|edition| {
                     OpenedEdition::open(EditionSource::Installed(edition), EditionKind::Translation)
                 })
                 .transpose()?;
-            reading.translation_error = None;
-            reading.scroll.offset = 0;
+            if let Page::Reading(reading) = self.page_mut() {
+                reading.translation = translation;
+                reading.translation_error = None;
+            }
         }
-        self.refresh_home()
+        self.refresh_home()?;
+        self.close_dialog();
+        Ok(())
+    }
+
+    fn details(&mut self) {
+        let details = match self.dialogs.last().map(|d| &d.content) {
+            Some(Dialog::Editions(editions)) => editions
+                .choices
+                .selected()
+                .and_then(Option::as_ref)
+                .map(|edition| ("details", edition_details(&self.messages, edition))),
+            None => match &self.current().content {
+                Page::Bookmarks(rows) => rows
+                    .selected()
+                    .map(|(name, b)| ("bookmarks", format!("{name}\n{b}"))),
+                Page::Listen(browser) if !browser.busy() => {
+                    listen::details(browser.screen(), &self.messages)
+                        .map(|text| ("recording-details", text))
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some((title, body)) = details {
+            self.text_dialog(title, body, None);
+        }
+    }
+
+    fn help(&mut self) {
+        if self.busy() {
+            return;
+        }
+        let key = match &self.current().content {
+            Page::Home(_) => "help-library",
+            Page::Reading(_) => "help-reader",
+            Page::Listen(_) => "help-listen",
+            Page::Bookmarks(_) => "help-bookmarks",
+        };
+        let mut help = format!(
+            "{}\n\n{}",
+            self.messages.text("help-navigation"),
+            self.messages.text(key)
+        );
+        if self.playback.is_some() {
+            help.push_str("\n\n");
+            help.push_str(&self.messages.text("help-player"));
+        }
+        self.text_dialog("help", help, None);
+    }
+
+    fn seek_limit(&self) -> Option<Duration> {
+        if self.seek_info.seekable && self.playback.is_some() {
+            self.seek_info.duration
+        } else {
+            None
+        }
+    }
+
+    fn seek_relative(&mut self, forward: bool) -> StoreResult<()> {
+        if let Some(player) = &self.playback {
+            let offset = if forward {
+                player.position.saturating_add(SEEK_STEP)
+            } else {
+                player.position.saturating_sub(SEEK_STEP)
+            };
+            self.seek(self.session, offset)?;
+        }
+        Ok(())
+    }
+
+    fn seek(&mut self, session: u64, offset: Duration) -> StoreResult<()> {
+        if session == self.session {
+            if let Some(limit) = self.seek_limit() {
+                if let Some(player) = &mut self.playback {
+                    if player.seek(offset.min(limit))? {
+                        self.finish_playback(self.messages.text("audio-finished").into_owned());
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 }
 
-fn edit_reading(
-    reading: &mut Reading,
-    bookmarks: &Bookmarks,
-    messages: &Messages,
-    key: KeyCode,
-) -> StoreResult<Option<String>> {
-    let total = reading.total();
-    let input = reading.input.as_mut().expect("reader input is open");
-    match (key, input) {
-        (KeyCode::Esc, _) => reading.input = None,
-        (KeyCode::Enter, ReadingInput::Jump(text)) => match text.trim().parse::<u16>() {
-            Ok(ayah) if (1..=total).contains(&ayah) => {
-                reading.set_ayah(ayah);
-                reading.input = None;
-            }
-            _ => {
-                let notice = messages.format("invalid-ayah", &[("total", &total.to_string())]);
-                return Ok(Some(notice.into_owned()));
-            }
-        },
-        (KeyCode::Enter, ReadingInput::Bookmark(name)) => {
-            let name = name.clone();
-            bookmarks.save_verse(
-                &name,
-                reading.verse().reference(),
-                &reading.arabic,
-                reading.translated().map(|(edition, _)| edition),
-            )?;
-            reading.input = None;
-            let notice = messages.format("bookmark-saved", &[("name", &name)]);
-            return Ok(Some(notice.into_owned()));
-        }
-        (code, ReadingInput::Bookmark(text) | ReadingInput::Jump(text)) => {
-            edit_input(text, code);
-        }
-    }
-    Ok(None)
+pub(super) fn time_label(duration: Duration) -> String {
+    let seconds = duration.as_secs();
+    format!("{}:{:02}", seconds / 60, seconds % 60)
 }
 
-fn edit_input(text: &mut String, code: KeyCode) -> bool {
-    match code {
-        KeyCode::Backspace => {
-            if let Some((index, _)) = text.grapheme_indices(true).next_back() {
-                text.truncate(index);
-            }
-        }
-        KeyCode::Char(ch) if !ch.is_control() => text.push(ch),
-        _ => return false,
-    }
-    true
-}
-
-fn open_surah(library: &Library, surah: SurahId) -> StoreResult<Page> {
-    let (arabic, translation) = library.active_sources(true)?;
-    let arabic = OpenedEdition::open(arabic, EditionKind::ArabicText)?;
-    arabic.reader.surah(surah)?;
-    let translation = translation
-        .map(|source| OpenedEdition::open(source, EditionKind::Translation))
-        .transpose();
-    let (translation, translation_error) = match translation {
-        Ok(edition) => (edition, None),
-        Err(error) => (None, Some(error.to_string())),
-    };
-    Ok(Page::Reading(Box::new(Reading {
-        arabic,
-        translation,
-        translation_error,
-        surah,
-        ayah: 1,
-        bookmark: None,
-        input: None,
-        scroll: Scroll::default(),
-    })))
-}
-
-fn open_bookmark(bookmarks: &Bookmarks, name: &str) -> StoreResult<Page> {
-    let opened = bookmarks.open(name)?;
-    Ok(Page::Reading(Box::new(Reading {
-        arabic: opened.arabic,
-        translation: opened.translation,
-        translation_error: None,
-        surah: opened.reference.surah(),
-        ayah: opened.reference.ayah(),
-        bookmark: Some(name.to_owned()),
-        input: None,
-        scroll: Scroll::default(),
-    })))
-}
-
-fn first_index<T>(items: &[T]) -> Option<usize> {
-    (!items.is_empty()).then_some(0)
-}
-
-pub(super) fn move_cursor(cursor: &mut ListState, len: usize, key: KeyCode) {
-    let Some(index) = cursor.selected() else {
-        return;
-    };
-    let last = len - 1;
-    let next = match key {
-        KeyCode::Up => index.saturating_sub(1),
-        KeyCode::Down => (index + 1).min(last),
-        KeyCode::PageUp => index.saturating_sub(10),
-        KeyCode::PageDown => (index + 10).min(last),
-        KeyCode::Home => 0,
-        KeyCode::End => last,
-        _ => return,
-    };
-    cursor.select(Some(next));
+fn parse_time(text: &str) -> Option<Duration> {
+    let (minutes, seconds) = text.trim().split_once(':')?;
+    let minutes = minutes.parse::<u64>().ok()?;
+    let seconds = seconds.parse::<u64>().ok().filter(|s| *s < 60)?;
+    Some(Duration::from_secs(
+        minutes.checked_mul(60)?.checked_add(seconds)?,
+    ))
 }

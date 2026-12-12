@@ -1,15 +1,16 @@
-"""Drive the offline reader and IPC test player from a pseudo-terminal."""
+"""Drive the binary in a PTY and address the controls shown on its screen."""
 import base64
-import contextlib
+import codecs
 import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
 import pty
+import re
 import select
-import shutil
 import shlex
+import shutil
 import signal
 import sqlite3
 import struct
@@ -18,112 +19,294 @@ import sys
 import tempfile
 import termios
 import time
+import unicodedata
 
 
-@contextlib.contextmanager
-def terminal(binary, env, *, offline=True, language="en"):
-    master, slave = pty.openpty()
-    before = termios.tcgetattr(slave)
-    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 25, 100, 0, 0))
-    args = [binary, "--lang", language] + (["--offline"] if offline else [])
-    process = subprocess.Popen(args, stdin=slave, stdout=slave, stderr=slave, env=env)
-    pending = bytearray()
+class Screen:
+    """Interpret the cursor, erase and text operations used by Crossterm."""
+    escape = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x1b\x07]*(?:\x1b\\|\x07)|[()][0-~])")
 
-    def expect(value):
-        deadline = time.monotonic() + (8 if offline else 35)
-        while value not in pending:
+    def __init__(self, width, height):
+        self.decode = codecs.getincrementaldecoder("utf-8")()
+        self.pending = ""
+        self.resize(width, height)
+
+    def resize(self, width, height):
+        self.width, self.height = width, height
+        self.cells = [[" "] * width for _ in range(height)]
+        self.x = self.y = 0
+
+    def feed(self, data):
+        text = self.pending + self.decode.decode(data)
+        index = 0
+        while index < len(text):
+            char = text[index]
+            if char == "\x1b":
+                match = self.escape.match(text, index)
+                if not match:
+                    break
+                self.control(match[0])
+                index = match.end()
+                continue
+            index += 1
+            if char == "\r":
+                self.x = 0
+            elif char == "\n":
+                self.y = min(self.y + 1, self.height - 1)
+            elif unicodedata.category(char).startswith("M"):
+                if self.x > 0:
+                    self.cells[self.y][self.x - 1] += char
+            elif char.isprintable() and self.x < self.width:
+                self.cells[self.y][self.x] = char
+                self.x += 2 if unicodedata.east_asian_width(char) in "WF" else 1
+                self.x = min(self.width, self.x)
+        self.pending = text[index:]
+
+    def control(self, sequence):
+        if not sequence.startswith("\x1b[") or sequence[2] in "?><":
+            return
+        command = sequence[-1]
+        if command in "Hf":
+            coordinates = (sequence[2:-1] + ";").split(";")
+            self.y = min(int(coordinates[0] or 1) - 1, self.height - 1)
+            self.x = min(int(coordinates[1] or 1) - 1, self.width - 1)
+        elif command == "J" and sequence[2:-1] == "2":
+            self.cells = [[" "] * self.width for _ in range(self.height)]
+
+    def lines(self):
+        return ["".join(row) for row in self.cells]
+
+    def points(self, label):
+        for y, line in enumerate(self.lines(), 1):
+            for match in re.finditer(re.escape(label), line):
+                x = len([ch for ch in line[:match.start()] if not unicodedata.category(ch).startswith("M")])
+                yield (x + 1, y)
+
+
+class Terminal:
+    def __init__(self, binary, env, *, offline=True, language="en", mouse=True, size=(100, 25)):
+        self.master, self.slave = pty.openpty()
+        self.before = termios.tcgetattr(self.slave)
+        self.screen = Screen(*size)
+        self.set_size(*size)
+        args = [binary, "--lang", language]
+        if offline:
+            args.append("--offline")
+        if not mouse:
+            args.append("--no-mouse")
+        self.mouse = mouse
+        self.process = subprocess.Popen(args, stdin=self.slave, stdout=self.slave, stderr=self.slave, env=env)
+        self.trace = bytearray()
+        self.timeout = 8 if offline else 40
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        if self.process.poll() is None:
+            self.process.kill()
+            self.process.wait()
+        os.close(self.master)
+        os.close(self.slave)
+
+    def send(self, keys):
+        os.write(self.master, keys if isinstance(keys, bytes) else keys.encode())
+
+    def set_size(self, width, height):
+        fcntl.ioctl(self.slave, termios.TIOCSWINSZ, struct.pack("HHHH", height, width, 0, 0))
+
+    def resize(self, width, height):
+        self.set_size(width, height)
+        self.screen.resize(width, height)
+        self.process.send_signal(signal.SIGWINCH)
+
+    def read(self, timeout):
+        if select.select([self.master], [], [], timeout)[0]:
+            data = os.read(self.master, 65536)
+            self.trace.extend(data)
+            self.screen.feed(data)
+            return bool(data)
+        return False
+
+    def settle(self):
+        while self.read(0.03):
+            pass
+
+    def wait(self, check, label):
+        deadline = time.monotonic() + self.timeout
+        while not check():
             remaining = deadline - time.monotonic()
-            if remaining <= 0 or not select.select([master], [], [], remaining)[0]:
-                raise AssertionError((value, pending[-3000:], process.poll()))
-            pending.extend(os.read(master, 16384))
-        del pending[:pending.index(value) + len(value)]
+            if remaining <= 0 or self.process.poll() is not None:
+                raise AssertionError((label, self.process.poll(), "\n".join(self.screen.lines())))
+            self.read(min(remaining, 0.15))
 
-    def resize(width, height):
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", height, width, 0, 0))
-        process.send_signal(signal.SIGWINCH)
+    def expect(self, label):
+        self.wait(lambda: any(label in line for line in self.screen.lines()), label)
 
-    try:
-        expect(b"Library" if language == "en" else b"Pustaka")
-        yield lambda keys: os.write(master, keys), expect, resize
-        os.write(master, b"q")
-        assert process.wait(timeout=5) == 0
-        assert termios.tcgetattr(slave) == before
-    finally:
-        if process.poll() is None:
-            process.kill()
-            process.wait()
-        os.close(master)
-        os.close(slave)
+    def expect_bytes(self, value, after=0):
+        self.wait(lambda: self.trace.find(value, after) >= 0, value)
+
+    def point(self, label, index=0):
+        self.expect(label)
+        self.settle()
+        return list(self.screen.points(label))[index]
+
+    def mouse_event(self, kind, point, end="M"):
+        x, y = point
+        self.send(f"\x1b[<{kind};{x};{y}{end}")
+
+    def click(self, label, index=0, count=1):
+        point = self.point(label, index)
+        for _ in range(count):
+            self.mouse_event(0, point)
+            self.mouse_event(0, point, "m")
+
+    def wheel(self, label, direction, count=1):
+        point = self.point(label)
+        for _ in range(count):
+            self.mouse_event(direction, point)
+
+    def track(self):
+        def track_bounds():
+            for y, line in enumerate(self.screen.lines(), 1):
+                match = re.search(r"[━─●]*●[━─●]*", line)
+                if match:
+                    return (match.start() + 1, y), (match.end(), y)
+            return None
+
+        self.wait(track_bounds, "seek bar")
+        self.settle()
+        return track_bounds()
+
+    def restored(self, status=0):
+        deadline = time.monotonic() + 8
+        while self.process.poll() is None and time.monotonic() < deadline:
+            self.read(0.1)
+        while select.select([self.master], [], [], 0)[0]:
+            self.read(0)
+        assert self.process.wait(timeout=2) == status, "\n".join(self.screen.lines())
+        assert termios.tcgetattr(self.slave) == self.before
+        on = b"\x1b[?1006h"
+        off = b"\x1b[?1006l"
+        if self.mouse:
+            assert on in self.trace and off in self.trace
+            assert self.trace.index(off) < self.trace.index(b"\x1b[?1049l")
+        else:
+            assert on not in self.trace and off not in self.trace
+        for mode in (b"\x1b[?1049h", b"\x1b[?1049l", b"\x1b[?25h"):
+            assert mode in self.trace, mode
+
+    def quit(self, status=0):
+        self.send("q")
+        self.restored(status)
+
+
+FIXTURES = Path(__file__).resolve().parent
+EDITIONS = FIXTURES.parents[3] / "crates/saleh-reader/tests/fixtures"
+
+
+def install(binary, env, edition):
+    subprocess.run([binary, "--offline", "quran", "install", edition],
+                   env=env, check=True, capture_output=True)
+
+
+def profile_env(profile):
+    cache = profile / "cache"
+    cache.mkdir()
+    return dict(os.environ, TERM="xterm-256color", SALEH_DATA_DIR=str(profile),
+                XDG_CACHE_HOME=str(cache), PATH=str(profile) + os.pathsep + os.environ["PATH"])
+
+
+def prepare_local(binary, profile):
+    shutil.copytree(FIXTURES / "recording", profile / "recordings/1")
+    player = profile / "mpv"
+    shutil.copy(FIXTURES / "mpv.py", player)
+    player.chmod(0o700)
+    env = profile_env(profile)
+    install(binary, env, EDITIONS / "edition")
+    return env
+
+
+def read_verse(ayah):
+    verses = json.loads((EDITIONS / "edition/verses.json").read_text())
+    return verses[ayah - 1]["text"]
+
+
+def clipboard(ayah):
+    return b"\x1b]52;c;" + base64.b64encode(read_verse(ayah).encode())
+
+
+def open_recording(term):
+    term.expect("Library")
+    term.send(b"\r\x1b[Bl")
+    term.expect("Synthetic tone")
+    term.send(b"\r")
 
 
 def check_local(binary, profile):
-    fixtures = Path(__file__).resolve().parent
-    media = profile / "recordings/1"
-    shutil.copytree(fixtures / "recording", media)
-    cache = profile / "cache"
-    cache.mkdir()
-    player = profile / "mpv"
-    shutil.copy(fixtures / "mpv.py", player)
-    player.chmod(0o700)
-    env = dict(os.environ, TERM="xterm-256color", SALEH_DATA_DIR=str(profile),
-               XDG_CACHE_HOME=str(cache), PATH=str(profile) + os.pathsep + os.environ["PATH"])
-    edition = fixtures.parents[3] / "crates/saleh-reader/tests/fixtures/edition"
-    subprocess.run([binary, "--offline", "quran", "install", edition],
-                   env=env, check=True, capture_output=True)
-    verse = json.loads((edition / "verses.json").read_text())[1]["text"]
-    clipboard = b"\x1b]52;c;" + base64.b64encode(verse.encode())
+    env = prepare_local(binary, profile)
+    with Terminal(binary, env, mouse=False) as term:
+        term.click("[Read]")
+        term.expect("> Surahs")
+        open_recording(term)
+        term.expect("[Playing]")
+        term.send("i")
+        term.expect("Generated test signal")
+        term.send(b"\x1b")
+        term.expect("Ayah 2 / 7")
+        term.expect("0:03")
+        term.send("p")
+        term.expect("Playback controls")
+        term.send(b"\x1b[Z\x1b[C")
+        seek_log = profile / "seek-events"
+        term.wait(seek_log.exists, "keyboard five-second seek")
+        term.send(b"\r0:05\r")
+        term.wait(lambda: seek_log.read_text().splitlines() == ["8.125", "5.0"], "keyboard time entry")
+        term.expect("Playback controls")
+        term.send(b"\x1b")
+        term.wait(lambda: not any(term.screen.points("Playback controls")), "closed playback controls")
+        term.expect("Ayah 2 / 7")
+        term.send("g")
+        term.expect("Go to ayah number")
+        term.send("7")
+        term.expect("{7▏")
+        term.resize(32, 18)
+        term.expect("{7▏")
+        term.send(b"\ry")
+        term.expect_bytes(clipboard(7))
+        term.send(b"g2\r y")
+        term.expect_bytes(clipboard(2))
+        term.send(b"mquiet morning? q/\r")
+        term.expect("Saved bookmark quiet")
+        term.send(b"\x1b")
+        term.expect("Library")
+        term.send(b"/al fatihah\r")
+        term.expect("1:1 Al-Fatihah")
+        term.resize(100, 25)
+        term.expect("Ayah 1 / 7")
+        offset = len(term.trace)
+        term.send(b" g2\ry")
+        term.expect_bytes(clipboard(2), after=offset)
+        term.quit()
 
-    def open_recording(send, expect):
-        send(b"\r\x1b[Bl")
-        expect(b"Synthetic tone")
-        send(b"\r")
-
-    with terminal(binary, env) as (send, expect, resize):
-        open_recording(send, expect)
-        expect(b"Playing")
-        send(b"i")
-        expect(b"Generated test signal")
-        send(b"\x1b")
-        expect(b"Al-Fatihah")
-        send(b"g")
-        expect(b"Go to ayah number")
-        resize(32, 18)
-        expect(b"Go to ayah number")
-        send(b"7\r")
-        send(b"y")
-        last_verse = json.loads((edition / "verses.json").read_text())[-1]["text"]
-        expect(b"\x1b]52;c;" + base64.b64encode(last_verse.encode()))
-        send(b"g2\r ")
-        send(b"y")
-        expect(clipboard)
-        send(b"mquiet morning?\r")
-        expect(b"Saved bookmark")
-        send(b"\x1b")
-        expect(b"Library")
-        send(b"/al fatihah\r")
-        expect(b"Ayah 1 / 7")
-        resize(100, 25)
-        expect(b"Al-Fatihah")
-        send(b" g2\ry")
-        expect(clipboard)
-
-    # Only the two explicit player controls should have reached mpv.
     assert (profile / "pause-events").read_text().splitlines() == ["True", "False"]
-    opened = subprocess.check_output([binary, "--offline", "bookmark", "open", "quiet morning?", "--json"], env=env)
-    assert json.loads(opened)["verses"][0]["text"] == verse
+    opened = subprocess.check_output([binary, "--offline", "bookmark", "open", "quiet morning? q/", "--json"], env=env)
+    assert json.loads(opened)["verses"][0]["text"] == read_verse(2)
+    media = profile / "recordings/1"
     with sqlite3.connect(profile / "recordings.sqlite3") as db:
         saved = db.execute("SELECT digest,ms FROM positions").fetchall()
     digest = hashlib.sha256((media / "audio.wav").read_bytes()).hexdigest()
     assert saved == [(digest, 3125)], saved
-    shutil.rmtree(cache)
+    shutil.rmtree(profile / "cache")
     assert (profile / "player-quit").is_file()
 
-    with terminal(binary, env) as (send, expect, _):
-        open_recording(send, expect)
-        expect(b"Playing")
+    with Terminal(binary, env, mouse=False) as term:
+        open_recording(term)
+        term.expect("[Playing]")
         assert (profile / "last-seek").read_text() == "3.125"
-        send(b"y")
-        expect(clipboard)
+        term.send("y")
+        term.expect_bytes(clipboard(2))
+        term.quit()
 
     (profile / "last-seek").unlink()
     audio = media / "audio.wav"
@@ -132,80 +315,257 @@ def check_local(binary, profile):
     metadata = json.loads(manifest.read_text())
     metadata["sha256"] = hashlib.sha256(audio.read_bytes()).hexdigest()
     manifest.write_text(json.dumps(metadata))
-    with terminal(binary, env) as (send, expect, _):
-        open_recording(send, expect)
-        expect(b"The file changed")
-        send(b"\x1b")
-        expect(b"Synthetic tone")
-        send(b"0")
-        expect(b"Playing")
+    with Terminal(binary, env) as term:
+        open_recording(term)
+        term.expect("The file changed")
+        term.click("[From start]")
+        term.expect("[Playing]")
         assert not (profile / "last-seek").exists()
-        send(b"y")
-        expect(clipboard)
+        term.send("y")
+        term.expect_bytes(clipboard(2))
+        term.quit()
 
-    with terminal(binary, dict(env, PATH=str(profile / "empty")), language="id") as (send, expect, _):
-        send(b"\r\x1b[Bl")
-        expect(b"Synthetic tone")
-        send(b"\r")
-        expect(b"Pasang mpv")
-        send(b"\x1b")
-        expect(b"Synthetic tone")
-        send(b"\x1b")
-        expect(b"Al-Fatihah")
-        send(b"y")
-        expect(clipboard)
+    with Terminal(binary, dict(env, PATH=str(profile / "empty")), language="id") as term:
+        term.expect("[Pustaka]")
+        term.send(b"\r\x1b[Bl")
+        term.expect("Synthetic tone")
+        term.send(b"\r")
+        term.expect("Pasang mpv")
+        term.click("[Tutup]")
+        term.click("[Kembali]")
+        term.expect("Ayat 2 / 7")
+        term.send("y")
+        term.expect_bytes(clipboard(2))
+        term.quit()
+
+    with sqlite3.connect(profile / "recordings.sqlite3") as db:
+        db.execute("CREATE TRIGGER fail_save BEFORE INSERT ON positions "
+                   "BEGIN SELECT RAISE(ABORT, 'cannot save test position'); END")
+    with Terminal(binary, env) as term:
+        open_recording(term)
+        term.expect("[Playing]")
+        term.quit(status=1)
+        assert term.trace.index(b"\x1b[?1049l") < term.trace.index(b"cannot save test position")
+
+
+def install_long_list(binary, env, profile):
+    package = profile / "package"
+    package.mkdir()
+    manifest = json.loads((EDITIONS / "edition/manifest.json").read_text())
+    verses = json.loads((EDITIONS / "edition/verses.json").read_text())
+    text = verses[1]["text"]
+    for surah, count in enumerate([286, 200, 176, 120, 165, 206, 75, 129, 109, 123, 111], 2):
+        for ayah in range(1, count + 1):
+            verses.append({"surah": surah, "ayah": ayah, "text": text})
+    manifest["last_surah"] = 12
+    data = json.dumps(verses, ensure_ascii=False).encode()
+    manifest["verses_sha256"] = hashlib.sha256(data).hexdigest()
+    (package / "verses.json").write_bytes(data)
+    (package / "manifest.json").write_text(json.dumps(manifest))
+    install(binary, env, package)
+
+
+def check_pointer(binary, profile):
+    env = prepare_local(binary, profile)
+    install_long_list(binary, env, profile)
+    install(binary, env, EDITIONS / "translation-b")
+    seek_log = profile / "seek-events"
+
+    with Terminal(binary, env, language="id", size=(28, 12)) as term:
+        # Mouse only from Pustaka to Baca, Dengar, pause, time seek and back to Baca.
+        term.expect("›  001  Al-Fatihah")
+        other_row = term.point("002  Al-Baqarah")
+        term.mouse_event(4, other_row)
+        term.mouse_event(4, other_row, "m")
+        term.settle()
+        assert any(term.screen.points("›  001  Al-Fatihah"))
+        term.click("002  Al-Baqarah")
+        term.expect("›  002  Al-Baqarah")
+        term.wheel("002  Al-Baqarah", 65, count=2)
+        term.expect("012  Yusuf")
+        term.expect("Surah · 002 Al-Baqarah")
+        term.click("007  Al-A'raf", count=2)
+        term.expect("7:1 Al-A'raf")
+        term.click("[Kembali]")
+        term.wheel("007  Al-A'raf", 64, count=3)
+        term.click("001  Al-Fatihah")
+        term.click("[Baca]")
+        term.expect("1:1 Al-Fatihah")
+        term.click("[Ayat]")
+        term.expect("│ ›  1")
+        term.click("   3")
+        term.click("[Pilih]")
+        term.expect("1:3 Al-Fatihah")
+        term.wheel("Terjemahan", 65)
+        term.expect("Second line.")
+        text_lines = term.screen.lines()[3:9]
+        term.click("[Menu]")
+        term.click("[Dengar]")
+        term.expect("Rekaman lokal")
+        term.click("[Putar]")
+        term.expect("[Memutar] 0:03 · Lokal")
+        term.expect("1:3 Al-Fatihah")
+        # The player takes a row when it opens. The first visible text stays anchored.
+        assert [line.strip(" │┃") for line in text_lines[:5]] == [
+            line.strip(" │┃") for line in term.screen.lines()[3:8]
+        ], term.screen.lines()
+        term.click("[Memutar]")
+        term.click("{Jeda}")
+        term.expect("{Lanjut}")
+        start, end = term.track()
+        term.mouse_event(0, start)
+        term.mouse_event(32, end)
+        term.expect("→ 0:12")
+        assert not seek_log.exists()
+        term.mouse_event(0, (end[0] + 3, end[1]), "m")
+        term.expect("0:03")
+        term.wait(seek_log.exists, "seek request")
+        assert seek_log.read_text().splitlines() == ["12.0"]
+        term.click("[Tutup]")
+        term.expect("1:3 Al-Fatihah")
+        term.expect("[Dijeda]")
+        term.expect("Example note.")
+
+        term.resize(120, 30)
+        term.expect("Ayat 3 / 7")
+        term.expect("[Lanjut]")
+        start, end = term.track()
+        term.mouse_event(0, start)
+        term.mouse_event(32, end)
+        term.expect("→ 0:12")
+        term.resize(80, 24)
+        term.expect("Ayat 3 / 7")
+        term.mouse_event(0, (80, 22), "m")
+        term.expect("Example note.")
+        assert seek_log.read_text().splitlines() == ["12.0"]
+
+        start, end = term.track()
+        term.mouse_event(0, end)
+        term.expect("→ 0:12")
+        term.send(b"\x1b")
+        term.wait(lambda: not any(term.screen.points("→ 0:12")), "cancelled drag")
+        term.mouse_event(0, start, "m")
+        term.expect("Ayat 3 / 7")
+        assert seek_log.read_text().splitlines() == ["12.0"]
+
+        # Click a filtered result after a resize. Heading and modal targets are exclusive.
+        term.click("[Kembali]")
+        term.expect("Surah ·")
+        term.click("[/ Cari surah]")
+        term.expect("{Nama Latin atau nomor")
+        term.send("012")
+        term.expect("{012▏")
+        term.expect("012  Yusuf")
+        term.resize(46, 18)
+        term.expect("012  Yusuf")
+        term.click("012  Yusuf", count=2)
+        term.expect("Yusuf  ·  Ayat 1 / 111")
+        term.click("[Aksi]")
+        term.click("[Sumber]")
+        term.expect("Saleh test data")
+        term.click("[Menu]")
+        term.expect("Saleh test data")
+        term.click("[Tutup]")
+        term.expect("Yusuf  ·  Ayat 1 / 111")
+        term.click("[Menu]")
+        term.click("[Keluar]")
+        term.restored()
+
+    with Terminal(binary, dict(env, NO_DURATION="1")) as term:
+        open_recording(term)
+        term.expect("[Playing]")
+        term.click("[Playing]")
+        term.expect("Duration unavailable")
+        assert not any(term.screen.points("[Time]"))
+        term.process.send_signal(signal.SIGTERM)
+        term.restored()
+
+    with Terminal(binary, dict(env, NOT_SEEKABLE="1")) as term:
+        open_recording(term)
+        term.click("[Playing]")
+        term.expect("This recording does not support seeking.")
+        assert not any(term.screen.points("[Time]"))
+        term.click("[Close]")
+        term.quit()
+
+    with Terminal(binary, dict(env, FAIL_SEEK="1")) as term:
+        term.expect("Library")
+        term.send(b"\r\x1b[Bl0")
+        term.expect("[Playing]")
+        term.click("[Time]")
+        term.send(b"0:07\r")
+        term.expect("command failed")
+        term.click("[Close]")
+        term.expect("Ayah 2 / 7")
+        term.quit()
 
 
 def check_download(binary, profile):
     mpv = shutil.which("mpv")
     assert mpv, "mpv must be on PATH"
-    # Exercise the real decoder on hosts without an audio device.
     wrapper = profile / "mpv"
     wrapper.write_text("#!/bin/sh\nexec " + shlex.quote(mpv) + ' --ao=null "$@"\n')
     wrapper.chmod(0o700)
-    cache = profile / "cache"
-    cache.mkdir()
-    env = dict(os.environ, TERM="xterm-256color", SALEH_DATA_DIR=str(profile),
-               XDG_CACHE_HOME=str(cache), PATH=str(profile) + os.pathsep + os.environ["PATH"])
+    env = profile_env(profile)
 
     def position():
         with sqlite3.connect(profile / "recordings.sqlite3") as db:
             return db.execute("SELECT digest, ms FROM positions").fetchone()
 
-    with terminal(binary, env, offline=False) as (send, expect, _):
-        send(b"l/")
-        expect(b"Reciter name")
-        send(b"mahmoud-husary\r")
-        expect(b"Al-Hussary")
-        send(b"\r")
-        expect(b"/r1")
-        send(b"\r")
-        expect(b"Al-Fatihah")
-        send(b"d")
-        expect(b"#1")
-        send(b"\r")
-        expect(b"Playing")
+    with Terminal(binary, env, offline=False) as term:
+        term.click("[Listen]")
+        term.click("[Search MP3Quran]")
+        term.expect("Reciter name")
+        term.send("mahmoud-husary")
+        term.click("[Search]")
+        term.expect("> MP3Quran reciters")
+        term.click("[Select]")
+        term.expect("mahmoud-husary/r1")
+        term.click("[Select]")
+        term.expect("001  Al-Fatihah")
+        term.click("[Stream]")
+        term.expect("[Playing]")
+        term.expect("Stream")
+        term.click("[Listen]")
+        term.click("[Search MP3Quran]")
+        term.expect("Reciter name")
+        term.send(b"mahmoud-husary\r")
+        term.expect("> MP3Quran reciters")
+        term.send(b"\r")
+        term.expect("mahmoud-husary/r1")
+        term.send(b"\r")
+        term.expect("001  Al-Fatihah")
+        term.click("[Download]")
+        term.expect("Available offline")
+        term.expect("#1")
+        term.click("[Play]")
+        term.wait(
+            lambda: any("[Playing]" in line and "Local" in line for line in term.screen.lines()),
+            "local playback",
+        )
         time.sleep(2)
-        send(b" ")
-        deadline = time.monotonic() + 6
-        while position() is None and time.monotonic() < deadline:
-            time.sleep(0.05)
+        term.send(" ")
+        term.expect("[Paused]")
         saved = position()
         assert saved and saved[1] > 1000, saved
+        term.quit()
 
-    shutil.rmtree(cache)
-    with terminal(binary, env) as (send, expect, _):
-        send(b"l")
-        expect(b"/r1")
-        send(b"\r")
-        expect(b"Playing")
-        send(b" ")
+    shutil.rmtree(profile / "cache")
+    with Terminal(binary, env) as term:
+        term.send("l")
+        term.expect("mahmoud-husary/r1")
+        term.send(b"\r")
+        term.expect("[Playing]")
+        term.send(" ")
+        term.expect("[Paused]")
+        term.quit()
     restored = position()
     assert restored[0] == saved[0] and abs(restored[1] - saved[1]) < 700, (saved, restored)
     asset = profile / "recordings/assets" / (saved[0] + ".mp3")
     assert hashlib.sha256(asset.read_bytes()).hexdigest() == saved[0]
 
 
-with tempfile.TemporaryDirectory() as directory:
-    check = check_download if sys.argv[2:] == ["download"] else check_local
-    check(sys.argv[1], Path(directory))
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as directory:
+        check = {"download": check_download, "mouse": check_pointer}.get(sys.argv[2] if len(sys.argv) > 2 else "", check_local)
+        check(sys.argv[1], Path(directory))

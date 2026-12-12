@@ -52,8 +52,14 @@ fn resumes_a_recording_without_moving_the_open_ayah() {
 
 #[cfg(unix)]
 #[test]
+fn reads_and_controls_playback_with_mouse_input_in_a_pty() {
+    run_listening_test(&["mouse"]);
+}
+
+#[cfg(unix)]
+#[test]
 #[ignore = "requires the live MP3Quran API and mpv"]
-fn downloads_from_the_reciter_picker_and_resumes_after_restart() {
+fn streams_downloads_and_resumes_from_the_reciter_picker() {
     run_listening_test(&["download"]);
 }
 

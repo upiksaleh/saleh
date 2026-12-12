@@ -23,7 +23,20 @@ impl VerseLayout {
     }
 
     pub(super) fn lines(&self, text: &str, width: u16, arabic: bool) -> Vec<Line<'static>> {
+        self.anchored_lines(text, width, arabic)
+            .into_iter()
+            .map(|(_, line)| line)
+            .collect()
+    }
+
+    pub(super) fn anchored_lines(
+        &self,
+        text: &str,
+        width: u16,
+        arabic: bool,
+    ) -> Vec<(usize, Line<'static>)> {
         let mut lines = Vec::new();
+        let mut offset = 0;
         for paragraph in text.split(['\n', '\u{2028}', '\u{2029}']) {
             let shaped = match &self.reshaper {
                 Some(reshaper) => shape_paragraph(paragraph, reshaper),
@@ -31,17 +44,20 @@ impl VerseLayout {
             };
             let bidi = ParagraphBidiInfo::new(&shaped, arabic.then(Level::rtl));
             for range in wrap(&shaped, width) {
+                let start = offset + range.start;
                 let line = if self.reshaper.is_some() && !bidi.is_pure_ltr {
                     visual_line(&bidi, range)
                 } else {
                     shaped[range].to_owned()
                 };
-                lines.push(if bidi.paragraph_level.is_rtl() {
+                let line = if bidi.paragraph_level.is_rtl() {
                     Line::from(line).right_aligned()
                 } else {
                     Line::from(line)
-                });
+                };
+                lines.push((start, line));
             }
+            offset += shaped.len() + 1;
         }
         lines
     }

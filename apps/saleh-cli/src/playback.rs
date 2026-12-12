@@ -53,6 +53,16 @@ pub(crate) struct Playback {
     pub paused: bool,
 }
 
+#[cfg(unix)]
+pub(crate) use saleh_player::SeekInfo;
+
+#[cfg(not(unix))]
+#[derive(Clone, Copy, Default)]
+pub(crate) struct SeekInfo {
+    pub seekable: bool,
+    pub duration: Option<Duration>,
+}
+
 pub(crate) fn play(
     surah: SurahId,
     output: Option<&str>,
@@ -95,6 +105,15 @@ impl Playback {
     ) -> StoreResult<Self> {
         Err("stream playback requires Unix".into())
     }
+    pub fn local_revision(
+        _: &Path,
+        _: SurahId,
+        _: Option<i64>,
+        _: &str,
+        _: bool,
+    ) -> StoreResult<Self> {
+        Err("local playback requires Unix".into())
+    }
     fn control(self) -> StoreResult<()> {
         unreachable!()
     }
@@ -107,6 +126,12 @@ impl Playback {
     pub fn pause(&mut self, _: bool) -> StoreResult<()> {
         unreachable!()
     }
+    pub fn seek_info(&mut self) -> StoreResult<SeekInfo> {
+        unreachable!()
+    }
+    pub fn seek(&mut self, _: Duration) -> StoreResult<bool> {
+        unreachable!()
+    }
 }
 
 #[cfg(unix)]
@@ -115,7 +140,7 @@ use local::Progress;
 #[cfg(unix)]
 mod local {
     use super::*;
-    use crate::audio_library::AudioLibrary;
+    use crate::audio_library::{AudioLibrary, RevisionChanged};
     use saleh_player::{AudioFormat, PlayerError, Session};
     use std::io::{self, BufRead, Write};
     use std::sync::{
@@ -168,8 +193,32 @@ mod local {
             from_start: bool,
             output: Option<&str>,
         ) -> StoreResult<Self> {
+            Self::open_local(profile, surah, installation, from_start, output, None)
+        }
+
+        pub fn local_revision(
+            profile: &Path,
+            surah: SurahId,
+            installation: Option<i64>,
+            digest: &str,
+            from_start: bool,
+        ) -> StoreResult<Self> {
+            Self::open_local(profile, surah, installation, from_start, None, Some(digest))
+        }
+
+        fn open_local(
+            profile: &Path,
+            surah: SurahId,
+            installation: Option<i64>,
+            from_start: bool,
+            output: Option<&str>,
+            expected_digest: Option<&str>,
+        ) -> StoreResult<Self> {
             let library = AudioLibrary::open(profile)?;
             let (record, file) = library.recording(surah, installation)?;
+            if expected_digest.is_some_and(|digest| digest != record.sha256) {
+                return Err(RevisionChanged.into());
+            }
             let source = format!("{}/{}", record.provider, record.id);
             let progress = Progress {
                 library,
@@ -285,6 +334,19 @@ mod local {
             Ok(())
         }
 
+        pub fn seek_info(&mut self) -> StoreResult<SeekInfo> {
+            Ok(self.session.seek_info()?)
+        }
+
+        pub fn seek(&mut self, offset: Duration) -> StoreResult<bool> {
+            self.session.seek(offset)?;
+            let finished = self.poll()?;
+            if !finished {
+                self.save()?;
+            }
+            Ok(finished)
+        }
+
         pub(super) fn control(mut self) -> StoreResult<()> {
             let interrupted = Arc::new(AtomicBool::new(false));
             for sig in [signal_hook::consts::SIGINT, signal_hook::consts::SIGTERM] {
@@ -344,11 +406,9 @@ mod local {
                             eprintln!("Enter seek followed by a position in milliseconds.");
                             continue;
                         };
-                        self.session.seek(Duration::from_millis(offset))?;
-                        if self.poll()? {
+                        if self.seek(Duration::from_millis(offset))? {
                             continue;
                         }
-                        self.save()?;
                         writeln!(out, "Position: {} ms", self.position.as_millis())?;
                     }
                     ["position"] => {

@@ -38,6 +38,8 @@ for line in reader:
         continue
     if cmd[0] == "seek":
         (profile / "last-seek").write_text(str(cmd[1]))
+        with (profile / "seek-events").open("a") as log:
+            print(cmd[1], file=log)
         if os.getenv("FAIL_SEEK"):
             reply["error"] = "command failed"
         else:
@@ -48,6 +50,13 @@ for line in reader:
         reply["data"] = 3.125
     elif cmd == ["get_property", "idle-active"]:
         reply["data"] = False
+    elif cmd == ["get_property", "seekable"]:
+        reply["data"] = not os.getenv("NOT_SEEKABLE")
+    elif cmd == ["get_property", "duration"]:
+        if os.getenv("NO_DURATION"):
+            reply["error"] = "property unavailable"
+        else:
+            reply["data"] = 12.0
     else:
         assert cmd in (["set_property", "pause", True], ["set_property", "pause", False])
         with (profile / "pause-events").open("a") as log:
