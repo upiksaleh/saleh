@@ -102,7 +102,7 @@ impl App {
             offline,
             library,
             bookmarks,
-            pages: vec![Layer::new(Page::Home(home))],
+            pages: vec![Layer::new(Page::Home(Box::new(home)))],
             dialogs: Vec::new(),
             menu: None,
             download: None,

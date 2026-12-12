@@ -34,7 +34,7 @@ pub(super) trait Section {
 }
 
 pub(super) enum Page {
-    Home(Home),
+    Home(Box<Home>),
     Reading(Box<Reading>),
     Listen(Browser),
     Bookmarks(Saved),
@@ -43,7 +43,7 @@ pub(super) enum Page {
 impl Page {
     pub fn section(&self) -> &dyn Section {
         match self {
-            Self::Home(home) => home,
+            Self::Home(home) => home.as_ref(),
             Self::Reading(reading) => reading.as_ref(),
             Self::Listen(browser) => browser,
             Self::Bookmarks(saved) => saved,
@@ -52,7 +52,7 @@ impl Page {
 
     pub fn section_mut(&mut self) -> &mut dyn Section {
         match self {
-            Self::Home(home) => home,
+            Self::Home(home) => home.as_mut(),
             Self::Reading(reading) => reading.as_mut(),
             Self::Listen(browser) => browser,
             Self::Bookmarks(saved) => saved,
