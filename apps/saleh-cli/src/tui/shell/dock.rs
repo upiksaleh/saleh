@@ -269,9 +269,9 @@ mod tests {
 
     fn render(width: u16, rows: u16, player: Option<&PlayerView>, idle: &Idle<'_>) -> TestBackend {
         let profile = tempdir().unwrap();
-        let page = Page::Home(
+        let page = Page::Home(Box::new(
             Home::load(&Library::new(profile.path().to_owned()), profile.path()).unwrap(),
-        );
+        ));
         let context = CommandContext::new(&page, None, None, player.is_some(), true, true);
         let messages = Messages::new(Language::Id);
         let layout = VerseLayout::new(false);
