@@ -156,13 +156,21 @@ impl Default for Mp3Quran {
 impl Mp3Quran {
     /// Request localized display names using a BCP 47 language tag.
     pub fn new(language: &str) -> Self {
-        Self {
-            language: language.to_owned(),
-            agent: Agent::config_builder()
+        Self::with_agent(
+            language,
+            Agent::config_builder()
                 .timeout_global(Some(Duration::from_secs(20)))
                 .max_redirects(0)
                 .build()
                 .into(),
+        )
+    }
+
+    /// Request localized display names using a caller-configured HTTP agent.
+    pub fn with_agent(language: &str, agent: Agent) -> Self {
+        Self {
+            language: language.to_owned(),
+            agent,
             endpoint: "https://api.mp3quran.net/v4".into(),
         }
     }

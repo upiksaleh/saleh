@@ -7,7 +7,7 @@ use std::{
 };
 use tempfile::tempdir;
 
-fn silence(frames: usize) -> Vec<u8> {
+pub(crate) fn silence(frames: usize) -> Vec<u8> {
     // MPEG-1 Layer III, 128 kb/s mono at 44.1 kHz, empty granules.
     let mut frame = vec![0; 417];
     frame[..4].copy_from_slice(&[0xff, 0xfb, 0x90, 0xc4]);

@@ -87,10 +87,14 @@ pub(crate) fn download(
         .http_status_as_error(false)
         .timeout_recv_body(Some(Duration::from_secs(120)))
         .timeout_connect(Some(Duration::from_secs(20)))
-        .timeout_recv_response(Some(Duration::from_secs(30)))
-        .build()
-        .into();
-    install(&mut library, &dir, &agent, &record, progress)
+        .timeout_recv_response(Some(Duration::from_secs(30)));
+    #[cfg(all(test, unix))]
+    let agent = if crate::fixture_tests::enabled() {
+        agent.middleware(crate::fixture_tests::replay)
+    } else {
+        agent
+    };
+    install(&mut library, &dir, &agent.build().into(), &record, progress)
 }
 
 fn read_partial(path: &Path) -> StoreResult<Option<Partial>> {
@@ -367,4 +371,4 @@ fn register(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

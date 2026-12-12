@@ -1,0 +1,24 @@
+{
+  "data": {
+    "surah": 1,
+    "duration_ms": 57000,
+    "timings": [
+      "ayah",
+      "word",
+      "letter",
+      "phoneme"
+    ],
+    "files": {
+      "original": {
+        "url": "https://server13.mp3quran.net/husr/001.mp3",
+        "bytes": null,
+        "sha256": null,
+        "bitrate_kbps": null
+      }
+    }
+  },
+  "meta": {
+    "catalogue_version": 18,
+    "locale": "en"
+  }
+}

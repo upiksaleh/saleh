@@ -8,10 +8,21 @@ pub(crate) fn online(offline: bool, language: Language) -> StoreResult<Mp3Quran>
     if offline {
         return Err("MP3Quran requires a network connection. To play an installed recording, use quran play SURAH without --stream.".into());
     }
-    Ok(Mp3Quran::new(match language {
+    let language = match language {
         Language::En => "en",
         Language::Id => "id",
-    }))
+    };
+    #[cfg(all(test, unix))]
+    if crate::fixture_tests::enabled() {
+        return Ok(Mp3Quran::with_agent(
+            language,
+            ureq::Agent::config_builder()
+                .middleware(crate::fixture_tests::replay)
+                .build()
+                .into(),
+        ));
+    }
+    Ok(Mp3Quran::new(language))
 }
 
 fn document(key: &str, rows: Vec<Value>) -> StoreResult<Vec<u8>> {

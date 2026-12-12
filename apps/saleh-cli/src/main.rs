@@ -7,6 +7,9 @@ mod playback;
 mod profile;
 mod tui;
 
+#[cfg(all(test, unix))]
+mod fixture_tests;
+
 use std::fmt;
 use std::io::{self, IsTerminal, Write};
 use std::path::PathBuf;
@@ -151,7 +154,10 @@ struct ReadOptions {
 }
 
 fn main() -> ExitCode {
-    let options = Options::parse();
+    run(Options::parse())
+}
+
+fn run(options: Options) -> ExitCode {
     let result = match options.command {
         Some(Command::Doctor) => playback::doctor().map_err(operation),
         Some(Command::Quran { command }) => quran(command, options.offline, options.lang),

@@ -28,8 +28,17 @@ for line in reader:
         break
     reply = {"request_id": msg["request_id"], "error": "success"}
     if cmd[0] == "loadfile":
-        assert cmd == ["loadfile", "fd://0", "replace"]
-        assert os.path.samestat(os.fstat(0), (profile / "recordings/1/audio.wav").stat())
+        _, target, mode = cmd
+        assert mode == "replace"
+        if target == "fd://0":
+            if "--demuxer-lavf-format=mp3" in sys.argv:
+                audio, = profile.glob("recordings/assets/*.mp3")
+            else:
+                audio = profile / "recordings/1/audio.wav"
+            assert os.path.samestat(os.fstat(0), audio.stat())
+        else:
+            assert target == "https://server13.mp3quran.net/husr/001.mp3"
+            assert "--demuxer-lavf-format=mp3" in sys.argv
         send(reply)
         # No commands should arrive until the media is ready.
         assert not select.select([ipc], [], [], 0.20)[0]

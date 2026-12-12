@@ -1,0 +1,36 @@
+{
+  "data": [
+    {
+      "id": 109,
+      "code": "mahmoud-husary",
+      "name": "Mahmoud Khalil Al-Hussary",
+      "name_latin": "Mahmoud Khalil Al-Hussary",
+      "recitation_count": 5,
+      "updated_at": "2026-12-04T04:46:26.520Z",
+      "links": {
+        "self": "/v4/reciters/mahmoud-husary",
+        "recitations": "/v4/recitations?reciter=mahmoud-husary"
+      }
+    },
+    {
+      "id": 132,
+      "code": "hussain-sheikh",
+      "name": "Hussain Alshaik",
+      "name_latin": "Hussain Alshaik",
+      "recitation_count": 1,
+      "updated_at": "2026-12-04T04:46:26.528Z",
+      "links": {
+        "self": "/v4/reciters/hussain-sheikh",
+        "recitations": "/v4/recitations?reciter=hussain-sheikh"
+      }
+    }
+  ],
+  "meta": {
+    "count": 2,
+    "catalogue_version": 18,
+    "locale": "en"
+  },
+  "links": {
+    "self": "/v4/reciters?all=true&q=hussary"
+  }
+}

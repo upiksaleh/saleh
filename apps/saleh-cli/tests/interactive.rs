@@ -57,13 +57,6 @@ fn reads_and_controls_playback_with_mouse_input_in_a_pty() {
 }
 
 #[cfg(unix)]
-#[test]
-#[ignore = "requires the live MP3Quran API and mpv"]
-fn streams_downloads_and_resumes_from_the_reciter_picker() {
-    run_listening_test(&["download"]);
-}
-
-#[cfg(unix)]
 fn run_listening_test(args: &[&str]) {
     let output = Command::new("python3")
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/listen_pty.py"))

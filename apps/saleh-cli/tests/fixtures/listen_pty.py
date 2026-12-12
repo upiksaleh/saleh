@@ -9,7 +9,6 @@ from pathlib import Path
 import pty
 import re
 import select
-import shlex
 import shutil
 import signal
 import sqlite3
@@ -84,20 +83,23 @@ class Screen:
 
 
 class Terminal:
-    def __init__(self, binary, env, *, offline=True, language="en", mouse=True, size=(100, 25)):
+    def __init__(self, binary, env, *, offline=True, language="en", mouse=True, size=(100, 25), runner=()):
         self.master, self.slave = pty.openpty()
         self.before = termios.tcgetattr(self.slave)
         self.screen = Screen(*size)
         self.set_size(*size)
-        args = [binary, "--lang", language]
+        args = ["--lang", language]
         if offline:
             args.append("--offline")
         if not mouse:
             args.append("--no-mouse")
+        if runner:
+            env = dict(env, SALEH_TEST_CLI_ARGS=json.dumps(args))
+            args = runner
         self.mouse = mouse
-        self.process = subprocess.Popen(args, stdin=self.slave, stdout=self.slave, stderr=self.slave, env=env)
+        self.process = subprocess.Popen([binary, *args], stdin=self.slave, stdout=self.slave, stderr=self.slave, env=env)
         self.trace = bytearray()
-        self.timeout = 8 if offline else 40
+        self.timeout = 8
 
     def __enter__(self):
         return self
@@ -210,7 +212,10 @@ def install(binary, env, edition):
                    env=env, check=True, capture_output=True)
 
 
-def profile_env(profile):
+def fixture_env(profile):
+    player = profile / "mpv"
+    shutil.copy(FIXTURES / "mpv.py", player)
+    player.chmod(0o700)
     cache = profile / "cache"
     cache.mkdir()
     return dict(os.environ, TERM="xterm-256color", SALEH_DATA_DIR=str(profile),
@@ -219,10 +224,7 @@ def profile_env(profile):
 
 def prepare_local(binary, profile):
     shutil.copytree(FIXTURES / "recording", profile / "recordings/1")
-    player = profile / "mpv"
-    shutil.copy(FIXTURES / "mpv.py", player)
-    player.chmod(0o700)
-    env = profile_env(profile)
+    env = fixture_env(profile)
     install(binary, env, EDITIONS / "edition")
     return env
 
@@ -500,23 +502,19 @@ def check_pointer(binary, profile):
         term.quit()
 
 
-def check_download(binary, profile):
-    mpv = shutil.which("mpv")
-    assert mpv, "mpv must be on PATH"
-    wrapper = profile / "mpv"
-    wrapper.write_text("#!/bin/sh\nexec " + shlex.quote(mpv) + ' --ao=null "$@"\n')
-    wrapper.chmod(0o700)
-    env = profile_env(profile)
+def check_download(binary, profile, runner):
+    assert runner, "The download check requires the fixture CLI runner"
+    env = fixture_env(profile)
 
     def position():
         with sqlite3.connect(profile / "recordings.sqlite3") as db:
             return db.execute("SELECT digest, ms FROM positions").fetchone()
 
-    with Terminal(binary, env, offline=False) as term:
+    with Terminal(binary, env, offline=False, runner=runner) as term:
         term.click("[Listen]")
         term.click("[Search MP3Quran]")
         term.expect("Reciter name")
-        term.send("mahmoud-husary")
+        term.send("hussary")
         term.click("[Search]")
         term.expect("> MP3Quran reciters")
         term.click("[Select]")
@@ -529,7 +527,7 @@ def check_download(binary, profile):
         term.click("[Listen]")
         term.click("[Search MP3Quran]")
         term.expect("Reciter name")
-        term.send(b"mahmoud-husary\r")
+        term.send(b"hussary\r")
         term.expect("> MP3Quran reciters")
         term.send(b"\r")
         term.expect("mahmoud-husary/r1")
@@ -543,15 +541,15 @@ def check_download(binary, profile):
             lambda: any("[Playing]" in line and "Local" in line for line in term.screen.lines()),
             "local playback",
         )
-        time.sleep(2)
         term.send(" ")
         term.expect("[Paused]")
         saved = position()
-        assert saved and saved[1] > 1000, saved
+        assert saved and saved[1] == 3125, saved
         term.quit()
 
     shutil.rmtree(profile / "cache")
-    with Terminal(binary, env) as term:
+    (profile / "last-seek").unlink(missing_ok=True)
+    with Terminal(binary, env, runner=runner) as term:
         term.send("l")
         term.expect("mahmoud-husary/r1")
         term.send(b"\r")
@@ -560,12 +558,20 @@ def check_download(binary, profile):
         term.expect("[Paused]")
         term.quit()
     restored = position()
-    assert restored[0] == saved[0] and abs(restored[1] - saved[1]) < 700, (saved, restored)
+    assert restored == saved, (saved, restored)
+    assert (profile / "last-seek").read_text() == "3.125"
     asset = profile / "recordings/assets" / (saved[0] + ".mp3")
     assert hashlib.sha256(asset.read_bytes()).hexdigest() == saved[0]
 
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
-        check = {"download": check_download, "mouse": check_pointer}.get(sys.argv[2] if len(sys.argv) > 2 else "", check_local)
-        check(sys.argv[1], Path(directory))
+        binary = sys.argv[1]
+        profile = Path(directory)
+        mode = sys.argv[2] if len(sys.argv) > 2 else ""
+        if mode == "download":
+            check_download(binary, profile, sys.argv[3:])
+        elif mode == "mouse":
+            check_pointer(binary, profile)
+        else:
+            check_local(binary, profile)
