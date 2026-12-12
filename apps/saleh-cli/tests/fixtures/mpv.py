@@ -50,4 +50,6 @@ for line in reader:
         reply["data"] = False
     else:
         assert cmd in (["set_property", "pause", True], ["set_property", "pause", False])
+        with (profile / "pause-events").open("a") as log:
+            print(cmd[2], file=log)
     send(reply)

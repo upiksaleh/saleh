@@ -97,15 +97,19 @@ fn changes_translation_without_moving_the_ayah_and_reopens_the_bookmarked_editio
         library.install(&fixtures.join(name)).unwrap();
     }
     let mut app = App::new(temp.path().to_owned(), Language::En, false).unwrap();
-    let mut terminal = Terminal::new(TestBackend::new(82, 20)).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(104, 23)).unwrap();
     let layout = VerseLayout::new(false);
 
-    assert!(screen(&mut terminal, &mut app, &layout).contains("›   1   Al-Fatihah"));
+    let output = screen(&mut terminal, &mut app, &layout);
+    assert!(output.contains("›  001  Al-Fatihah"), "{output}");
+    assert!(output.contains("Active editions"), "{output}");
     press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Down);
     let output = screen(&mut terminal, &mut app, &layout);
     assert!(output.contains("Ayah 2 / 7"), "{output}");
     assert!(output.contains("Contoh A ayat 2"), "{output}");
+    assert!(output.contains("Reading sources"), "{output}");
+    assert!(output.contains("Example translator A"), "{output}");
 
     press(&mut app, KeyCode::Char('m'));
     assert!(screen(&mut terminal, &mut app, &layout).contains("Bookmark name"));
@@ -148,6 +152,8 @@ fn changes_translation_without_moving_the_ayah_and_reopens_the_bookmarked_editio
     terminal.backend_mut().resize(31, 12);
     let narrow = screen(&mut terminal, &mut app, &layout);
     assert!(narrow.contains("Ayah 2 / 7"), "{narrow}");
+    assert!(!narrow.contains("Reading sources"), "{narrow}");
+    assert!(narrow.contains("[?]"), "{narrow}");
     press(&mut app, KeyCode::PageDown);
     let scrolled = screen(&mut terminal, &mut app, &layout);
     assert!(scrolled.contains("Contoh B ayat 2"), "{scrolled}");
@@ -189,6 +195,55 @@ fn changes_translation_without_moving_the_ayah_and_reopens_the_bookmarked_editio
     press(&mut app, KeyCode::Enter);
     let (_, translation) = library.active_sources(true).unwrap();
     assert!(translation.is_none());
+}
+
+#[test]
+fn finds_surahs_by_name_and_number_and_jumps_to_an_ayah() {
+    let temp = tempdir().unwrap();
+    Library::new(temp.path().to_owned())
+        .install(&fixtures().join("edition"))
+        .unwrap();
+    let mut app = App::new(temp.path().to_owned(), Language::En, false).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(48, 16)).unwrap();
+    let layout = VerseLayout::new(false);
+
+    press(&mut app, KeyCode::Char('/'));
+    press(&mut app, KeyCode::Char('9'));
+    press(&mut app, KeyCode::Enter);
+    assert!(screen(&mut terminal, &mut app, &layout).contains("No matching surahs"));
+    press(&mut app, KeyCode::Esc);
+    assert!(screen(&mut terminal, &mut app, &layout).contains("›  001  Al-Fatihah"));
+
+    for query in ["al fatihah", "001"] {
+        press(&mut app, KeyCode::Char('/'));
+        for ch in query.chars() {
+            press(&mut app, KeyCode::Char(ch));
+        }
+        press(&mut app, KeyCode::Enter);
+        let output = screen(&mut terminal, &mut app, &layout);
+        assert!(output.contains("Ayah 1 / 7"), "{output}");
+        press(&mut app, KeyCode::Esc);
+    }
+    press(&mut app, KeyCode::Enter);
+
+    press(&mut app, KeyCode::Char('g'));
+    press(&mut app, KeyCode::Char('8'));
+    press(&mut app, KeyCode::Enter);
+    let output = screen(&mut terminal, &mut app, &layout);
+    assert!(output.contains("Enter a number from 1 to 7."), "{output}");
+    assert!(output.contains("Ayah 1 / 7"), "{output}");
+
+    press(&mut app, KeyCode::Backspace);
+    press(&mut app, KeyCode::Char('7'));
+    press(&mut app, KeyCode::Enter);
+    let output = screen(&mut terminal, &mut app, &layout);
+    assert!(output.contains("Ayah 7 / 7"), "{output}");
+    press(&mut app, KeyCode::Char('?'));
+    let output = screen(&mut terminal, &mut app, &layout);
+    assert!(output.contains("Help"), "{output}");
+    assert!(output.contains("g  Go to ayah"), "{output}");
+    press(&mut app, KeyCode::Esc);
+    assert!(screen(&mut terminal, &mut app, &layout).contains("Ayah 7 / 7"));
 }
 
 #[test]

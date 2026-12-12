@@ -10,6 +10,7 @@ import pty
 import select
 import shutil
 import shlex
+import signal
 import sqlite3
 import struct
 import subprocess
@@ -37,9 +38,13 @@ def terminal(binary, env, *, offline=True, language="en"):
             pending.extend(os.read(master, 16384))
         del pending[:pending.index(value) + len(value)]
 
+    def resize(width, height):
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", height, width, 0, 0))
+        process.send_signal(signal.SIGWINCH)
+
     try:
         expect(b"Library" if language == "en" else b"Pustaka")
-        yield lambda keys: os.write(master, keys), expect
+        yield lambda keys: os.write(master, keys), expect, resize
         os.write(master, b"q")
         assert process.wait(timeout=5) == 0
         assert termios.tcgetattr(slave) == before
@@ -73,13 +78,39 @@ def check_local(binary, profile):
         expect(b"Synthetic tone")
         send(b"\r")
 
-    with terminal(binary, env) as (send, expect):
+    with terminal(binary, env) as (send, expect, resize):
         open_recording(send, expect)
         expect(b"Playing")
-        send(b" ")
+        send(b"i")
+        expect(b"Generated test signal")
+        send(b"\x1b")
+        expect(b"Al-Fatihah")
+        send(b"g")
+        expect(b"Go to ayah number")
+        resize(32, 18)
+        expect(b"Go to ayah number")
+        send(b"7\r")
+        send(b"y")
+        last_verse = json.loads((edition / "verses.json").read_text())[-1]["text"]
+        expect(b"\x1b]52;c;" + base64.b64encode(last_verse.encode()))
+        send(b"g2\r ")
         send(b"y")
         expect(clipboard)
+        send(b"mquiet morning?\r")
+        expect(b"Saved bookmark")
+        send(b"\x1b")
+        expect(b"Library")
+        send(b"/al fatihah\r")
+        expect(b"Ayah 1 / 7")
+        resize(100, 25)
+        expect(b"Al-Fatihah")
+        send(b" g2\ry")
+        expect(clipboard)
 
+    # Only the two explicit player controls should have reached mpv.
+    assert (profile / "pause-events").read_text().splitlines() == ["True", "False"]
+    opened = subprocess.check_output([binary, "--offline", "bookmark", "open", "quiet morning?", "--json"], env=env)
+    assert json.loads(opened)["verses"][0]["text"] == verse
     with sqlite3.connect(profile / "recordings.sqlite3") as db:
         saved = db.execute("SELECT digest,ms FROM positions").fetchall()
     digest = hashlib.sha256((media / "audio.wav").read_bytes()).hexdigest()
@@ -87,7 +118,7 @@ def check_local(binary, profile):
     shutil.rmtree(cache)
     assert (profile / "player-quit").is_file()
 
-    with terminal(binary, env) as (send, expect):
+    with terminal(binary, env) as (send, expect, _):
         open_recording(send, expect)
         expect(b"Playing")
         assert (profile / "last-seek").read_text() == "3.125"
@@ -101,7 +132,7 @@ def check_local(binary, profile):
     metadata = json.loads(manifest.read_text())
     metadata["sha256"] = hashlib.sha256(audio.read_bytes()).hexdigest()
     manifest.write_text(json.dumps(metadata))
-    with terminal(binary, env) as (send, expect):
+    with terminal(binary, env) as (send, expect, _):
         open_recording(send, expect)
         expect(b"The file changed")
         send(b"\x1b")
@@ -112,7 +143,7 @@ def check_local(binary, profile):
         send(b"y")
         expect(clipboard)
 
-    with terminal(binary, dict(env, PATH=str(profile / "empty")), language="id") as (send, expect):
+    with terminal(binary, dict(env, PATH=str(profile / "empty")), language="id") as (send, expect, _):
         send(b"\r\x1b[Bl")
         expect(b"Synthetic tone")
         send(b"\r")
@@ -141,7 +172,7 @@ def check_download(binary, profile):
         with sqlite3.connect(profile / "recordings.sqlite3") as db:
             return db.execute("SELECT digest, ms FROM positions").fetchone()
 
-    with terminal(binary, env, offline=False) as (send, expect):
+    with terminal(binary, env, offline=False) as (send, expect, _):
         send(b"l/")
         expect(b"Reciter name")
         send(b"mahmoud-husary\r")
@@ -163,7 +194,7 @@ def check_download(binary, profile):
         assert saved and saved[1] > 1000, saved
 
     shutil.rmtree(cache)
-    with terminal(binary, env) as (send, expect):
+    with terminal(binary, env) as (send, expect, _):
         send(b"l")
         expect(b"/r1")
         send(b"\r")

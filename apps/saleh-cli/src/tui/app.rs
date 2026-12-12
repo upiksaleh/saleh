@@ -9,7 +9,7 @@ use crate::bookmarks::{Bookmark, Bookmarks, OpenedEdition};
 use crate::editions::{EditionSource, Installation, Library};
 use crate::profile::StoreResult;
 
-use super::listen::{self, Action, Browser};
+use super::listen::{self, Action, Browser, Screen};
 use super::messages::{Language, Messages};
 use super::render::{edition_details, source_details};
 use crate::playback::Playback;
@@ -41,10 +41,153 @@ pub(super) enum Page {
     Text(TextPage),
 }
 
+pub(super) type Shortcut = (&'static str, &'static str);
+
+impl Page {
+    pub(super) fn shortcuts(&self) -> (&'static [Shortcut], &'static [Shortcut]) {
+        match self {
+            Self::Home(home) if home.search.is_some() => (
+                &[
+                    ("Esc", "action-cancel"),
+                    ("Enter", "action-open"),
+                    ("↑↓", "action-move"),
+                ],
+                &[],
+            ),
+            Self::Home(home) if !home.has_surahs() => (
+                &[
+                    ("r", "action-refresh"),
+                    ("l", "recordings"),
+                    ("e", "editions"),
+                    ("b", "bookmarks"),
+                    ("q", "action-quit"),
+                ],
+                &[],
+            ),
+            Self::Home(_) => (
+                &[
+                    ("↑↓", "action-move"),
+                    ("Enter", "action-open"),
+                    ("l", "recordings"),
+                    ("e", "editions"),
+                    ("b", "bookmarks"),
+                    ("q", "action-quit"),
+                ],
+                &[("/", "action-search"), ("r", "action-refresh")],
+            ),
+            Self::Editions(_) => (
+                &[
+                    ("Enter", "action-select"),
+                    ("Esc", "action-back"),
+                    ("↑↓", "action-move"),
+                    ("i", "action-details"),
+                ],
+                &[],
+            ),
+            Self::Bookmarks(_) => (
+                &[
+                    ("Enter", "action-open"),
+                    ("Esc", "action-back"),
+                    ("↑↓", "action-move"),
+                ],
+                &[],
+            ),
+            Self::Reading(reading) => match &reading.input {
+                Some(ReadingInput::Bookmark(_)) => {
+                    (&[("Enter", "action-save"), ("Esc", "action-cancel")], &[])
+                }
+                Some(ReadingInput::Jump(_)) => {
+                    (&[("Enter", "action-jump"), ("Esc", "action-cancel")], &[])
+                }
+                None if reading.bookmark.is_some() => (
+                    &[
+                        ("Esc", "action-back"),
+                        ("a", "sources"),
+                        ("l", "recordings"),
+                        ("m", "action-bookmark"),
+                    ],
+                    &[("y", "action-copy"), ("PgUp/PgDn", "action-scroll")],
+                ),
+                None => (
+                    &[
+                        ("↑↓", "action-ayah"),
+                        ("g", "action-jump"),
+                        ("t", "translation"),
+                        ("Esc", "action-back"),
+                        ("m", "action-bookmark"),
+                        ("a", "sources"),
+                        ("l", "recordings"),
+                    ],
+                    &[("y", "action-copy"), ("PgUp/PgDn", "action-scroll")],
+                ),
+            },
+            Self::Listen(browser) if browser.busy() => (&[("q", "action-quit")], &[]),
+            Self::Listen(browser) => match browser.screen() {
+                Screen::Installed(_) if browser.offline => (
+                    &[
+                        ("Enter", "action-play"),
+                        ("0", "action-from-start"),
+                        ("Esc", "action-back"),
+                    ],
+                    &[("↑↓", "action-move")],
+                ),
+                Screen::Installed(_) => (
+                    &[
+                        ("/", "catalog-search"),
+                        ("Enter", "action-play"),
+                        ("0", "action-from-start"),
+                        ("Esc", "action-back"),
+                    ],
+                    &[("↑↓", "action-move")],
+                ),
+                Screen::Search(_) => (&[("Enter", "action-find"), ("Esc", "action-back")], &[]),
+                Screen::Reciters(_) | Screen::Sets(_) => (
+                    &[
+                        ("Enter", "action-select"),
+                        ("Esc", "action-back"),
+                        ("↑↓", "action-move"),
+                    ],
+                    &[],
+                ),
+                Screen::Surahs { .. } => (
+                    &[
+                        ("Enter", "action-stream"),
+                        ("d", "action-download"),
+                        ("Esc", "action-back"),
+                    ],
+                    &[("0", "action-from-start"), ("↑↓", "action-move")],
+                ),
+            },
+            Self::Text(_) => (&[("Esc", "action-back"), ("↑↓", "action-scroll")], &[]),
+        }
+    }
+
+    pub(super) fn editing(&self) -> bool {
+        match self {
+            Self::Home(home) => home.search.is_some(),
+            Self::Reading(reading) => reading.input.is_some(),
+            Self::Listen(browser) => browser.editing(),
+            _ => false,
+        }
+    }
+
+    pub(super) fn accepts_help(&self) -> bool {
+        !self.editing()
+            && !matches!(self, Self::Text(text) if text.title == "help")
+            && !matches!(self, Self::Listen(browser) if browser.busy())
+    }
+}
+
 pub(super) struct Home {
     pub editions: Vec<Installation>,
-    pub surahs: Vec<SurahId>,
+    surahs: Vec<SurahId>,
+    search: Option<SurahSearch>,
     pub cursor: ListState,
+}
+
+struct SurahSearch {
+    query: String,
+    original: SurahId,
 }
 
 impl Home {
@@ -62,13 +205,71 @@ impl Home {
         Ok(Self {
             editions,
             surahs,
+            search: None,
             cursor,
         })
     }
 
-    fn selected(&self) -> Option<SurahId> {
-        self.cursor.selected().map(|index| self.surahs[index])
+    pub(super) fn has_surahs(&self) -> bool {
+        !self.surahs.is_empty()
     }
+
+    pub(super) fn query(&self) -> Option<&str> {
+        self.search.as_ref().map(|s| s.query.as_str())
+    }
+
+    pub(super) fn visible_surahs(&self) -> impl Iterator<Item = SurahId> + '_ {
+        let query = search_key(self.query().unwrap_or_default());
+        let number = query.parse::<u8>().ok();
+        self.surahs.iter().copied().filter(move |surah| {
+            number.map_or_else(
+                || query.is_empty() || search_key(super::surahs::name(*surah)).contains(&query),
+                |number| surah.number() == number,
+            )
+        })
+    }
+
+    fn selected(&self) -> Option<SurahId> {
+        self.visible_surahs().nth(self.cursor.selected()?)
+    }
+
+    fn reselect(&mut self, previous: Option<SurahId>) {
+        let selected = self
+            .visible_surahs()
+            .position(|id| Some(id) == previous)
+            .or_else(|| self.visible_surahs().next().map(|_| 0));
+        self.cursor.select(selected);
+    }
+
+    fn on_search(&mut self, code: KeyCode) {
+        let previous = self.selected();
+        let search = self.search.as_mut().expect("surah search is open");
+        match code {
+            KeyCode::Esc => {
+                let original = search.original;
+                self.close_search(original);
+            }
+            code if edit_input(&mut search.query, code) => self.reselect(previous),
+            code => self.move_cursor(code),
+        }
+    }
+
+    fn close_search(&mut self, selected: SurahId) {
+        self.search = None;
+        self.reselect(Some(selected));
+    }
+
+    fn move_cursor(&mut self, code: KeyCode) {
+        let count = self.visible_surahs().count();
+        move_cursor(&mut self.cursor, count, code);
+    }
+}
+
+fn search_key(text: &str) -> String {
+    text.chars()
+        .filter(|ch| ch.is_alphanumeric())
+        .map(|ch| ch.to_ascii_lowercase())
+        .collect()
 }
 
 pub(super) struct Editions {
@@ -116,8 +317,13 @@ pub(super) struct Reading {
     pub surah: SurahId,
     pub ayah: u16,
     pub bookmark: Option<String>,
-    pub draft: Option<String>,
+    pub input: Option<ReadingInput>,
     pub scroll: Scroll,
+}
+
+pub(super) enum ReadingInput {
+    Bookmark(String),
+    Jump(String),
 }
 
 impl Reading {
@@ -153,6 +359,10 @@ impl Reading {
             KeyCode::End => self.total(),
             _ => return,
         };
+        self.set_ayah(ayah);
+    }
+
+    fn set_ayah(&mut self, ayah: u16) {
         if self.ayah != ayah {
             self.ayah = ayah;
             self.scroll.offset = 0;
@@ -283,7 +493,11 @@ impl App {
         }
     }
 
-    pub fn player_status(&self) -> Option<(String, String)> {
+    pub(super) fn offline(&self) -> bool {
+        self.offline
+    }
+
+    pub fn player_status(&self) -> Option<(String, &str, &str)> {
         let p = self.playback.as_ref()?;
         let state = self.messages.text(if p.paused {
             "audio-paused"
@@ -296,14 +510,8 @@ impl App {
             "audio-local"
         });
         let seconds = p.position.as_secs();
-        let mut status = format!("{state} {}:{:02}", seconds / 60, seconds % 60);
-        let editing = matches!(self.pages.last(), Some(Page::Reading(r)) if r.draft.is_some())
-            || matches!(self.pages.last(), Some(Page::Listen(b)) if b.editing());
-        if !editing {
-            status.push_str(" · ");
-            status.push_str(&self.messages.text("keys-player"));
-        }
-        Some((status, format!("{} · {source} · {}", p.reciter, p.source)))
+        let status = format!("{state} {}:{:02} · {source}", seconds / 60, seconds % 60);
+        Some((status, &p.reciter, &p.source))
     }
 
     fn apply_key(&mut self, key: KeyEvent) -> StoreResult<Effect> {
@@ -316,35 +524,24 @@ impl App {
         {
             return Ok(Effect::None);
         }
-        if let Some(Page::Reading(reading)) = self.pages.last_mut() {
-            if let Some(draft) = &mut reading.draft {
-                match key.code {
-                    KeyCode::Esc => reading.draft = None,
-                    KeyCode::Enter => {
-                        let name = draft.clone();
-                        self.bookmarks.save_verse(
-                            &name,
-                            reading.verse().reference(),
-                            &reading.arabic,
-                            reading.translated().map(|(edition, _)| edition),
-                        )?;
-                        reading.draft = None;
-                        self.notice = Some(
-                            self.messages
-                                .format("bookmark-saved", &[("name", &name)])
-                                .into_owned(),
-                        );
+        match self.pages.last_mut() {
+            Some(Page::Home(home)) if home.search.is_some() => {
+                if key.code == KeyCode::Enter {
+                    if let Some(surah) = home.selected() {
+                        let page = open_surah(&self.library, surah)?;
+                        home.close_search(surah);
+                        self.pages.push(page);
                     }
-                    KeyCode::Backspace => {
-                        if let Some((index, _)) = draft.grapheme_indices(true).next_back() {
-                            draft.truncate(index);
-                        }
-                    }
-                    KeyCode::Char(ch) if !ch.is_control() => draft.push(ch),
-                    _ => (),
+                } else {
+                    home.on_search(key.code);
                 }
                 return Ok(Effect::None);
             }
+            Some(Page::Reading(reading)) if reading.input.is_some() => {
+                self.notice = edit_reading(reading, &self.bookmarks, &self.messages, key.code)?;
+                return Ok(Effect::None);
+            }
+            _ => (),
         }
         let typing_query = matches!(self.pages.last(), Some(Page::Listen(b)) if b.editing());
         if !typing_query {
@@ -358,6 +555,23 @@ impl App {
                 }
                 _ => (),
             }
+        }
+        let page = self.pages.last().expect("the library page stays open");
+        if key.code == KeyCode::Char('?') && page.accepts_help() {
+            let (primary, more) = page.shortcuts();
+            let mut help: Vec<_> = primary
+                .iter()
+                .chain(more)
+                .map(|(key, label)| format!("{key}  {}", self.messages.text(label)))
+                .collect();
+            if self.playback.is_some() {
+                help.push(self.messages.text("keys-player").into_owned());
+                if matches!(page, Page::Home(_) | Page::Reading(_)) {
+                    help.push(format!("i  {}", self.messages.text("audio-source")));
+                }
+            }
+            self.pages.push(text_page("help", help.join("\n")));
+            return Ok(Effect::None);
         }
         if let Some(Page::Listen(browser)) = self.pages.last_mut() {
             let action = browser.key(key.code, &self.messages, &mut self.playback)?;
@@ -399,8 +613,16 @@ impl App {
             _ => (),
         }
 
-        let next = match self.pages.last_mut().expect("the library page stays open") {
+        let page = self.pages.last_mut().expect("the library page stays open");
+        let next = match page {
             Page::Home(home) => match key.code {
+                KeyCode::Char('/') => {
+                    home.search = home.selected().map(|original| SurahSearch {
+                        query: String::new(),
+                        original,
+                    });
+                    None
+                }
                 KeyCode::Char('e') => Some(Page::Editions(Editions::load(&self.library, false)?)),
                 KeyCode::Char('b') => {
                     let items = self.bookmarks.list()?;
@@ -416,7 +638,7 @@ impl App {
                     .map(|id| open_surah(&self.library, id))
                     .transpose()?,
                 code => {
-                    move_cursor(&mut home.cursor, home.surahs.len(), code);
+                    home.move_cursor(code);
                     None
                 }
             },
@@ -460,7 +682,11 @@ impl App {
                     source_details(&self.messages, reading),
                 )),
                 KeyCode::Char('m') => {
-                    reading.draft = Some(String::new());
+                    reading.input = Some(ReadingInput::Bookmark(String::new()));
+                    None
+                }
+                KeyCode::Char('g') if reading.bookmark.is_none() => {
+                    reading.input = Some(ReadingInput::Jump(String::new()));
                     None
                 }
                 KeyCode::Char('y') => {
@@ -513,6 +739,58 @@ impl App {
     }
 }
 
+fn edit_reading(
+    reading: &mut Reading,
+    bookmarks: &Bookmarks,
+    messages: &Messages,
+    key: KeyCode,
+) -> StoreResult<Option<String>> {
+    let total = reading.total();
+    let input = reading.input.as_mut().expect("reader input is open");
+    match (key, input) {
+        (KeyCode::Esc, _) => reading.input = None,
+        (KeyCode::Enter, ReadingInput::Jump(text)) => match text.trim().parse::<u16>() {
+            Ok(ayah) if (1..=total).contains(&ayah) => {
+                reading.set_ayah(ayah);
+                reading.input = None;
+            }
+            _ => {
+                let notice = messages.format("invalid-ayah", &[("total", &total.to_string())]);
+                return Ok(Some(notice.into_owned()));
+            }
+        },
+        (KeyCode::Enter, ReadingInput::Bookmark(name)) => {
+            let name = name.clone();
+            bookmarks.save_verse(
+                &name,
+                reading.verse().reference(),
+                &reading.arabic,
+                reading.translated().map(|(edition, _)| edition),
+            )?;
+            reading.input = None;
+            let notice = messages.format("bookmark-saved", &[("name", &name)]);
+            return Ok(Some(notice.into_owned()));
+        }
+        (code, ReadingInput::Bookmark(text) | ReadingInput::Jump(text)) => {
+            edit_input(text, code);
+        }
+    }
+    Ok(None)
+}
+
+fn edit_input(text: &mut String, code: KeyCode) -> bool {
+    match code {
+        KeyCode::Backspace => {
+            if let Some((index, _)) = text.grapheme_indices(true).next_back() {
+                text.truncate(index);
+            }
+        }
+        KeyCode::Char(ch) if !ch.is_control() => text.push(ch),
+        _ => return false,
+    }
+    true
+}
+
 fn open_surah(library: &Library, surah: SurahId) -> StoreResult<Page> {
     let (arabic, translation) = library.active_sources(true)?;
     let arabic = OpenedEdition::open(arabic, EditionKind::ArabicText)?;
@@ -531,7 +809,7 @@ fn open_surah(library: &Library, surah: SurahId) -> StoreResult<Page> {
         surah,
         ayah: 1,
         bookmark: None,
-        draft: None,
+        input: None,
         scroll: Scroll::default(),
     })))
 }
@@ -545,7 +823,7 @@ fn open_bookmark(bookmarks: &Bookmarks, name: &str) -> StoreResult<Page> {
         surah: opened.reference.surah(),
         ayah: opened.reference.ayah(),
         bookmark: Some(name.to_owned()),
-        draft: None,
+        input: None,
         scroll: Scroll::default(),
     })))
 }
