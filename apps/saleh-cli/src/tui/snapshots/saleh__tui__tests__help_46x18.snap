@@ -18,5 +18,5 @@ expression: terminal.backend()
 " │  Shift+Tab    Focus previous control    │  "
 " └─────────────────────────────────────────┘  "
 "  Read   Listen   Editions                    "
-" ○ No recitation · Resume                     "
+" ○ No recitation                              "
 " ↑↓ select   ⏎ run   Esc close                "

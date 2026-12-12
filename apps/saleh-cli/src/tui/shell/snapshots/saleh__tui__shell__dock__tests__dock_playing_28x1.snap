@@ -1,0 +1,5 @@
+---
+source: apps/saleh-cli/src/tui/shell/dock.rs
+expression: "render(width, rows, Some(&player(false, false)), &idle)"
+---
+"▶ 0:23/0:57 Al-Fatihah      "

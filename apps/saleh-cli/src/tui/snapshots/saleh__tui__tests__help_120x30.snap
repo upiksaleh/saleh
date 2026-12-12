@@ -30,5 +30,5 @@ expression: terminal.backend()
 "                                      │  Playback                               │                                       "
 "                                      └─────────────────────────────────────────┘                                       "
 "                                                                              │                                         "
-"  ○ No recitation · Resume                                                                                              "
+"  ○ No recitation                                                                                                       "
 "  ↑↓ select   ⏎ run   Esc close                                                                                         "

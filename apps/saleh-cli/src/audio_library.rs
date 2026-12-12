@@ -195,6 +195,31 @@ impl AudioLibrary {
         Ok(None)
     }
 
+    /// Read the saved position of a recording without creating the database.
+    pub fn saved_position(
+        profile: &Path,
+        record: &PlaybackRecord,
+    ) -> StoreResult<Option<std::time::Duration>> {
+        let path = profile.join("recordings.sqlite3");
+        if !path.try_exists()? {
+            return Ok(None);
+        }
+        let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let ms = db
+            .query_row(
+                "SELECT ms FROM positions WHERE provider=?1 AND item=?2 AND surah=?3 AND digest=?4",
+                params![
+                    record.provider,
+                    record.item,
+                    record.surah.number(),
+                    record.digest
+                ],
+                |row| row.get::<_, u64>(0),
+            )
+            .optional()?;
+        Ok(ms.map(std::time::Duration::from_millis))
+    }
+
     pub fn register(
         &mut self,
         record: &Manifest,

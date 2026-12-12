@@ -1,6 +1,9 @@
 use std::time::Duration;
 
+use saleh_reader::{EditionKind, SurahId};
+
 use crate::audio_library::AudioLibrary;
+use crate::editions::Library;
 use crate::playback::{Playback, SeekInfo};
 use crate::profile::StoreResult;
 use crate::tui::player::{self, PlayerView};
@@ -22,6 +25,12 @@ impl App {
             paused: p.paused,
             streaming: p.streaming,
             title: format!("{} · {}", surahs::name(p.surah), p.reciter),
+            surah: surahs::name(p.surah).to_owned(),
+            ayah: self
+                .ayah_marks
+                .as_deref()
+                .zip(self.seek_info.duration)
+                .and_then(|(marks, duration)| estimated_ayah(marks, p.position, duration)),
         })
     }
 
@@ -45,6 +54,7 @@ impl App {
         if !player.resumable {
             self.notify(self.messages.text("audio-no-revision").into_owned());
         }
+        self.ayah_marks = ayah_marks(&self.library, player.surah);
         self.playback = Some(player);
     }
 
@@ -67,7 +77,9 @@ impl App {
 
     fn finish_playback(&mut self, notice: String) {
         self.playback = None;
+        self.ayah_marks = None;
         if let Ok(record) = AudioLibrary::last_playback(&self.profile) {
+            self.last_position = super::last_position(&self.profile, record.as_ref());
             self.last_playback = record;
         }
         self.seek_info = SeekInfo::default();
@@ -118,5 +130,57 @@ impl App {
             }
         }
         Ok(())
+    }
+}
+
+/// Cumulative letter counts per ayah, used to estimate the ayah being recited.
+fn ayah_marks(library: &Library, surah: SurahId) -> Option<Vec<u32>> {
+    let (arabic, _) = library.active_sources(false).ok()?;
+    let reader = arabic.open(EditionKind::ArabicText).ok()?;
+    let mut total = 0;
+    let marks = reader
+        .surah(surah)
+        .ok()?
+        .verses()
+        .iter()
+        .map(|verse| {
+            total += verse.text().chars().filter(|c| c.is_alphabetic()).count() as u32;
+            total
+        })
+        .collect::<Vec<_>>();
+    (total > 0).then_some(marks)
+}
+
+fn estimated_ayah(marks: &[u32], position: Duration, duration: Duration) -> Option<u16> {
+    let total = f64::from(*marks.last()?);
+    let progress = position.min(duration).as_secs_f64() / duration.as_secs_f64();
+    let index = marks
+        .iter()
+        .position(|&mark| progress <= f64::from(mark) / total)
+        .unwrap_or(marks.len() - 1);
+    u16::try_from(index + 1).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::estimated_ayah;
+
+    #[test]
+    fn estimates_the_ayah_from_letters_recited_so_far() {
+        let marks = [10, 30, 40];
+        let at = |seconds| {
+            estimated_ayah(
+                &marks,
+                Duration::from_secs(seconds),
+                Duration::from_secs(40),
+            )
+        };
+        assert_eq!(at(0), Some(1));
+        assert_eq!(at(10), Some(1));
+        assert_eq!(at(11), Some(2));
+        assert_eq!(at(39), Some(3));
+        assert_eq!(at(90), Some(3));
     }
 }

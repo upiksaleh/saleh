@@ -1,0 +1,6 @@
+---
+source: apps/saleh-cli/src/tui/shell/dock.rs
+expression: "render(80, 2, Some(&player(true, true)), &idle)"
+---
+"❚❚ Al-Fatihah · Husary                                         Ayat 4 ≈   Stream"
+" ◀◀   ▶   ▶▶   0:23    ━━━━━━━━━━━━━━━━━━━━●──────────────────────────────  0:57"

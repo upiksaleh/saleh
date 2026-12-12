@@ -24,5 +24,5 @@ expression: terminal.backend()
 "                                                                                "
 "                                                                                "
 "   Read   Listen   Editions                                                     "
-"  ○ No recitation · c Resume                                                    "
+"  ○ No recitation   c Resume                                                    "
 "  Enter open selection   ␣ play / pause   l listen to selected surah    ? help  "

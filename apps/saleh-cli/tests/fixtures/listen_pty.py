@@ -153,6 +153,27 @@ class Terminal:
     def expect(self, label):
         self.wait(lambda: any(label in line for line in self.screen.lines()), label)
 
+    def dock(self):
+        """Return the dock state, its first row and the column of its state icon."""
+        lines = self.screen.lines()
+        for y in range(max(0, len(lines) - 4), len(lines)):
+            text = lines[y].lstrip()
+            for icon, state in (("▶ ", "playing"), ("❚❚ ", "paused")):
+                if text.startswith(icon):
+                    return state, text, (len(lines[y]) - len(text) + 1, y + 1)
+        return None, "", None
+
+    def expect_dock(self, state, text=""):
+        self.wait(lambda: self.dock()[0] == state and text in self.dock()[1],
+                  (state, text))
+
+    def click_dock(self):
+        self.wait(lambda: self.dock()[0] is not None, "playback dock")
+        self.settle()
+        point = self.dock()[2]
+        self.mouse_event(0, point)
+        self.mouse_event(0, point, "m")
+
     def expect_bytes(self, value, after=0):
         self.wait(lambda: self.trace.find(value, after) >= 0, value)
 
@@ -305,12 +326,12 @@ def check_global_keys(binary, profile):
         term.send(b"\x14")
         term.expect("Theme: ")
         open_recording(term)
-        term.expect("Playing")
+        term.expect_dock("playing")
         term.quit()
     with Terminal(binary, env, mouse=False) as term:
         term.expect("› Library")
         term.send(b" ")
-        term.expect("Playing")
+        term.expect_dock("playing")
         term.quit()
 
 
@@ -324,11 +345,10 @@ def check_keys_after_playback(binary, profile):
         # Keys sent while the recording starts belong to the page the player returns to.
         term.send(b"\r\x1b[B")
         term.expect("▌  002  Al-Baqarah")
-        term.expect("Playing")
+        term.expect_dock("playing")
         term.send(b"\r")
         term.expect("› Al-Baqarah 2:1")
-        term.expect("Playing")
-        assert not any("Paused" in line for line in term.screen.lines())
+        term.expect_dock("playing")
         term.quit()
 
 
@@ -360,7 +380,7 @@ def check_local(binary, profile):
         term.send(b"\x10")
         term.expect("┌ Quick open")
         term.send(b"fatihah synthetic\r")
-        term.expect("Playing")
+        term.expect_dock("playing")
         term.send("i")
         term.expect("Generated test signal")
         term.send(b"\x1b")
@@ -423,11 +443,11 @@ def check_local(binary, profile):
         db.execute("DROP TABLE latest_playback")
         db.execute("PRAGMA user_version=1")
     with Terminal(binary, env, mouse=False) as term:
-        term.expect("c Resume · Al-Fatihah · Synthetic tone")
+        term.expect("c Resume Synthetic tone · Al-Fatihah")
         term.send(b"\r\x1b[B\x10")
         term.expect("┌ Quick open")
         term.send(b"resume synthetic\r")
-        term.expect("Playing")
+        term.expect_dock("playing")
         assert (profile / "last-seek").read_text() == "3.125"
         term.send("y")
         term.expect_bytes(clipboard(2))
@@ -435,7 +455,7 @@ def check_local(binary, profile):
 
     with Terminal(binary, env) as term:
         term.click("c Resume")
-        term.expect("Playing")
+        term.expect_dock("playing")
         assert (profile / "last-seek").read_text() == "3.125"
         term.quit()
 
@@ -450,7 +470,7 @@ def check_local(binary, profile):
         open_recording(term)
         term.expect("The file changed")
         term.click(" From start   Close ")
-        term.expect("Playing")
+        term.expect_dock("playing")
         assert not (profile / "last-seek").exists()
         term.send("y")
         term.expect_bytes(clipboard(2))
@@ -474,7 +494,7 @@ def check_local(binary, profile):
                    "BEGIN SELECT RAISE(ABORT, 'cannot save test position'); END")
     with Terminal(binary, env) as term:
         open_recording(term)
-        term.expect("Playing")
+        term.expect_dock("playing")
         term.quit(status=1)
         assert term.trace.index(b"\x1b[?1049l") < term.trace.index(b"cannot save test position")
 
@@ -551,11 +571,12 @@ def check_pointer(binary, profile):
         term.click_button("Dengar")
         term.expect("Rekaman lokal")
         term.click_button("Putar")
-        term.expect("Memutar 0:03 · Lokal")
+        term.expect_dock("playing", "0:03/0:12 Al-Fatihah")
+        term.expect("0:03")
         term.expect("1:3 Al-Fatihah")
         # The dock has the same height while idle and playing on this terminal.
         assert text_lines == term.screen.lines()[2:10], term.screen.lines()
-        term.click("Memutar")
+        term.click_dock()
         term.click_button("Jeda")
         term.expect(" Lanjut ")
         start, end = term.track()
@@ -569,20 +590,20 @@ def check_pointer(binary, profile):
         assert seek_log.read_text().splitlines() == ["12.0"]
         term.click_button("Tutup")
         term.expect("1:3 Al-Fatihah")
-        term.expect("Dijeda")
+        term.expect_dock("paused")
         term.expect("Example note.")
 
         term.resize(28, 19)
-        term.expect("Dijeda 0:03 · Lokal")
-        assert not any(term.screen.points("◀◀ ▶ ▶▶"))
+        term.expect_dock("paused", "0:03/0:12")
+        assert not any(term.screen.points("◀◀   ▶   ▶▶"))
         term.resize(28, 20)
-        term.expect("◀◀ ▶ ▶▶")
+        term.expect("◀◀   ▶   ▶▶")
         term.expect("Lokal")
-        assert term.screen.lines()[-3].strip().startswith("Dijeda")
+        assert term.screen.lines()[-3].strip().startswith("❚❚")
 
         term.resize(120, 30)
         term.expect("Ayat 3 / 7")
-        term.expect("◀◀ ▶ ▶▶")
+        term.expect("◀◀   ▶   ▶▶")
         start, end = term.track()
         term.mouse_event(0, start)
         term.mouse_event(32, end)
@@ -603,10 +624,10 @@ def check_pointer(binary, profile):
         assert seek_log.read_text().splitlines() == ["12.0"]
 
         # The rendered dock and keyboard bindings control the same playback session.
-        term.click("▶ ▶▶")
-        term.expect("Memutar")
+        term.click("▶   ▶▶")
+        term.expect_dock("playing")
         term.send(" ")
-        term.expect("Dijeda")
+        term.expect_dock("paused")
         term.click("▶▶")
         term.wait(lambda: seek_log.read_text().splitlines() == ["12.0", "8.125"], "dock seek")
         term.send(".")
@@ -638,8 +659,8 @@ def check_pointer(binary, profile):
 
     with Terminal(binary, dict(env, NO_DURATION="1")) as term:
         open_recording(term)
-        term.expect("Playing")
-        term.click("Playing")
+        term.expect_dock("playing")
+        term.click_dock()
         term.expect("Duration unavailable")
         assert not any(term.screen.points(" Time "))
         term.process.send_signal(signal.SIGTERM)
@@ -647,7 +668,7 @@ def check_pointer(binary, profile):
 
     with Terminal(binary, dict(env, NOT_SEEKABLE="1")) as term:
         open_recording(term)
-        term.click("Playing")
+        term.click_dock()
         term.expect("This recording does not support seeking.")
         assert not any(term.screen.points(" Time "))
         term.click_button("Close")
@@ -656,8 +677,9 @@ def check_pointer(binary, profile):
     with Terminal(binary, dict(env, FAIL_SEEK="1")) as term:
         term.expect("Library")
         term.send(b"\r\x1b[Bl0")
-        term.expect("Playing")
-        term.click("Time")
+        term.expect_dock("playing")
+        term.click_dock()
+        term.click_button("Time")
         term.send(b"0:07\r")
         term.expect("command failed")
         term.click_button("Close")
@@ -688,7 +710,7 @@ def check_download(binary, profile, runner):
         term.click_button("Select")
         term.expect("001  Al-Fatihah")
         term.click_button("Stream")
-        term.expect("Playing")
+        term.expect_dock("playing")
         term.expect("Stream")
         term.click("Listen")
         term.click_button("Search MP3Quran")
@@ -704,11 +726,11 @@ def check_download(binary, profile, runner):
         term.expect("#1")
         term.click_button("Play")
         term.wait(
-            lambda: any("Playing" in line and "Local" in line for line in term.screen.lines()),
+            lambda: term.dock()[0] == "playing" and "Local" in term.dock()[1],
             "local playback",
         )
         term.send(" ")
-        term.expect("Paused")
+        term.expect_dock("paused")
         saved = position()
         assert saved and saved[1] == 3125, saved
         term.quit()
@@ -719,9 +741,9 @@ def check_download(binary, profile, runner):
         term.send("l")
         term.expect("mahmoud-husary/r1")
         term.send(b"\r")
-        term.expect("Playing")
+        term.expect_dock("playing")
         term.send(" ")
-        term.expect("Paused")
+        term.expect_dock("paused")
         term.quit()
     restored = position()
     assert restored == saved, (saved, restored)

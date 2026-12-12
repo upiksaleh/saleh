@@ -10,7 +10,7 @@ saleh-night (TrueColor)
   List focus     ">"  fg #D8B25A bg #121614 BOLD
   Selected row   "▌"  fg #EBE6D5 bg #23443A NONE
   Selected hint  "y"  fg #EBE6D5 bg #23443A NONE
-  Idle dock      "○"  fg #BBC5B5 bg #26372D NONE
+  Idle dock      "○"  fg #97AB9A bg #26372D NONE
   Read button    " "  fg #121614 bg #D8B25A BOLD
   Listen button  " "  fg #EBE6D5 bg #1D2923 NONE
 
@@ -22,7 +22,7 @@ saleh-night (Ansi256)
   List focus     ">"  fg 179 bg 233 BOLD
   Selected row   "▌"  fg 254 bg 237 NONE
   Selected hint  "y"  fg 254 bg 237 NONE
-  Idle dock      "○"  fg 250 bg 236 NONE
+  Idle dock      "○"  fg 247 bg 236 NONE
   Read button    " "  fg 233 bg 179 BOLD
   Listen button  " "  fg 254 bg 235 NONE
 
@@ -34,7 +34,7 @@ saleh-day (TrueColor)
   List focus     ">"  fg #8A6A12 bg #F7F5EF BOLD
   Selected row   "▌"  fg #21352B bg #D9E6DC NONE
   Selected hint  "y"  fg #21352B bg #D9E6DC NONE
-  Idle dock      "○"  fg #4B5A50 bg #E1E5DB NONE
+  Idle dock      "○"  fg #566751 bg #E1E5DB NONE
   Read button    " "  fg #FFF9E7 bg #8A6A12 BOLD
   Listen button  " "  fg #28352E bg #EAECE4 NONE
 
@@ -46,7 +46,7 @@ mushaf (TrueColor)
   List focus     ">"  fg #2F6B4F bg #F3EAD3 BOLD
   Selected row   "▌"  fg #294133 bg #CFDCC4 NONE
   Selected hint  "y"  fg #294133 bg #CFDCC4 NONE
-  Idle dock      "○"  fg #5E5644 bg #DDD0B4 NONE
+  Idle dock      "○"  fg #6A604B bg #DDD0B4 NONE
   Read button    " "  fg #F6EFDD bg #2F6B4F BOLD
   Listen button  " "  fg #302B21 bg #EAE0C7 NONE
 
@@ -58,7 +58,7 @@ high-contrast (TrueColor)
   List focus     ">"  fg #FFD400 bg #000000 BOLD
   Selected row   "▌"  fg #000000 bg #00E5FF NONE
   Selected hint  "y"  fg #000000 bg #00E5FF NONE
-  Idle dock      "○"  fg #F0F0F0 bg #272727 NONE
+  Idle dock      "○"  fg #CECECE bg #272727 NONE
   Read button    " "  fg #000000 bg #FFD400 BOLD
   Listen button  " "  fg #FFFFFF bg #171717 NONE
 

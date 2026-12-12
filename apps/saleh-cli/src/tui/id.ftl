@@ -71,6 +71,7 @@ audio-no-revision = Unduh rekaman ini untuk menyimpan posisi dengar.
 audio-finished = Pemutaran selesai
 audio-idle = Tidak ada tilawah
 audio-idle-short = Diam
+audio-ayah-estimate = Ayat { $ayah } ≈
 audio-continue = Lanjutkan
 audio-saved-unavailable = Revisi rekaman yang tersimpan tidak tersedia.
 audio-playing = Memutar

@@ -23,6 +23,8 @@ pub(super) struct PlayerView {
     pub paused: bool,
     pub streaming: bool,
     pub title: String,
+    pub surah: String,
+    pub ayah: Option<u16>,
 }
 
 pub(super) fn source(player: &PlayerView) -> &'static str {
