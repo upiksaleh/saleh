@@ -148,13 +148,6 @@ The [synthetic test edition](crates/saleh-reader/tests/fixtures/edition/) illust
 
 ## Development
 
-Building the CLI requires a C toolchain for the bundled SQLite library. Unix playback tests use Python 3 for the substitute player. With mpv on PATH, run the local IPC test with `cargo test --locked -p saleh-cli --test playback -- --ignored`. To test discovery and streaming against the live API and mpv, run `cargo test --locked -p saleh-cli --test stream -- --ignored`.
-
-```sh
-python3 -B -m unittest discover -s tools
-cargo fmt --all -- --check
-cargo clippy --locked --workspace --all-targets
-cargo test --locked --workspace
-```
+See the [contributing guide](CONTRIBUTING.md) for build instructions, checks, and the crate map.
 
 The Kufan verse-count table uses [Tanzil Quran Metadata v1.0](https://tanzil.net/docs/Quran_Metadata).
