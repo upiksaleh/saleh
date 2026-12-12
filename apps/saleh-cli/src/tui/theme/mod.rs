@@ -51,6 +51,10 @@ impl Theme {
         }
     }
 
+    pub(super) fn name(&self) -> &str {
+        &self.name
+    }
+
     pub(super) fn styles(&self, cap: ColorLevel) -> Styles {
         use Token::*;
 

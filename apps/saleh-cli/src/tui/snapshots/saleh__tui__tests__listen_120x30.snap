@@ -31,4 +31,4 @@ expression: terminal.backend()
 "                                                                            │                                           "
 "   Play   From start   Details   Search MP3Quran   Back                                                                 "
 "  ○ No recitation · c Resume                                                                                            "
-"  Esc Back  ↑ Up  ↓ Down  Ctrl+P Quick open  Enter Open selection  : Commands                                   ? Help  "
+"  Enter open selection   ␣ play / pause   a actions   Ctrl+P search   : commands                                ? help  "

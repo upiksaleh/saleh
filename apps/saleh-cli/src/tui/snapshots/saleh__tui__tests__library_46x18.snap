@@ -4,7 +4,7 @@ expression: terminal.backend()
 ---
 " ◆ Saleh ≡ Quran  › Library       Offline ⌕ ? "
 " > Surahs · 001 Al-Fatihah                    "
-"  / Find surah                                "
+"  / Filter surahs                             "
 " ▌  001  Al-Fatihah                   7 ayahs "
 "                                              "
 "                                              "
@@ -19,4 +19,4 @@ expression: terminal.backend()
 "                                              "
 "  Read   Listen   Editions                    "
 " ○ No recitation · c Resume                   "
-" Esc Back  ↑ Up  ↓ Down  : Commands    ? Help "
+" Enter open selection                  ? help "

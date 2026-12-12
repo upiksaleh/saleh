@@ -19,4 +19,4 @@ expression: terminal.backend()
 "                                              "
 "  ‹   ›   Actions   Back                      "
 " ○ No recitation · c Resume                   "
-" Esc Back  ↑ Up  ↓ Down  : Commands    ? Help "
+" → next ayah   ␣ play / pause          ? help "

@@ -97,21 +97,6 @@ impl Menu {
     }
 }
 
-pub(in crate::tui) fn draw_hints(ui: &mut Ui<'_, '_, '_>, area: Rect, menu: &Menu) {
-    let arrows = if menu.is_bar() {
-        "←→ ↑↓"
-    } else {
-        "↑↓"
-    };
-    let choose = ui.messages.text("action-select");
-    let close = ui.messages.text("action-close");
-    ui.label(
-        area,
-        &format!("{arrows}   Enter {choose}   Esc {close}"),
-        ui.styles.faint,
-    );
-}
-
 pub(in crate::tui) fn draw(
     ui: &mut Ui<'_, '_, '_>,
     chrome: Rect,

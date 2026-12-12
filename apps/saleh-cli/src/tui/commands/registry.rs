@@ -157,18 +157,18 @@ macro_rules! effect {
 }
 
 commands! {
-    Quit: "app.quit", "action-quit", Saleh, 90;
+    Quit: "app.quit", "action-quit", Saleh, 0;
     |_| true; &[plain(Char('q')).when(CommandContext::plain_quit), control(Char('c'))];
     Control(|_| Ok(Effect::Quit)),
 
     Back: "app.back", "action-back", Saleh, 0;
-    |_| true; &[plain(Esc)]; Command(App::back),
+    CommandContext::can_go_back; &[plain(Esc)]; Command(App::back),
 
-    QuickOpen: "app.quick-open", "command-quick-open", Saleh, 15;
+    QuickOpen: "app.quick-open", "command-quick-open", Saleh, 0;
     |context| !context.busy(); &[control(Char('p'))];
     Command(effect!(app => app.show_palette(Mode::QuickOpen))),
 
-    CommandPalette: "app.command-palette", "command-palette", Saleh, 25;
+    CommandPalette: "app.command-palette", "command-palette", Saleh, 0;
     |_| true;
     &[
         plain(Char(':')).fallback(),
@@ -176,157 +176,163 @@ commands! {
         modified(Char('p'), KeyModifiers::CONTROL.union(KeyModifiers::SHIFT)),
     ]; Command(effect!(app => app.show_palette(Mode::Commands))),
 
-    ThemePicker: "view.theme", "command-change-theme", Appearance, 85;
+    ThemePicker: "view.theme", "command-change-theme", Appearance, 0;
     |context| context.page() && !context.busy(); &[];
     Command(effect!(app => app.show_palette(Mode::Themes))),
 
-    Menu: "app.menu", "menu", Saleh, 70;
+    NextTheme: "view.theme-next", "command-next-theme", Appearance, 0;
+    |_| true; &[control(Char('t'))]; Control(effect!(app => app.next_theme())),
+
+    Menu: "app.menu", "menu", Saleh, 0;
     |context| context.page() && !context.busy(); &[plain(F(10))];
     Command(effect!(app => app.show_menu_bar())),
 
-    Library: "view.library", "library", View, 60;
-    |context| context.page() && !context.busy(); &[];
+    Library: "view.library", "library", View, 0;
+    |context| context.page() && !context.busy();
+    &[plain(Char('1')), modified(Char('1'), KeyModifiers::ALT)];
     Command(effect!(app => app.go_to_library())),
 
-    Listen: "view.listen", "listen", View, 60;
-    |context| !context.busy() && context.page(); &[plain(Char('l'))];
+    Listen: "view.listen", "listen", View, 0;
+    |context| !context.busy() && context.page();
+    &[plain(Char('2')), modified(Char('2'), KeyModifiers::ALT)];
     Command(effect!(app => app.show_listen()?)),
 
-    ListenToSelection: "library.listen", "command-listen-selection", Playback, 65;
-    |context| context.library() || context.reader(); &[];
+    ListenToSelection: "library.listen", "command-listen-selection", Playback, 70;
+    |context| context.library() || context.reader(); &[plain(Char('l'))];
     Command(effect!(app => app.show_listen()?)); selection,
 
-    Bookmarks: "view.bookmarks", "bookmarks", View, 60;
-    |context| context.page() && !context.busy(); &[plain(Char('b'))];
+    Bookmarks: "view.bookmarks", "bookmarks", View, 0;
+    |context| context.page() && !context.busy();
+    &[plain(Char('3')), modified(Char('3'), KeyModifiers::ALT), plain(Char('b'))];
     Command(effect!(app => app.show_bookmarks()?)),
 
-    Help: "help.show", "help", Help, 75;
+    Help: "help.show", "help", Help, 0;
     |context| context.page() && !context.busy(); &[plain(Char('?'))];
     Command(effect!(app => app.help())),
 
-    OpenSelection: "selection.open", "command-open-selection", View, 20;
+    OpenSelection: "selection.open", "command-open-selection", View, 90;
     CommandContext::open_selection; &[plain(Enter).when(CommandContext::enter_selection)];
     Command(App::open_selection); selection,
 
-    ActivateFocused: "focus.activate", "command-activate", View, 80;
+    ActivateFocused: "focus.activate", "command-activate", View, 85;
     CommandContext::enter_button; &[plain(Enter)]; Control(|app| Ok(app.activate_focused())),
 
-    FocusNext: "focus.next", "command-focus-next", View, 40;
+    FocusNext: "focus.next", "command-focus-next", View, 0;
     |_| true; &[plain(Tab)]; Control(effect!(app => app.move_focus(false))),
 
-    FocusPrevious: "focus.previous", "command-focus-previous", View, 80;
+    FocusPrevious: "focus.previous", "command-focus-previous", View, 0;
     |_| true; &[plain(BackTab)]; Control(effect!(app => app.move_focus(true))),
 
-    NavigateUp: "navigation.up", "command-move-up", View, 10;
-    CommandContext::navigate; &[plain(Up)]; Control(effect!(app => app.navigate(Up))),
+    NavigateUp: "navigation.up", "command-move-up", View, 0;
+    CommandContext::navigate; &[plain(Up), plain(Char('k'))]; Control(effect!(app => app.navigate(Up))),
 
-    NavigateDown: "navigation.down", "command-move-down", View, 10;
-    CommandContext::navigate; &[plain(Down)]; Control(effect!(app => app.navigate(Down))),
+    NavigateDown: "navigation.down", "command-move-down", View, 0;
+    CommandContext::navigate; &[plain(Down), plain(Char('j'))]; Control(effect!(app => app.navigate(Down))),
 
-    NavigatePageUp: "navigation.page-up", "command-page-up", View, 30;
+    NavigatePageUp: "navigation.page-up", "command-page-up", View, 0;
     CommandContext::navigate; &[plain(PageUp)]; Control(effect!(app => app.navigate(PageUp))),
 
-    NavigatePageDown: "navigation.page-down", "command-page-down", View, 30;
+    NavigatePageDown: "navigation.page-down", "command-page-down", View, 0;
     CommandContext::navigate; &[plain(PageDown)]; Control(effect!(app => app.navigate(PageDown))),
 
-    NavigateFirst: "navigation.first", "command-move-first", View, 80;
+    NavigateFirst: "navigation.first", "command-move-first", View, 0;
     CommandContext::navigate; &[plain(Home)]; Control(effect!(app => app.navigate(Home))),
 
-    NavigateLast: "navigation.last", "command-move-last", View, 80;
+    NavigateLast: "navigation.last", "command-move-last", View, 0;
     CommandContext::navigate; &[plain(End)]; Control(effect!(app => app.navigate(End))),
 
-    Filter: "library.filter", "action-search", View, 30;
+    Filter: "library.filter", "command-filter-surah", View, 60;
     CommandContext::filter; &[plain(Char('/'))]; Command(effect!(app => app.filter_library())),
 
-    Refresh: "library.refresh", "action-refresh", View, 50;
+    Refresh: "library.refresh", "action-refresh", View, 0;
     CommandContext::library; &[plain(Char('r'))]; Command(effect!(app => app.refresh_home()?)),
 
-    Editions: "library.editions", "editions", Read, 65;
+    Editions: "library.editions", "editions", Read, 0;
     CommandContext::library; &[plain(Char('e'))];
     Command(effect!(app => app.choose_edition_dialog(false)?)),
 
-    Translations: "reader.translation", "command-change-translation", Read, 65;
+    Translations: "reader.translation", "command-change-translation", Read, 30;
     |context| context.reader() && context.free_reading(); &[plain(Char('t'))];
     Command(effect!(app => app.choose_edition_dialog(true)?)); selection,
 
-    Ayahs: "reader.ayahs", "ayahs", Read, 75;
+    Ayahs: "reader.ayahs", "ayahs", Read, 0;
     |context| context.reader() && context.free_reading(); &[];
     Command(effect!(app => app.ayahs_dialog())),
 
-    Jump: "reader.jump", "action-jump", Read, 65;
+    Jump: "reader.jump", "command-jump-ayah", Read, 40;
     |context| context.free_reading() && (context.reader() || context.overlay == Some(Overlay::Ayahs));
     &[plain(Char('g'))]; Command(effect!(app => app.jump_palette())),
 
-    PreviousAyah: "reader.previous-ayah", "command-previous-ayah", Read, 80;
+    PreviousAyah: "reader.previous-ayah", "command-previous-ayah", Read, 0;
     |context| context.reader() && context.free_reading();
     &[plain(Left).when(CommandContext::reader_arrows)];
     Command(effect!(app => app.move_ayah(Up))),
 
-    NextAyah: "reader.next-ayah", "command-next-ayah", Read, 80;
+    NextAyah: "reader.next-ayah", "command-next-ayah", Read, 90;
     |context| context.reader() && context.free_reading();
     &[plain(Right).when(CommandContext::reader_arrows)];
     Command(effect!(app => app.move_ayah(Down))),
 
-    SelectionActions: "reader.actions", "actions", View, 65;
+    SelectionActions: "reader.actions", "actions", View, 50;
     |context| context.selection_commands().next().is_some(); &[plain(Char('a'))];
     Command(effect!(app => app.show_selection_menu(None))),
 
-    Bookmark: "reader.mark", "command-mark-ayah", Read, 65;
+    Bookmark: "reader.mark", "command-mark-ayah", Read, 60;
     CommandContext::reader; &[plain(Char('m'))];
     Command(effect!(app => app.input_dialog(InputKind::Bookmark))); selection,
 
-    Sources: "reader.sources", "sources", Read, 65;
+    Sources: "reader.sources", "sources", Read, 0;
     CommandContext::reader; &[plain(Char('s'))];
     Command(effect!(app => app.reading_sources())); selection,
 
-    Copy: "reader.copy", "action-copy", Read, 65;
+    Copy: "reader.copy", "action-copy", Read, 0;
     CommandContext::reader; &[plain(Char('y'))];
     Command(|app| Ok(app.copy_ayah())); selection,
 
-    Details: "selection.details", "action-details", View, 65;
+    Details: "selection.details", "action-details", View, 0;
     CommandContext::details;
     &[plain(Char('i')).when(CommandContext::details_shortcut)];
     Command(effect!(app => app.details())); selection,
 
-    Catalog: "listen.catalog", "catalog-search", Playback, 65;
+    Catalog: "listen.catalog", "catalog-search", Playback, 0;
     CommandContext::catalog; &[plain(Char('/'))];
     Command(effect!(app => app.browser_action(CommandId::Catalog)?)),
 
-    Restart: "listen.restart", "action-from-start", Playback, 65;
+    Restart: "listen.restart", "action-from-start", Playback, 0;
     CommandContext::restart; &[plain(Char('0')).when(CommandContext::page)];
     Command(effect!(app => app.browser_action(CommandId::Restart)?)); selection,
 
-    Download: "listen.download", "action-download", Playback, 65;
+    Download: "listen.download", "action-download", Playback, 0;
     CommandContext::download; &[plain(Char('d')).when(CommandContext::page)];
     Command(effect!(app => app.browser_action(CommandId::Download)?)); selection,
 
-    Resume: "playback.resume", "audio-continue", Playback, 55;
+    Resume: "playback.resume", "audio-continue", Playback, 0;
     |context| context.page() && !context.playing && !context.busy(); &[plain(Char('c'))];
     Command(effect!(app => app.resume_playback()?)),
 
-    Player: "playback.controls", "player", Playback, 65;
+    Player: "playback.controls", "player", Playback, 0;
     |context| context.page() && context.playing; &[plain(Char('p'))];
     Command(effect!(app => app.open_dialog(Dialog::Player))),
 
-    Toggle: "playback.toggle", "command-toggle-playback", Playback, 65;
-    CommandContext::player_controls; &[plain(Char(' '))];
+    Toggle: "playback.toggle", "command-toggle-playback", Playback, 80;
+    CommandContext::toggle; &[plain(Char(' '))];
     Command(effect!(app => app.toggle_playback()?)),
 
-    Time: "playback.seek", "time", Playback, 65;
+    Time: "playback.seek", "time", Playback, 0;
     |context| context.player_controls() && context.seekable;
     &[plain(Enter).when(CommandContext::seek_bar)];
     Command(effect!(app => app.time_dialog())),
 
-    Credit: "playback.credit", "audio-source", Playback, 65;
+    Credit: "playback.credit", "audio-source", Playback, 0;
     CommandContext::player_controls; &[plain(Char('i')).when(CommandContext::credit_shortcut)];
     Command(effect!(app => app.playback_credit())),
 
-    SeekBackward: "playback.seek-backward", "command-seek-backward", Playback, 80;
+    SeekBackward: "playback.seek-backward", "command-seek-backward", Playback, 0;
     |context| context.player_controls() && context.seekable;
     &[plain(Char(',')), plain(Left).when(CommandContext::seek_bar)];
     Control(effect!(app => app.seek_relative(false)?)),
 
-    SeekForward: "playback.seek-forward", "command-seek-forward", Playback, 80;
+    SeekForward: "playback.seek-forward", "command-seek-forward", Playback, 0;
     |context| context.player_controls() && context.seekable;
     &[plain(Char('.')), plain(Right).when(CommandContext::seek_bar)];
     Control(effect!(app => app.seek_relative(true)?)),

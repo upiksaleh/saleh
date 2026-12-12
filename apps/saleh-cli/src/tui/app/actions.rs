@@ -13,6 +13,7 @@ use crate::tui::sections::{
     settings::Editions,
 };
 use crate::tui::surahs;
+use crate::tui::theme::Builtin;
 use crate::tui::ui::{
     dialog::{Dialog, InputKind},
     list::ListCursor,
@@ -243,10 +244,25 @@ impl App {
     }
 
     pub(in crate::tui) fn toggle_playback(&mut self) -> StoreResult<()> {
-        if let Some(player) = &mut self.playback {
-            player.pause(!player.paused)?;
+        match &mut self.playback {
+            Some(player) => player.pause(!player.paused)?,
+            None => self.resume_playback()?,
         }
         Ok(())
+    }
+
+    pub(in crate::tui) fn next_theme(&mut self) {
+        let next = Builtin::ALL
+            .iter()
+            .position(|builtin| builtin.name() == self.theme.name())
+            .map_or(0, |index| (index + 1) % Builtin::ALL.len());
+        let builtin = Builtin::ALL[next];
+        self.theme = builtin.theme();
+        self.invalidate_frame();
+        let text = self
+            .messages
+            .format("toast-theme", &[("name", builtin.name())]);
+        self.notify(text.into_owned());
     }
 
     pub(in crate::tui) fn time_dialog(&mut self) {

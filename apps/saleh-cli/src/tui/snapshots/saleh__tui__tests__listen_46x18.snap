@@ -19,4 +19,4 @@ expression: terminal.backend()
 "  Play   From start   Details                 "
 "  Search MP3Quran   Back                      "
 " ○ No recitation · c Resume                   "
-" Esc Back  ↑ Up  ↓ Down  : Commands    ? Help "
+" Enter open selection                  ? help "

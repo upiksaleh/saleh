@@ -8,7 +8,7 @@ expression: terminal.backend()
 " │ Turun satu hala…  PgDn │ "
 " │ Pindah ke awal    Home │ "
 " │ Pindah ke akhir    End │ "
-" │ Cari surah           / │ "
+" │ Saring surah         / │ "
 " │ Muat ulang           r ┃ "
 " │ Aksi                 a ┃ "
 " │ Detail               i ┃ "

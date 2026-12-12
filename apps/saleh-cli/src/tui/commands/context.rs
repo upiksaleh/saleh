@@ -21,10 +21,28 @@ pub(in crate::tui) struct ListenContext {
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Screen {
-    Library { filterable: bool, selected: bool },
-    Reader { free: bool },
+    Library {
+        filterable: bool,
+        selected: bool,
+        searching: bool,
+    },
+    Reader {
+        free: bool,
+    },
     Listen(ListenContext),
-    Saved { selected: bool },
+    Saved {
+        selected: bool,
+    },
+}
+
+/// Which set of hints the bottom row shows: the top layer owns it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::tui) enum HintLayer {
+    Commands,
+    Palette,
+    Input,
+    Dialog,
+    Filtering,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -60,6 +78,7 @@ impl CommandContext {
             Page::Home(home) => Screen::Library {
                 filterable: home.has_surahs(),
                 selected: home.selected().is_some(),
+                searching: home.query().is_some(),
             },
             Page::Reading(_) => Screen::Reader {
                 free: page.free_reading(),
@@ -98,6 +117,10 @@ impl CommandContext {
         COMMANDS.iter().filter(|command| command.is_active(self))
     }
 
+    pub(in crate::tui) fn is_active(&self, id: CommandId) -> bool {
+        self.active_commands().any(|command| command.id == id)
+    }
+
     pub fn selection_commands(&self) -> impl Iterator<Item = &'static Command> + '_ {
         let selected = self.page()
             && match self.screen {
@@ -116,12 +139,19 @@ impl CommandContext {
         let mut screens = vec![Screen::Library {
             filterable: false,
             selected: false,
+            searching: false,
         }];
         for selected in [false, true] {
             screens.extend([
                 Screen::Library {
                     filterable: true,
                     selected,
+                    searching: false,
+                },
+                Screen::Library {
+                    filterable: true,
+                    selected,
+                    searching: true,
                 },
                 Screen::Reader { free: selected },
                 Screen::Saved { selected },
@@ -326,6 +356,45 @@ impl CommandContext {
             == Some(Overlay::Text {
                 recovery: Some(command),
             })
+    }
+
+    pub(in crate::tui) fn hint_layer(&self) -> HintLayer {
+        match self.overlay {
+            Some(Overlay::Palette { .. }) => HintLayer::Palette,
+            Some(Overlay::Input) => HintLayer::Input,
+            Some(_) => HintLayer::Dialog,
+            None if matches!(
+                self.screen,
+                Screen::Library {
+                    searching: true,
+                    ..
+                }
+            ) =>
+            {
+                HintLayer::Filtering
+            }
+            None => HintLayer::Commands,
+        }
+    }
+
+    /// Listening to the selected surah is the library's hint; the reader keeps the key only.
+    pub(in crate::tui) fn hinted(&self, id: CommandId) -> bool {
+        id != CommandId::ListenToSelection || self.library()
+    }
+
+    pub(super) fn can_go_back(&self) -> bool {
+        self.overlay.is_some()
+            || !matches!(
+                self.screen,
+                Screen::Library {
+                    searching: false,
+                    ..
+                }
+            )
+    }
+
+    pub(super) fn toggle(&self) -> bool {
+        self.player_controls() || self.page() && !self.busy()
     }
 
     pub(super) fn player_controls(&self) -> bool {

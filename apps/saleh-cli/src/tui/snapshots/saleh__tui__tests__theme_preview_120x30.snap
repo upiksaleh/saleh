@@ -31,4 +31,4 @@ expression: terminal.backend()
 "                                                                                                                        "
 "   Dengar   Edisi   Muat ulang                                                                                          "
 "  ○ Tidak ada tilawah · Lanjutkan                                                                                       "
-"  Esc Kembali  ↑ Atas  ↓ Bawah  Ctrl+P Buka cepat  Enter Buka pilihan  F1 Perintah                                      "
+"  ↑↓ pilih   ⏎ buka   Esc tutup   > perintah   # surah   : ayat   @ qari   * bookmark                                   "
