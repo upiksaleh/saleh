@@ -150,4 +150,4 @@ The [synthetic test edition](crates/saleh-reader/tests/fixtures/edition/) illust
 
 See the [contributing guide](CONTRIBUTING.md) for build instructions, checks, and the crate map.
 
-The Kufan verse-count table uses [Tanzil Quran Metadata v1.0](https://tanzil.net/docs/Quran_Metadata).
+The Kufan verse counts, Arabic surah names, English name meanings, and revelation classifications use Tanzil Quran Metadata v1.0, copyright (C) 2008–2009 Tanzil.info. The Indonesian name meanings are adapted for Saleh. [Source](https://tanzil.net/docs/quran_metadata) · [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
