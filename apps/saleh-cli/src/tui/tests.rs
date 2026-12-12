@@ -438,6 +438,73 @@ fn library_lists_every_surah_with_marks_and_shows_details_from_80_columns() {
 }
 
 #[test]
+fn library_resume_card_reopens_the_last_verse_read() {
+    let temp = tempdir().unwrap();
+    let profile = full_library_profile(temp.path());
+    let layout = VerseLayout::new(false);
+    let mut app = App::new(profile.clone(), Language::Id, true).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    let output = screen(&mut terminal, &mut app, &layout);
+    assert!(!output.contains("Lanjutkan  Al-"), "{output}");
+
+    app.on_key(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL));
+    for ch in "2:255".chars() {
+        press(&mut app, KeyCode::Char(ch));
+    }
+    press(&mut app, KeyCode::Enter);
+    let output = screen(&mut terminal, &mut app, &layout);
+    assert!(output.contains("Ayat 255 / 286"), "{output}");
+    assert!(app.save_reading_position(std::time::Instant::now(), true));
+    press(&mut app, KeyCode::Esc);
+    let output = screen(&mut terminal, &mut app, &layout);
+    assert!(output.contains("Lanjutkan  Al-Baqarah 2:255"), "{output}");
+    drop(app);
+
+    // A new session reads the position from the profile and opens it.
+    rusqlite::Connection::open(profile.join("bookmarks.sqlite3"))
+        .unwrap()
+        .execute("UPDATE last_read SET read_at = 1797082800", [])
+        .unwrap();
+    let now = chrono::DateTime::parse_from_rfc3339("2026-12-13T08:00:00+08:00").unwrap();
+    for (width, height) in [(120, 30), (80, 24), (28, 12)] {
+        let mut app = App::new(profile.clone(), Language::Id, true).unwrap();
+        app.set_clock(now);
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        let output = screen(&mut terminal, &mut app, &layout);
+        assert_eq!(
+            output.contains("Lanjutkan  Al-Baqarah 2:255 · kemarin 21.40"),
+            height >= 14,
+            "{output}"
+        );
+        insta::assert_snapshot!(
+            format!("library_resume_{width}x{height}"),
+            terminal.backend()
+        );
+    }
+    let mut app = App::new(profile.clone(), Language::Id, true).unwrap();
+    screen(&mut terminal, &mut app, &layout);
+    press(&mut app, KeyCode::BackTab);
+    press(&mut app, KeyCode::BackTab);
+    press(&mut app, KeyCode::Enter);
+    let output = screen(&mut terminal, &mut app, &layout);
+    assert!(output.contains("Al-Baqarah  ·  Ayat 255 / 286"), "{output}");
+}
+
+#[test]
+fn profiles_without_a_reading_position_still_open_bookmarks() {
+    let temp = tempdir().unwrap();
+    let profile = full_library_profile(temp.path());
+    let bookmarks = Bookmarks::new(&profile);
+    assert!(bookmarks.last_read().unwrap().is_none());
+    assert_eq!(bookmarks.list().unwrap().len(), 2);
+    let layout = VerseLayout::new(false);
+    let mut app = App::new(profile, Language::Id, true).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    let output = screen(&mut terminal, &mut app, &layout);
+    assert!(!output.contains("Lanjutkan  Al-"), "{output}");
+}
+
+#[test]
 fn library_filter_matches_names_meanings_and_numbers() {
     let temp = tempdir().unwrap();
     let profile = full_library_profile(temp.path());

@@ -1,12 +1,13 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+use chrono::{DateTime, FixedOffset, Local};
 use crossterm::event::KeyCode;
 use ratatui::{layout::Rect, style::Style};
 use saleh_reader::{EditionKind, Reader, SurahId, Verse, VerseNumbering, VerseRef};
 
 use crate::audio_library::AudioLibrary;
-use crate::bookmarks::Bookmarks;
+use crate::bookmarks::{Bookmarks, LastRead};
 use crate::editions::{Installation, Library};
 use crate::profile::StoreResult;
 use crate::tui::commands::CommandId;
@@ -29,6 +30,8 @@ const LIST_MAX_COLS: u16 = 56;
 const ARABIC_ROW_COLS: u16 = 12;
 const ARABIC_TITLE_COLS: u16 = 16;
 const EDITION_LABEL_COLS: u16 = 12;
+/// The resume card stays hidden on 12- and 13-row terminals.
+const RESUME_MIN_ROWS: u16 = 14;
 
 pub(in crate::tui) struct Home {
     pub editions: Vec<Installation>,
@@ -39,6 +42,30 @@ pub(in crate::tui) struct Home {
     marks: HashMap<u8, Marks>,
     arabic: Option<Box<Reader>>,
     translation: Option<Box<Reader>>,
+    resume: Option<Resume>,
+    /// The last recitation and where it stopped, for wide resume cards.
+    recitation: Option<String>,
+    /// Fixed clock for tests; the local time otherwise.
+    clock: Option<DateTime<FixedOffset>>,
+}
+
+/// The last reading position, offered on the resume card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::tui) struct Resume {
+    pub surah: SurahId,
+    pub ayah: u16,
+    /// Seconds since the Unix epoch.
+    pub read_at: i64,
+}
+
+impl Resume {
+    pub fn from_last(last: &LastRead) -> Option<Self> {
+        Some(Self {
+            surah: SurahId::try_from(last.verse.surah()).ok()?,
+            ayah: last.verse.ayah(),
+            read_at: last.read_at,
+        })
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -66,6 +93,9 @@ impl Home {
             marks: HashMap::new(),
             arabic: None,
             translation: None,
+            resume: None,
+            recitation: None,
+            clock: None,
         };
         home.open_readers();
         home.refresh_marks(profile);
@@ -108,6 +138,91 @@ impl Home {
             }
         }
         self.marks = marks;
+        self.resume = Bookmarks::new(profile)
+            .last_read()
+            .ok()
+            .flatten()
+            .as_ref()
+            .and_then(Resume::from_last);
+    }
+
+    pub fn resume(&self) -> Option<Resume> {
+        self.resume
+    }
+
+    pub fn set_resume(&mut self, resume: Option<Resume>) {
+        self.resume = resume;
+    }
+
+    pub fn set_recitation(&mut self, recitation: Option<String>) {
+        self.recitation = recitation;
+    }
+
+    #[cfg(test)]
+    pub fn set_clock(&mut self, now: DateTime<FixedOffset>) {
+        self.clock = Some(now);
+    }
+
+    fn now(&self) -> DateTime<FixedOffset> {
+        self.clock.unwrap_or_else(|| Local::now().fixed_offset())
+    }
+
+    /// Draws the resume card above the list and returns the space left.
+    fn resume_card(&self, ui: &mut Ui<'_, '_, '_>, area: Rect) -> Rect {
+        let Some(resume) = self.resume else {
+            return area;
+        };
+        if ui.frame.area().height < RESUME_MIN_ROWS || area.height < 8 {
+            return area;
+        }
+        let m = ui.messages;
+        let terminal = ui.frame.area().width;
+        let row = top(area, 1);
+        let fill = if ui.styles.flat {
+            ui.styles.base
+        } else {
+            ui.styles.surface
+        };
+        ui.background(row, fill);
+        let title = m.text("resume-reading");
+        let mut x = 1;
+        ui.label(
+            after(row, x),
+            &title,
+            fill.patch(ui.styles.accent).patch(BOLD),
+        );
+        x += width_of(&title) + 2;
+        let verse = format!(
+            "{} {}:{}",
+            surahs::name(resume.surah),
+            resume.surah.number(),
+            resume.ayah
+        );
+        ui.label(after(row, x), &verse, fill.patch(BOLD));
+        x += width_of(&verse) + 1;
+        let action = format!("⏎ {}", m.text("resume-reading-action"));
+        let action_x = row.width.saturating_sub(width_of(&action) + 1);
+        let mut details = Vec::new();
+        if terminal >= 60 {
+            details.push(format!("· {}", read_when(m, resume.read_at, self.now())));
+        }
+        if terminal >= 96 {
+            details.extend(self.recitation.as_ref().map(|text| format!("♪ {text}")));
+        }
+        for text in details {
+            let end = x + width_of(&text);
+            if terminal >= 46 && end + 2 > action_x || end > row.width {
+                break;
+            }
+            ui.label(after(row, x), &text, fill.patch(ui.styles.muted));
+            x = end + 3;
+        }
+        if terminal >= 46 && x <= action_x {
+            ui.label(after(row, action_x), &action, fill.patch(ui.styles.accent));
+        }
+        let focus = Focus::Button(CommandId::ResumeReading);
+        ui.row_control(row, focus);
+        below(area, 2)
     }
 
     fn open_readers(&mut self) {
@@ -250,6 +365,7 @@ impl Section for Home {
             return;
         }
 
+        let area = self.resume_card(ui, area);
         let (list, details) = if area.width >= DETAILS_MIN_COLS {
             // The shell keeps two columns on each side, so this is the 80-column layout.
             let terminal = area.width.saturating_add(4);
@@ -575,4 +691,45 @@ fn ayah_count(messages: &Messages, surah: saleh_reader::SurahId) -> String {
     messages
         .format("ayah-count", &[("count", &count.to_string())])
         .into_owned()
+}
+
+const MONTHS_ID: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
+];
+const MONTHS_EN: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+/// When the last reading happened, as "yesterday 21:40" or "Dec 10".
+fn read_when(messages: &Messages, read_at: i64, now: DateTime<FixedOffset>) -> String {
+    use chrono::Datelike;
+
+    let Some(read) = DateTime::from_timestamp(read_at, 0) else {
+        return String::new();
+    };
+    let read = read.with_timezone(now.offset());
+    let indonesian = messages.indonesian();
+    let time = read
+        .format(if indonesian { "%H.%M" } else { "%H:%M" })
+        .to_string();
+    match (now.date_naive() - read.date_naive()).num_days() {
+        ..=0 => messages
+            .format("read-today", &[("time", &time)])
+            .into_owned(),
+        1 => messages
+            .format("read-yesterday", &[("time", &time)])
+            .into_owned(),
+        _ => {
+            let month = read.month0() as usize;
+            let mut date = if indonesian {
+                format!("{} {}", read.day(), MONTHS_ID[month])
+            } else {
+                format!("{} {}", MONTHS_EN[month], read.day())
+            };
+            if read.year() != now.year() {
+                date = format!("{date} {}", read.year());
+            }
+            date
+        }
+    }
 }

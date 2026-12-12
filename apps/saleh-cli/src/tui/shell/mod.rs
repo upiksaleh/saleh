@@ -5,8 +5,9 @@ mod topbar;
 
 use ratatui::Frame;
 
-use super::app::App;
+use super::app::{App, View};
 use super::hit::FrameMap;
+use super::player::time_label;
 use super::sections::Page;
 use super::theme::Styles;
 use super::ui::{
@@ -46,6 +47,10 @@ pub(super) fn draw(
         view.keymap,
         view.offline,
     );
+    let recitation = recitation(&view);
+    if let Page::Home(home) = &mut *view.page {
+        home.set_recitation(recitation);
+    }
     view.page
         .section_mut()
         .render(&mut ui, layout.content, layout.wide);
@@ -101,4 +106,21 @@ pub(super) fn draw(
         map.cover(covered);
     }
     map
+}
+
+/// The last recitation and where it stopped, while nothing plays.
+fn recitation(view: &View<'_>) -> Option<String> {
+    let record = view.last_playback.filter(|_| view.player.is_none())?;
+    let position = view.last_position.filter(|position| !position.is_zero())?;
+    Some(
+        view.messages
+            .format(
+                "recitation-stopped-at",
+                &[
+                    ("reciter", record.reciter.as_str()),
+                    ("time", &time_label(position)),
+                ],
+            )
+            .into_owned(),
+    )
 }

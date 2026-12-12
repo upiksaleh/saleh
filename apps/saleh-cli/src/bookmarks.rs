@@ -120,7 +120,7 @@ impl fmt::Display for SavedEdition {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Bookmark {
     numbering: String,
     surah: u16,
@@ -140,8 +140,27 @@ impl Bookmark {
         self.surah
     }
 
+    pub(crate) fn ayah(&self) -> u16 {
+        self.ayah
+    }
+
     pub(crate) fn address(&self) -> String {
         format!("{}:{}", self.surah, self.ayah)
+    }
+
+    /// Cites a verse with the editions it was read in.
+    pub(crate) fn cite(
+        reference: VerseRef,
+        arabic: &OpenedEdition,
+        translation: Option<&OpenedEdition>,
+    ) -> Self {
+        Self {
+            numbering: reference.numbering().as_str().into(),
+            surah: u16::from(reference.surah().number()),
+            ayah: reference.ayah(),
+            arabic: arabic.citation.clone(),
+            translation: translation.map(|edition| edition.citation.clone()),
+        }
     }
 
     fn reopen(&self) -> StoreResult<BookmarkedVerse> {
@@ -190,11 +209,13 @@ fn check_version(version: u32) -> StoreResult<()> {
     Ok(())
 }
 
-fn save(database: &Path, name: &str, bookmark: &Bookmark) -> StoreResult<()> {
+fn writable(database: &Path) -> StoreResult<Connection> {
     create_directory(database.parent().ok_or("missing data directory")?)?;
-    let mut connection = Connection::open(database)?;
-    let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    match schema_version(&tx)? {
+    Ok(Connection::open(database)?)
+}
+
+fn prepare(tx: &Connection) -> StoreResult<()> {
+    match schema_version(tx)? {
         0 => {
             if tx.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_schema)", [], |r| {
                 r.get::<_, bool>(0)
@@ -208,6 +229,13 @@ fn save(database: &Path, name: &str, bookmark: &Bookmark) -> StoreResult<()> {
         }
         version => check_version(version)?,
     }
+    Ok(())
+}
+
+fn save(database: &Path, name: &str, bookmark: &Bookmark) -> StoreResult<()> {
+    let mut connection = writable(database)?;
+    let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    prepare(&tx)?;
     let inserted = tx.execute(
         "INSERT INTO bookmarks (name, citation) VALUES (?1, ?2) ON CONFLICT(name) DO NOTHING",
         params![name, serde_json::to_string(bookmark)?],
@@ -216,6 +244,68 @@ fn save(database: &Path, name: &str, bookmark: &Bookmark) -> StoreResult<()> {
         return Err(format!("bookmark {name:?} already exists").into());
     }
     Ok(tx.commit()?)
+}
+
+/// Profiles from before the last reading position have no `last_read` table.
+/// Adding it keeps version 1, so older builds still open their bookmarks.
+fn save_last_read(database: &Path, verse: &Bookmark, read_at: i64) -> StoreResult<()> {
+    let mut connection = writable(database)?;
+    let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    prepare(&tx)?;
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS last_read (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            citation TEXT NOT NULL,
+            read_at INTEGER NOT NULL
+        );",
+    )?;
+    tx.execute(
+        "INSERT INTO last_read (id, citation, read_at) VALUES (1, ?1, ?2)
+         ON CONFLICT(id) DO UPDATE SET citation = excluded.citation, read_at = excluded.read_at",
+        params![serde_json::to_string(verse)?, read_at],
+    )?;
+    Ok(tx.commit()?)
+}
+
+fn load_last_read(database: &Path) -> StoreResult<Option<LastRead>> {
+    let Some(db) = existing_database(database)? else {
+        return Ok(None);
+    };
+    let table: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'last_read')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !table {
+        return Ok(None);
+    }
+    let row = db
+        .query_row(
+            "SELECT citation, read_at FROM last_read WHERE id = 1",
+            [],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+        )
+        .optional()?;
+    row.map(|(citation, read_at)| {
+        Ok(LastRead {
+            verse: serde_json::from_str(&citation)?,
+            read_at,
+        })
+    })
+    .transpose()
+}
+
+/// Where the reader was last open, with the editions it showed.
+pub(crate) struct LastRead {
+    pub(crate) verse: Bookmark,
+    /// Seconds since the Unix epoch.
+    pub(crate) read_at: i64,
+}
+
+impl LastRead {
+    pub(crate) fn reopen(&self) -> StoreResult<BookmarkedVerse> {
+        self.verse.reopen()
+    }
 }
 
 fn existing_database(path: &Path) -> StoreResult<Option<Connection>> {
@@ -291,15 +381,17 @@ impl Bookmarks {
                 .verse(reference)
                 .map_err(|error| format!("cannot save translation: {error}"))?;
         }
-        let bookmark = Bookmark {
-            numbering: reference.numbering().as_str().into(),
-            surah: u16::from(reference.surah().number()),
-            ayah: reference.ayah(),
-            arabic: arabic.citation.clone(),
-            translation: translation.map(|edition| edition.citation.clone()),
-        };
+        let bookmark = Bookmark::cite(reference, arabic, translation);
         save(&self.database, &name, &bookmark).map_err(|error| self.with_path(error))?;
         Ok(bookmark)
+    }
+
+    pub(crate) fn last_read(&self) -> StoreResult<Option<LastRead>> {
+        load_last_read(&self.database).map_err(|error| self.with_path(error).into())
+    }
+
+    pub(crate) fn save_last_read(&self, verse: &Bookmark, read_at: i64) -> StoreResult<()> {
+        save_last_read(&self.database, verse, read_at).map_err(|error| self.with_path(error).into())
     }
 
     fn with_path(&self, error: impl fmt::Display) -> String {
