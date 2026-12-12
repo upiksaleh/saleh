@@ -29,7 +29,11 @@ use super::player::{self, PlayerView};
 use super::sections::Page;
 use super::shell;
 use super::theme::{ColorLevel, Styles, Theme};
-use super::ui::{Ui, VerseLayout, dialog::Dialog, text_view::width};
+use super::ui::{
+    Ui, VerseLayout,
+    dialog::Dialog,
+    text_view::{shorten, width},
+};
 
 mod menus;
 
@@ -378,32 +382,27 @@ fn help_lists_active_commands_and_effective_shortcuts_by_category_on_each_page()
         let Some(Dialog::Text(text)) = app.view(true).dialog else {
             panic!("missing help for {key:?}");
         };
-        let actual = text.body.split("\n\n").map(|group| {
-            let mut lines = group.lines();
-            let title = lines.next().unwrap();
-            let entries = lines.map(|line| {
-                let entry = line.strip_prefix("  ").unwrap();
-                let (title, keys) = entry.split_once("  ").unwrap_or((entry, ""));
-                let keys = keys.split(" · ").filter(|key| !key.is_empty());
-                (
-                    title.to_owned(),
-                    keys.map(str::to_owned).collect::<Vec<_>>(),
-                )
-            });
-            (title.to_owned(), entries.collect::<Vec<_>>())
-        });
-        assert_eq!(actual.collect::<Vec<_>>(), expected, "{key:?}");
+        let mut lines = Vec::new();
+        for (heading, entries) in &expected {
+            lines.push(heading.clone());
+            for (title, keys) in entries {
+                let keys = keys.join(" ");
+                let keys = shorten(&keys, 12);
+                lines.push(format!("{keys:<12} {title}"));
+            }
+        }
+        assert_eq!(text.body, lines.join("\n"), "{key:?}");
 
         if key == Some(KeyCode::Enter) {
-            assert!(text.body.contains("Bookmark ayah  x\n"));
+            assert!(text.body.contains("\nx            Bookmark ayah\n"));
             assert!(!text.body.contains("Ctrl+Shift+M"));
-            assert!(text.body.contains("\n  Down\n"));
+            assert!(text.body.contains("\n             Down\n"));
             terminal.backend_mut().resize(28, 12);
             draw_screen(&mut terminal, &mut app, &layout);
             press(&mut app, KeyCode::End);
             let narrow = screen(&mut terminal, &mut app, &layout);
             assert!(
-                narrow.contains("Help  H") && narrow.contains(" Close "),
+                narrow.contains("Help") && !narrow.contains(" Close "),
                 "{narrow}"
             );
             terminal.backend_mut().resize(120, 30);
@@ -732,7 +731,11 @@ fn sizes_input_dialogs_to_the_field_and_actions() {
         .lines()
         .skip_while(|line| !line.contains("┌ Bookmark name"));
     rows.next().unwrap();
-    assert!(rows.next().unwrap().contains("{Bookmark name"), "{output}");
+    let field = rows.next().unwrap();
+    assert!(
+        field.contains("Bookmark name") && !field.contains('{'),
+        "{output}"
+    );
     let actions = rows.next().unwrap();
     assert!(
         actions.contains(" Save ") && actions.contains(" Cancel "),
@@ -743,9 +746,7 @@ fn sizes_input_dialogs_to_the_field_and_actions() {
     terminal.backend_mut().resize(28, 12);
     let narrow = screen(&mut terminal, &mut app, &layout);
     assert!(
-        narrow.contains("{Bookmark name")
-            && narrow.contains(" Save ")
-            && narrow.contains(" Cancel "),
+        !narrow.contains('{') && narrow.contains(" Save ") && narrow.contains(" Cancel "),
         "{narrow}"
     );
 }

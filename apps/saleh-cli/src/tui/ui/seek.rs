@@ -65,12 +65,19 @@ impl Ui<'_, '_, '_> {
             position.min(duration).as_secs_f64() / duration.as_secs_f64()
         };
         let thumb = (f64::from(track.width - 1) * progress).round() as usize;
-        let line = format!(
-            "[{}●{}]",
-            "━".repeat(thumb),
-            "─".repeat(usize::from(track.width) - thumb - 1),
+        let (open, close) = self.edges();
+        self.label(left_of(area, 1), open, self.styles.muted);
+        self.label(
+            after(area, 1),
+            &format!("{}●", "━".repeat(thumb)),
+            self.styles.accent,
         );
-        self.label(area, &line, self.styles.accent);
+        self.label(
+            after(area, 2 + thumb as u16),
+            &"─".repeat(usize::from(track.width) - thumb - 1),
+            self.styles.line,
+        );
+        self.label(right_of(area, 1), close, self.styles.muted);
         self.map.seek_bar(SeekBar {
             area: track,
             session,

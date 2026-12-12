@@ -3,12 +3,12 @@ source: apps/saleh-cli/src/tui/tests/menus.rs
 expression: terminal.backend()
 ---
 " Saleh Lihat Baca Putar     "
-" Tampilan Bantuan           "
 " ┌────────────────────────┐ "
+" │ Naik satu halam…  PgUp │ "
 " │ Turun satu hala…  PgDn │ "
 " │ Pindah ke awal    Home │ "
 " │ Pindah ke akhir    End │ "
-" │ Saring surah         / │ "
+" │ Saring surah         / ┃ "
 " │ Muat ulang           r ┃ "
 " │ Aksi                 a ┃ "
 " │ Detail               i ┃ "

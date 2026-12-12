@@ -44,7 +44,8 @@ impl Ui<'_, '_, '_> {
         } else {
             input_tail(text, area.width - 2)
         };
-        let left = format!("[{content}");
+        let (open, close) = self.edges();
+        let left = format!("{open}{content}");
         self.label(
             area,
             &left,
@@ -54,7 +55,7 @@ impl Ui<'_, '_, '_> {
                 self.styles.surface
             },
         );
-        self.label(right_of(area, 1), "]", self.styles.surface);
+        self.label(right_of(area, 1), close, self.styles.surface);
         self.map.control(area, Focus::Input);
         self.marks.push((Focus::Input, area, Mark::Brackets));
     }

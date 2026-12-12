@@ -239,6 +239,31 @@ impl Palette {
         }
     }
 
+    /// Sections to jump to, listed under "Go to" in quick open.
+    pub fn section_items(
+        context: &CommandContext,
+        keymap: &Keymap,
+        messages: &Messages,
+    ) -> Vec<Item> {
+        [
+            (CommandId::Library, "section-quran"),
+            (CommandId::Listen, "listen"),
+            (CommandId::Bookmarks, "section-saved"),
+        ]
+        .into_iter()
+        .filter(|(id, _)| context.is_active(*id))
+        .map(|(id, label)| {
+            let hint = keymap.keys_for(id, context).next().map(display_key);
+            Item::new(
+                Group::GoTo,
+                Action::Command(id),
+                messages.text(label),
+                hint.unwrap_or_default(),
+            )
+        })
+        .collect()
+    }
+
     pub fn theme_items() -> impl Iterator<Item = Item> {
         Builtin::ALL.into_iter().map(Item::theme)
     }
@@ -328,6 +353,23 @@ impl Palette {
                     self.set_rows(std::iter::empty());
                 }
             }
+            return;
+        }
+
+        if terms.is_empty() && scope == Scope::All {
+            // Before typing, quick open offers where to go next instead of every match.
+            let start = [Group::Recent, Group::Bookmarks, Group::GoTo, Group::Surahs];
+            let mut rows = Vec::new();
+            for group in start {
+                let items = self.items.iter().filter(|item| item.group == group);
+                let mut items = items.map(|item| Row::Item(item.clone())).peekable();
+                if items.peek().is_some() {
+                    rows.push(Row::Heading(group));
+                    rows.extend(items);
+                }
+            }
+            let first = (!rows.is_empty()).then_some(1);
+            self.rows = Choices::new(rows, first);
             return;
         }
 

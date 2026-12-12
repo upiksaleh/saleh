@@ -144,27 +144,40 @@ pub(in crate::tui) fn draw(
     );
 }
 
+/// Draws the categories on the top row. When they do not all fit, the row starts at
+/// the first category that keeps the active one in view; ←→ still reaches the rest.
 fn draw_categories(ui: &mut Ui<'_, '_, '_>, chrome: Rect, active: Category) -> (Position, u16) {
     let labels = Category::ALL.map(|category| category.title(ui.messages));
     let spacious = labels.iter().map(|label| width(label) + 3).sum::<u16>() <= chrome.width;
-    let mut x = chrome.x;
-    let mut y = chrome.y;
-    let tabs = labels.each_ref().map(|label| {
-        let cols = (width(label) + if spacious { 3 } else { 1 }).min(chrome.width);
-        if x + cols > chrome.right() {
-            x = chrome.x;
-            y += 1;
-        }
-        let area = Rect::new(x, y, cols, 1);
-        x += cols;
-        area
-    });
-    let height = y - chrome.y + 1;
-    let background = Rect { height, ..chrome };
+    let cols = labels
+        .each_ref()
+        .map(|label| (width(label) + if spacious { 3 } else { 1 }).min(chrome.width));
+    let active_index = Category::ALL
+        .iter()
+        .position(|category| *category == active)
+        .unwrap_or_default();
+    let first = (0..=active_index)
+        .find(|&start| cols[start..=active_index].iter().sum::<u16>() <= chrome.width)
+        .unwrap_or(active_index);
+    let background = Rect {
+        height: 1,
+        ..chrome
+    };
     ui.frame.render_widget(Clear, background);
     ui.background(background, ui.styles.surface);
-    let mut anchor = Position::new(chrome.x, y);
-    for (category, (label, tab)) in Category::ALL.into_iter().zip(labels.into_iter().zip(tabs)) {
+    let mut anchor = Position::new(chrome.x, chrome.y);
+    let mut x = chrome.x;
+    for (index, (category, label)) in Category::ALL
+        .into_iter()
+        .zip(labels)
+        .enumerate()
+        .skip(first)
+    {
+        if x + cols[index] > chrome.right() {
+            break;
+        }
+        let tab = Rect::new(x, chrome.y, cols[index], 1);
+        x += cols[index];
         let style = if category == active {
             anchor.x = tab.x;
             ui.styles.selected.patch(BOLD)
@@ -183,7 +196,7 @@ fn draw_categories(ui: &mut Ui<'_, '_, '_>, chrome: Rect, active: Category) -> (
         };
         ui.map.menu_target(hit, MenuTarget::Category(category));
     }
-    (anchor, height)
+    (anchor, 1)
 }
 
 fn selection_anchor(

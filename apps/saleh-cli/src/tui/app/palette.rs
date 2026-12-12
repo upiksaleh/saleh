@@ -50,6 +50,13 @@ impl App {
         let context = self.command_context();
         let mut items = Palette::command_items(&context, &self.keymap, &self.messages);
         items.extend(Palette::theme_items());
+        if matches!(mode, Mode::QuickOpen) {
+            items.extend(Palette::section_items(
+                &context,
+                &self.keymap,
+                &self.messages,
+            ));
+        }
         let busy = self.busy();
         let preferred = self
             .pages

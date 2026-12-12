@@ -41,6 +41,8 @@ pub(super) struct Ui<'f, 'b, 'a> {
     pub styles: &'a Styles,
     map: FrameMap,
     marks: Vec<(Focus, Rect, Mark)>,
+    /// The open modal's frame, whose right edge doubles as the scrollbar track.
+    modal: Option<Rect>,
 }
 
 impl<'f, 'b, 'a> Ui<'f, 'b, 'a> {
@@ -59,6 +61,7 @@ impl<'f, 'b, 'a> Ui<'f, 'b, 'a> {
             styles,
             map,
             marks: Vec::new(),
+            modal: None,
         }
     }
 
@@ -76,11 +79,18 @@ impl<'f, 'b, 'a> Ui<'f, 'b, 'a> {
                         .set_symbol(">")
                         .set_style(self.styles.accent);
                 }
-                Mark::Brackets => {
+                // Brackets mark focus only where colour cannot; elsewhere a line does.
+                Mark::Brackets if self.styles.monochrome => {
                     buffer[(area.x, area.y)].set_symbol("{").set_style(BOLD);
                     buffer[(area.right() - 1, area.y)]
                         .set_symbol("}")
                         .set_style(BOLD);
+                }
+                Mark::Brackets => {
+                    for x in area.left() + 1..area.right().saturating_sub(1) {
+                        buffer[(x, area.y)]
+                            .set_style(Style::new().add_modifier(Modifier::UNDERLINED));
+                    }
                 }
                 Mark::Chip => {
                     let focused =
@@ -92,6 +102,15 @@ impl<'f, 'b, 'a> Ui<'f, 'b, 'a> {
             }
         }
         self.map
+    }
+
+    /// Edges of an input or seek bar: brackets in monochrome, blank cells otherwise.
+    fn edges(&self) -> (&'static str, &'static str) {
+        if self.styles.monochrome {
+            ("[", "]")
+        } else {
+            (" ", " ")
+        }
     }
 
     pub fn background(&mut self, area: Rect, style: Style) {
@@ -142,7 +161,9 @@ impl<'f, 'b, 'a> Ui<'f, 'b, 'a> {
         if enabled && !area.is_empty() {
             self.map.add_focus(area, focus);
             self.map.scroll_area(area, focus);
-            self.marks.push((focus, area, Mark::Panel));
+            if !title.is_empty() {
+                self.marks.push((focus, area, Mark::Panel));
+            }
         }
     }
 
