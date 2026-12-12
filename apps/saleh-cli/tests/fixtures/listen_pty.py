@@ -250,8 +250,8 @@ def prepare_local(binary, profile):
 
 def check_keyboard(binary, profile):
     env = prepare_local(binary, profile)
-    help_text = "Focus next control  Tab"
-    search = "Latin name or number"
+    commands = "┌ Commands"
+    search = "┌ Quick open"
     ctrl_shift_p = b"\x1b[112;6u"
 
     def dismiss(term, esc, label):
@@ -264,8 +264,8 @@ def check_keyboard(binary, profile):
             esc = b"\x1b[27u" if enhanced else b"\x1b"
             if enhanced:
                 term.send(ctrl_shift_p)
-                term.expect(help_text)
-                dismiss(term, esc, help_text)
+                term.expect(commands)
+                dismiss(term, esc, commands)
             else:
                 term.send(ctrl_shift_p)
             term.send(b"\x1b[112;5u" if enhanced else b"\x10")
@@ -274,8 +274,8 @@ def check_keyboard(binary, profile):
 
             for key in (b":", b"\x1b[P" if enhanced else b"\x1bOP"):
                 term.send(key)
-                term.expect(help_text)
-                dismiss(term, esc, help_text)
+                term.expect(commands)
+                dismiss(term, esc, commands)
             if enhanced:
                 term.process.send_signal(signal.SIGTERM)
                 term.restored()
@@ -315,7 +315,13 @@ def check_local(binary, profile):
     with Terminal(binary, env, mouse=False) as term:
         term.click_button("Read")
         term.expect("> Surahs")
-        open_recording(term)
+        term.send(b"\r\x1b[B\x10")
+        term.expect("┌ Quick open")
+        term.send(b"@synthetic\r")
+        term.expect("Local recordings")
+        term.send(b"\x10")
+        term.expect("┌ Quick open")
+        term.send(b"fatihah synthetic\r")
         term.expect("Playing")
         term.send("i")
         term.expect("Generated test signal")
@@ -334,11 +340,11 @@ def check_local(binary, profile):
         term.wait(lambda: not any(term.screen.points("Playback controls")), "closed playback controls")
         term.expect("Ayah 2 / 7")
         term.send("g")
-        term.expect("Go to ayah number")
+        term.expect("┌ Quick open")
         term.send("7")
-        term.expect("{7▏")
+        term.expect("{:1:7▏")
         term.resize(32, 18)
-        term.expect("{7▏")
+        term.expect("{:1:7▏")
         term.send(b"\ry")
         term.expect_bytes(clipboard(7))
         term.send(b"g2\r y")
@@ -346,6 +352,12 @@ def check_local(binary, profile):
         term.send(b"mquiet morning? q/\r")
         term.expect("Saved bookmark quiet")
         term.wait(lambda: not any(term.screen.points("Saved bookmark quiet")), "toast expiry")
+        term.send(b"\x10")
+        term.expect("┌ Quick open")
+        term.send(b"*quiet morning\r")
+        term.expect("Bookmark · quiet morning")
+        term.send(b"\x1b")
+        term.wait(lambda: not any(term.screen.points("Bookmark · quiet morning")), "closed bookmark")
         term.send(b"\x1b")
         term.expect("> Surahs")
         term.send(b"/al fatihah\r")
@@ -374,7 +386,9 @@ def check_local(binary, profile):
         db.execute("PRAGMA user_version=1")
     with Terminal(binary, env, mouse=False) as term:
         term.expect("c Resume · Al-Fatihah · Synthetic tone")
-        term.send(b"\r\x1b[Bc")
+        term.send(b"\r\x1b[B\x10")
+        term.expect("┌ Quick open")
+        term.send(b"resume synthetic\r")
         term.expect("Playing")
         assert (profile / "last-seek").read_text() == "3.125"
         term.send("y")
@@ -453,11 +467,19 @@ def check_pointer(binary, profile):
     with Terminal(binary, env, language="id", size=(28, 12)) as term:
         # Mouse only from Pustaka to Baca, Dengar, pause, time seek and back to Baca.
         term.expect("▌  001  Al-Fatihah")
-        search = "Nama Latin atau"
+        search = "┌ Buka cepat"
         term.click("⌕")
         term.expect(search)
         term.send(b"\x1b")
         term.wait(lambda: not any(term.screen.points(search)), "closed search")
+        term.click("⌕")
+        term.expect(search)
+        term.send("2:255")
+        term.expect("{2:255▏")
+        term.click("▌  Al-Baqarah", count=2)
+        term.expect("2:255 Al-Baqarah")
+        term.click_button("Kembali")
+        term.expect("▌  001  Al-Fatihah")
         header = term.screen.lines()[0]
         other_row = term.point("002  Al-Baqarah")
         term.mouse_event(4, other_row)
@@ -614,13 +636,16 @@ def check_download(binary, profile, runner):
             return db.execute("SELECT digest, ms FROM positions").fetchone()
 
     with Terminal(binary, env, offline=False, runner=runner) as term:
-        term.click("Listen")
-        term.click_button("Search MP3Quran")
-        term.expect("Reciter name")
-        term.send("hussary")
-        term.click(" Search   Back ")
+        term.send(b"\x10@husary")
+        term.expect("┌ Quick open")
+        term.expect("Search MP3Quran")
+        assert not any(term.screen.points("Mahmoud Khalil"))
+        term.send(b"\r")
         term.expect("> MP3Quran reciters")
-        term.click_button("Select")
+        term.send(b"\x10@husary")
+        term.expect("┌ Quick open")
+        term.expect("▌  Mahmoud Khalil Al-Hussary")
+        term.send(b"\r")
         term.expect("mahmoud-husary/r1")
         term.click_button("Select")
         term.expect("001  Al-Fatihah")

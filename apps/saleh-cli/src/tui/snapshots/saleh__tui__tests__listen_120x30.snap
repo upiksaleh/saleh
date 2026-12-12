@@ -2,7 +2,7 @@
 source: apps/saleh-cli/src/tui/tests.rs
 expression: terminal.backend()
 ---
-"  ◆ Saleh Quran · Listen · Saved  › Local recordings                                                  Offline Search ?  "
+"  ◆ Saleh Quran · Listen · Saved  › Local recordings                                           Offline Ctrl+P Search ?  "
 "  > Local recordings                                                        │                                           "
 "  ▌  001  Al-Fatihah · Synthetic tone                        active · local │ Al-Fatihah · Synthetic tone               "
 "                                                                            │ tone-1                                    "
@@ -31,4 +31,4 @@ expression: terminal.backend()
 "                                                                            │                                           "
 "   Play   From start   Details   Search MP3Quran   Back                                                                 "
 "  ○ No recitation · c Resume                                                                                            "
-"  Esc Back  ↑ Up  ↓ Down  Enter Open selection  : Commands  PgUp Move up one page                               ? Help  "
+"  Esc Back  ↑ Up  ↓ Down  Ctrl+P Quick open  Enter Open selection  : Commands                                   ? Help  "

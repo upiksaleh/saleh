@@ -1,0 +1,16 @@
+---
+source: apps/saleh-cli/src/tui/tests.rs
+expression: terminal.backend()
+---
+" ◆ Saleh ≡ Quran  Luring ⌕? "
+"   1:2 Al-Fatihah     Ayat  "
+"┌ Buka cepat ──────────────┐"
+"│ {:1:3▏                 } │"
+"│ Ayat                     │"
+"│ ▌  Al-Fatihah        1:3 │"
+"│  Pilih   Tutup           │"
+"└──────────────────────────┘"
+"                            "
+"                            "
+"  ‹   ›   Aksi   Kembali    "
+" ○ Diam · Lanjutkan         "

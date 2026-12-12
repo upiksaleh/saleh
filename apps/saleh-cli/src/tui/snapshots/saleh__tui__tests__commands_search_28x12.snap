@@ -1,0 +1,16 @@
+---
+source: apps/saleh-cli/src/tui/tests.rs
+expression: terminal.backend()
+---
+" ◆ Saleh ≡ Quran  Luring ⌕? "
+"┌ Perintah ────────────────┐"
+"│ {ter▏                  } │"
+"│ Baca                   ┃ │"
+"│ ▌  Ganti terjemahan   t┃ │"
+"│    Salin teks Arab    y┃ │"
+"│    Ayat berikutnya    →│ │"
+"│ Lihat                  │ │"
+"│  Pilih   Tutup           │"
+"└──────────────────────────┘"
+"  ‹   ›   Aksi   Kembali    "
+" ○ Diam · Lanjutkan         "

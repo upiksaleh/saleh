@@ -7,6 +7,7 @@ use crate::profile::StoreResult;
 use crate::tui::commands::CommandId;
 use crate::tui::hit::{Focus, RowId};
 use crate::tui::messages::Messages;
+use crate::tui::palette::Item;
 use crate::tui::sections::{
     Section,
     settings::{kind_name, short_citation},
@@ -295,6 +296,10 @@ impl Section for Home {
 
     fn edit_input(&mut self, key: KeyCode) {
         self.edit_search(key);
+    }
+
+    fn palette_items(&self, items: &mut Vec<Item>, _: &Messages) {
+        items.extend(self.surahs.iter().copied().map(Item::surah));
     }
 }
 

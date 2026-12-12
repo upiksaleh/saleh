@@ -10,6 +10,7 @@ use crate::profile::StoreResult;
 use crate::tui::commands::CommandId;
 use crate::tui::hit::{Focus, RowId};
 use crate::tui::messages::Messages;
+use crate::tui::palette::Item;
 use crate::tui::sections::{Section, settings::reader_details};
 use crate::tui::surahs;
 use crate::tui::ui::{
@@ -117,6 +118,12 @@ impl Reading {
 impl Section for Reading {
     fn title(&self) -> &'static str {
         "reading"
+    }
+
+    fn palette_items(&self, items: &mut Vec<Item>, messages: &Messages) {
+        if self.bookmark.is_none() {
+            items.push(Item::recent_ayah(self.verse().reference(), messages));
+        }
     }
 
     fn preferred_focus(&self) -> Focus {

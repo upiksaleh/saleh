@@ -5,6 +5,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::tui::hit::Focus;
 use crate::tui::messages::{Language, Messages};
+use crate::tui::palette::{Action, Palette};
 use crate::tui::ui::menu::Menu;
 
 use super::Keymap;
@@ -160,6 +161,30 @@ fn disabled_menu_commands_display_the_configured_shortcut() {
     assert_eq!(keymap.command_for_key(&context, key), None);
 }
 
+#[test]
+fn palette_includes_every_active_command_in_each_context() {
+    let messages = Messages::new(Language::Id);
+    let keymap = Keymap::default();
+    CommandContext::check_all(|context| {
+        let active: HashSet<_> = context
+            .active_commands()
+            .map(|command| command.id)
+            .collect();
+        let items = Palette::command_items(context, &keymap, &messages);
+        let commands: HashSet<_> = items
+            .iter()
+            .map(|item| match item.action {
+                Action::Command(id) => id,
+                _ => panic!("a command result must contain a registry ID"),
+            })
+            .collect();
+        assert_eq!(items.len(), active.len(), "{context:?}");
+        assert_eq!(commands, active, "{context:?}");
+        Ok::<(), std::convert::Infallible>(())
+    })
+    .unwrap();
+}
+
 fn library() -> CommandContext {
     CommandContext {
         screen: Screen::Library {
@@ -177,7 +202,11 @@ fn library() -> CommandContext {
 #[test]
 fn input_reserves_printable_keys_for_text_and_keeps_control_keys() {
     let keymap = Keymap::default();
-    for overlay in [None, Some(Overlay::Input)] {
+    for overlay in [
+        None,
+        Some(Overlay::Input),
+        Some(Overlay::Palette { selected: true }),
+    ] {
         let context = CommandContext {
             overlay,
             focus: Some(Focus::Input),

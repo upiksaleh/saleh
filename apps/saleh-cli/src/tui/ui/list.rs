@@ -125,15 +125,23 @@ impl<T> Choices<T> {
 
 #[derive(Clone)]
 pub(in crate::tui) struct ListRow {
-    pub id: RowId,
-    pub label: String,
-    pub hint: String,
+    id: Option<RowId>,
+    label: String,
+    hint: String,
 }
 
 impl ListRow {
     pub fn new(id: RowId, label: impl Into<String>) -> Self {
         Self {
-            id,
+            id: Some(id),
+            label: label.into(),
+            hint: String::new(),
+        }
+    }
+
+    pub fn heading(label: impl Into<String>) -> Self {
+        Self {
+            id: None,
             label: label.into(),
             hint: String::new(),
         }
@@ -173,6 +181,10 @@ impl Ui<'_, '_, '_> {
             let row = row(index);
             let selected = Some(index) == cursor.selected();
             let row_area = Rect::new(area.x, y, cols, 1);
+            let Some(id) = row.id else {
+                self.label(row_area, &row.label, self.styles.accent);
+                continue;
+            };
             let (prefix, label_style, hint_style) = if selected {
                 let style = self.styles.selected;
                 self.background(row_area, style);
@@ -188,7 +200,7 @@ impl Ui<'_, '_, '_> {
                 hint_style,
             );
             if enabled {
-                self.map.row(row_area, row.id);
+                self.map.row(row_area, id);
             }
         }
         self.scrollbar(area, len, visible.start);

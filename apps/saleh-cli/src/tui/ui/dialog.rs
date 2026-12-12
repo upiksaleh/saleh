@@ -9,6 +9,7 @@ use ratatui::{
 
 use crate::tui::commands::CommandId;
 use crate::tui::hit::{Focus, FrameMap, RowId};
+use crate::tui::palette::Palette;
 use crate::tui::player::{self, PlayerView, time_label};
 use crate::tui::sections::settings::Editions;
 use crate::tui::theme::BOLD;
@@ -17,6 +18,7 @@ use super::{
     Button, Ui, button_columns, button_rows,
     layout::{above, after, below, bottom, centered, inset_x, top},
     list::{ListCursor, ListRow},
+    palette,
     text_view::{Scroll, shorten, widest_line, width},
 };
 
@@ -31,6 +33,7 @@ pub(in crate::tui) enum Dialog {
     Ayahs { cursor: ListCursor, total: u16 },
     Text(TextDialog),
     Input(InputDialog),
+    Palette(Box<Palette>),
     Player,
 }
 
@@ -44,7 +47,6 @@ pub(in crate::tui) struct TextDialog {
 #[derive(Clone, Copy)]
 pub(in crate::tui) enum InputKind {
     Bookmark,
-    Ayah,
     Time(u64),
 }
 
@@ -59,7 +61,7 @@ impl Dialog {
         match self {
             Self::Editions(_) | Self::Ayahs { .. } => Some(Focus::List),
             Self::Text(_) => Some(Focus::Text),
-            Self::Input(_) => Some(Focus::Input),
+            Self::Input(_) | Self::Palette(_) => Some(Focus::Input),
             Self::Player => Some(Focus::Button(CommandId::Toggle)),
         }
     }
@@ -73,6 +75,7 @@ impl Dialog {
                 cursor.select(Some(usize::from(*ayah - 1)));
                 true
             }
+            (Self::Palette(palette), RowId::Palette(index)) => palette.select(*index),
             _ => false,
         }
     }
@@ -84,6 +87,7 @@ impl Dialog {
                 cursor.scroll(usize::from(*total), delta)
             }
             (Self::Text(text), Focus::Text) => text.scroll.scroll(delta),
+            (Self::Palette(palette), Focus::List) => palette.rows.scroll(delta),
             _ => (),
         }
     }
@@ -95,6 +99,7 @@ impl Dialog {
                 cursor.navigate(usize::from(*total), key)
             }
             (Self::Text(text), Some(Focus::Text)) => text.scroll.navigate(key, true),
+            (Self::Palette(palette), Some(Focus::Input)) => palette.navigate(key),
             _ => (),
         }
     }
@@ -227,7 +232,6 @@ pub(in crate::tui) fn draw(
         Dialog::Input(input) => {
             let (title, label) = match input.kind {
                 InputKind::Bookmark => ("bookmark-name", "action-save"),
-                InputKind::Ayah => ("jump-ayah", "action-select"),
                 InputKind::Time(_) => ("time", "action-select"),
             };
             let title = m.text(title);
@@ -237,7 +241,6 @@ pub(in crate::tui) fn draw(
             ];
             let placeholder = match input.kind {
                 InputKind::Bookmark => m.text("bookmark-name").into_owned(),
-                InputKind::Ayah => m.text("number").into_owned(),
                 InputKind::Time(_) => player.and_then(|p| p.info.duration).map_or_else(
                     || m.text("time-format").into_owned(),
                     |d| format!("0:00–{}", time_label(d)),
@@ -268,6 +271,7 @@ pub(in crate::tui) fn draw(
             }
             ui.buttons(bottom(area, height), &buttons);
         }
+        Dialog::Palette(palette) => palette::draw(ui, shell, palette),
         Dialog::Player => {
             if let Some(player) = player {
                 player::controls(ui, shell, player);

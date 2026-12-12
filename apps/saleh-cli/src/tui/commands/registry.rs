@@ -6,6 +6,7 @@ use crossterm::event::{KeyCode, KeyCode::*, KeyEvent, KeyModifiers};
 use crate::profile::StoreResult;
 use crate::tui::app::{App, Effect};
 use crate::tui::messages::Messages;
+use crate::tui::palette::Mode;
 use crate::tui::ui::dialog::{Dialog, InputKind};
 
 use super::context::{CommandContext, Overlay};
@@ -164,8 +165,8 @@ commands! {
     |_| true; &[plain(Esc)]; Command(App::back),
 
     QuickOpen: "app.quick-open", "command-quick-open", Saleh, 15;
-    CommandContext::filter; &[control(Char('p'))];
-    Command(effect!(app => app.filter_library())),
+    |context| !context.busy(); &[control(Char('p'))];
+    Command(effect!(app => app.show_palette(Mode::QuickOpen))),
 
     CommandPalette: "app.command-palette", "command-palette", Saleh, 25;
     |_| true;
@@ -173,7 +174,11 @@ commands! {
         plain(Char(':')).fallback(),
         plain(F(1)).fallback(),
         modified(Char('p'), KeyModifiers::CONTROL.union(KeyModifiers::SHIFT)),
-    ]; Command(effect!(app => app.help())),
+    ]; Command(effect!(app => app.show_palette(Mode::Commands))),
+
+    ThemePicker: "view.theme", "command-change-theme", Appearance, 85;
+    |context| context.page() && !context.busy(); &[];
+    Command(effect!(app => app.show_palette(Mode::Themes))),
 
     Menu: "app.menu", "menu", Saleh, 70;
     |context| context.page() && !context.busy(); &[plain(F(10))];
@@ -201,7 +206,7 @@ commands! {
 
     OpenSelection: "selection.open", "command-open-selection", View, 20;
     CommandContext::open_selection; &[plain(Enter).when(CommandContext::enter_selection)];
-    Command(effect!(app => app.open_selection()?)); selection,
+    Command(App::open_selection); selection,
 
     ActivateFocused: "focus.activate", "command-activate", View, 80;
     CommandContext::enter_button; &[plain(Enter)]; Control(|app| Ok(app.activate_focused())),
@@ -250,7 +255,7 @@ commands! {
 
     Jump: "reader.jump", "action-jump", Read, 65;
     |context| context.free_reading() && (context.reader() || context.overlay == Some(Overlay::Ayahs));
-    &[plain(Char('g'))]; Command(effect!(app => app.input_dialog(InputKind::Ayah))),
+    &[plain(Char('g'))]; Command(effect!(app => app.jump_palette())),
 
     PreviousAyah: "reader.previous-ayah", "command-previous-ayah", Read, 80;
     |context| context.reader() && context.free_reading();

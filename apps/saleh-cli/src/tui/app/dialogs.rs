@@ -80,32 +80,6 @@ impl App {
                     }
                 }
             }
-            InputKind::Ayah => {
-                if let Page::Reading(reading) = self.page_mut() {
-                    let total = reading.total();
-                    if let Some(ayah) = value
-                        .trim()
-                        .parse::<u16>()
-                        .ok()
-                        .filter(|n| (1..=total).contains(n))
-                    {
-                        reading.set_ayah(ayah);
-                        self.close_dialog();
-                        if matches!(
-                            self.dialogs.last().map(|d| &d.content),
-                            Some(Dialog::Ayahs { .. })
-                        ) {
-                            self.close_dialog();
-                        }
-                    } else {
-                        let error = self
-                            .messages
-                            .format("invalid-ayah", &[("total", &total.to_string())])
-                            .into_owned();
-                        self.input_error(error);
-                    }
-                }
-            }
             InputKind::Time(session) => {
                 if let Some(offset) = parse_time(&value)
                     .filter(|offset| self.seek_limit().is_some_and(|d| *offset <= d))

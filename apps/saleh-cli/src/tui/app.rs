@@ -3,11 +3,14 @@ mod dialogs;
 mod input;
 mod listen;
 mod menus;
+mod palette;
 mod playback;
 mod terminal;
 
 use std::path::PathBuf;
 use std::time::Instant;
+
+use saleh_reader::VerseRef;
 
 use crate::audio_library::{AudioLibrary, PlaybackRecord};
 use crate::bookmarks::Bookmarks;
@@ -20,6 +23,7 @@ use super::hit::{Focus, FrameMap, Layer, Pointer};
 use super::messages::{Language, Messages};
 use super::player::PlayerView;
 use super::sections::{Page, quran::Home};
+use super::theme::Theme;
 use super::ui::{dialog::Dialog, menu::Menu, toast::Toast};
 
 use listen::BackgroundDownload;
@@ -59,9 +63,11 @@ pub(super) struct App {
     download: Option<BackgroundDownload>,
     messages: Messages,
     keymap: Keymap,
+    theme: Theme,
     toast: Option<Toast>,
     playback: Option<Box<Playback>>,
     last_playback: Option<PlaybackRecord>,
+    last_reading: Option<VerseRef>,
     session: u64,
     seek_info: SeekInfo,
     map: FrameMap,
@@ -90,9 +96,11 @@ impl App {
             download: None,
             messages: Messages::new(language),
             keymap,
+            theme: Theme::default(),
             toast: None,
             playback: None,
             last_playback,
+            last_reading: None,
             session: 0,
             seek_info: SeekInfo::default(),
             map: FrameMap::default(),

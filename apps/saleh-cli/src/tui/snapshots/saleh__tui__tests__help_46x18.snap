@@ -19,4 +19,4 @@ expression: terminal.backend()
 "  └───────────────────────────────────────┘   "
 "  Read   Listen   Editions                    "
 " ○ No recitation · Resume                     "
-" Esc Back  ↑ Up  ↓ Down  : Commands  q Quit   "
+" Esc Back  ↑ Up  ↓ Down  Ctrl+P Quick open    "

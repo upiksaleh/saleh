@@ -4,7 +4,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent,
 use ratatui::layout::Position;
 
 use crate::tui::commands::{CommandContext, CommandId};
-use crate::tui::hit::{Focus, Layer, RowId, Target};
+use crate::tui::hit::{Focus, RowId, Target};
 use crate::tui::shell::layout;
 use crate::tui::ui::{dialog::Dialog, edit_input};
 
@@ -28,8 +28,13 @@ impl App {
             MouseEventKind::Down(MouseButton::Left) => match self.map.hit(pos).cloned() {
                 Some(Target::Row(row)) => {
                     if self.select_row(&row) {
+                        let focus = if matches!(row, RowId::Palette(_)) {
+                            Focus::Input
+                        } else {
+                            Focus::List
+                        };
                         self.pointer.row_down(row, pos.y);
-                        self.set_focus(Focus::List);
+                        self.set_focus(focus);
                     }
                     Ok(())
                 }
@@ -148,13 +153,15 @@ impl App {
     }
 
     fn type_input(&mut self, code: KeyCode) {
-        if let Some(Layer {
-            content: Dialog::Input(input),
-            ..
-        }) = self.dialogs.last_mut()
-        {
-            if edit_input(&mut input.value, code) {
-                input.error = None;
+        if let Some(dialog) = self.dialogs.last_mut() {
+            match &mut dialog.content {
+                Dialog::Input(input) => {
+                    if edit_input(&mut input.value, code) {
+                        input.error = None;
+                    }
+                }
+                Dialog::Palette(palette) => palette.edit(code, &self.messages),
+                _ => (),
             }
             return;
         }

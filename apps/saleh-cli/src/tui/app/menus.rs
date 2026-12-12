@@ -89,7 +89,11 @@ impl App {
             CommandId::Back => self.close_menu(),
             CommandId::Menu if menu.is_bar() => self.close_menu(),
             CommandId::SelectionActions if !menu.is_bar() => self.close_menu(),
-            CommandId::Menu | CommandId::SelectionActions | CommandId::Quit => {
+            CommandId::Menu
+            | CommandId::SelectionActions
+            | CommandId::QuickOpen
+            | CommandId::CommandPalette
+            | CommandId::Quit => {
                 return self.run_menu_command(id);
             }
             id if menu.commands(&context).contains(&id) => return self.run_menu_command(id),

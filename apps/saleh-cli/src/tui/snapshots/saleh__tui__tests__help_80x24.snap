@@ -2,7 +2,7 @@
 source: apps/saleh-cli/src/tui/tests.rs
 expression: terminal.backend()
 ---
-"  ◆ Saleh Quran · Listen · Saved  › Library                   Offline Search ?  "
+"  ◆ Saleh Quran · Listen · Saved  › Library            Offline Ctrl+P Search ?  "
 "    Surahs · 001 Al┌ Help ─────────────────────────────────┐                    "
 "   / Find surah    │ >Saleh                              ┃ │                    "
 "  ▌  001  Al-Fatiha│    Quit  q · Ctrl+C                 ┃ │           7 ayahs  "
@@ -11,7 +11,7 @@ expression: terminal.backend()
 "                   │    Commands  : · F1                 ┃ │                    "
 "                   │    Menu  F10                        ┃ │                    "
 "                   │                                     ┃ │                    "
-"                   │  View                               ┃ │                    "
+"                   │  View                               │ │                    "
 "                   │    Library                          │ │                    "
 "                   │    Listen  l                        │ │                    "
 "                   │    Bookmarks  b                     │ │                    "
@@ -25,4 +25,4 @@ expression: terminal.backend()
 "                   └───────────────────────────────────────┘                    "
 "   Read   Listen   Editions                                                     "
 "  ○ No recitation · Resume                                                      "
-"  Esc Back  ↑ Up  ↓ Down  : Commands  PgUp Move up one page  End Move to end    "
+"  Esc Back  ↑ Up  ↓ Down  Ctrl+P Quick open  : Commands  PgUp Move up one page  "

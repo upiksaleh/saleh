@@ -288,6 +288,50 @@ impl Browser {
         self.screens.push(Layer::new(screen));
     }
 
+    pub fn select_recording(&mut self, row: &RowId) -> bool {
+        if self.busy() {
+            return false;
+        }
+        self.screens.truncate(1);
+        self.screen_mut().select(row)
+    }
+
+    pub fn open_local_reciter(&mut self, name: &str) -> StoreResult<()> {
+        if !self.busy() {
+            let rows: Vec<_> = AudioLibrary::local_entries(&self.profile)?
+                .into_iter()
+                .filter(|row| row.available && row.reciter == name)
+                .collect();
+            let preferred = rows
+                .iter()
+                .position(|row| Some(row.surah) == self.preferred);
+            self.push(Screen::Installed(Choices::new(rows, preferred)));
+        }
+        Ok(())
+    }
+
+    pub fn select_catalog_reciter(&mut self, code: &str) -> bool {
+        if self.offline || self.busy() {
+            return false;
+        }
+        let Some(index) = self.screens.iter().rposition(|layer| {
+            matches!(&layer.content, Screen::Reciters(rows) if rows.rows.iter().any(|row| row.code == code))
+        }) else {
+            return false;
+        };
+        self.screens.truncate(index + 1);
+        self.screen_mut().select(&RowId::Reciter(code.to_owned()))
+    }
+
+    pub fn open_reciter_search(&mut self, query: String) -> bool {
+        if self.offline || self.busy() {
+            return false;
+        }
+        self.screens.truncate(1);
+        self.push(Screen::Search(query));
+        true
+    }
+
     fn reload_changed_recording(&mut self) -> StoreResult<()> {
         let Screen::Installed(choices) = self.screen() else {
             return Ok(());

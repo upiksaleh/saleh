@@ -2,6 +2,7 @@ mod app;
 mod commands;
 mod hit;
 mod messages;
+mod palette;
 mod player;
 mod sections;
 mod shell;

@@ -2,7 +2,7 @@
 source: apps/saleh-cli/src/tui/tests.rs
 expression: terminal.backend()
 ---
-"  ◆ Saleh Quran · Listen · Saved  › Library                                                           Offline Search ?  "
+"  ◆ Saleh Quran · Listen · Saved  › Library                                                    Offline Ctrl+P Search ?  "
 "    Surahs                             ┌ Help ─────────────────────────────────┐001  Al-Fatihah                         "
 "   / Find surah                        │ >Saleh                              ┃ │7 ayahs                                 "
 "  ▌  001  Al-Fatihah                   │    Quit  q · Ctrl+C                 ┃ │                                        "
@@ -17,8 +17,8 @@ expression: terminal.backend()
 "                                       │    Bookmarks  b                     ┃ │                                        "
 "                                       │    Open selection  Enter            ┃ │Translation                             "
 "                                       │    Focus next control  Tab          ┃ │translation-a · rev. 1                  "
-"                                       │    Focus previous control  Shift+Tab┃ │                                        "
-"                                       │    Up  ↑                            ┃ │                                        "
+"                                       │    Focus previous control  Shift+Tab│ │                                        "
+"                                       │    Up  ↑                            │ │                                        "
 "                                       │    Down  ↓                          │ │                                        "
 "                                       │    Move up one page  PgUp           │ │                                        "
 "                                       │    Move down one page  PgDn         │ │                                        "
@@ -31,4 +31,4 @@ expression: terminal.backend()
 "                                       └───────────────────────────────────────┘                                        "
 "                                                                              │                                         "
 "  ○ No recitation · Resume                                                                                              "
-"  Esc Back  ↑ Up  ↓ Down  : Commands  PgUp Move up one page  PgDn Move down one page                                    "
+"  Esc Back  ↑ Up  ↓ Down  Ctrl+P Quick open  : Commands  PgUp Move up one page                                          "

@@ -4,6 +4,8 @@ use ratatui::layout::Rect;
 use crate::bookmarks::Bookmark;
 use crate::tui::commands::CommandId;
 use crate::tui::hit::{Focus, RowId};
+use crate::tui::messages::Messages;
+use crate::tui::palette::Item;
 use crate::tui::sections::Section;
 use crate::tui::theme::BOLD;
 use crate::tui::ui::{
@@ -17,6 +19,14 @@ pub(in crate::tui) type Saved = Choices<(String, Bookmark)>;
 impl Section for Saved {
     fn title(&self) -> &'static str {
         "bookmarks"
+    }
+
+    fn palette_items(&self, items: &mut Vec<Item>, _: &Messages) {
+        items.extend(
+            self.rows
+                .iter()
+                .map(|(name, bookmark)| Item::bookmark(name, bookmark.address())),
+        );
     }
 
     fn render(&mut self, ui: &mut Ui<'_, '_, '_>, area: Rect, wide: bool) {

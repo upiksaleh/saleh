@@ -3,6 +3,8 @@ use ratatui::layout::Rect;
 
 use crate::tui::commands::CommandId;
 use crate::tui::hit::{Focus, RowId};
+use crate::tui::messages::Messages;
+use crate::tui::palette::Item;
 use crate::tui::sections::Section;
 use crate::tui::surahs;
 use crate::tui::theme::BOLD;
@@ -20,6 +22,35 @@ use super::{
 impl Section for Browser {
     fn title(&self) -> &'static str {
         self.screen().title()
+    }
+
+    fn palette_items(&self, items: &mut Vec<Item>, messages: &Messages) {
+        let mut seen = HashSet::new();
+        if let Some(Screen::Installed(recordings)) =
+            self.screens.first().map(|layer| &layer.content)
+        {
+            for recording in recordings.rows.iter().filter(|row| row.available) {
+                items.push(Item::recording(recording));
+                if seen.insert(&recording.reciter) {
+                    items.push(Item::local_reciter(&recording.reciter, messages));
+                }
+            }
+        }
+        if let Some(reciters) = self
+            .screens
+            .iter()
+            .rev()
+            .find_map(|layer| match &layer.content {
+                Screen::Reciters(rows) => Some(&rows.rows),
+                _ => None,
+            })
+        {
+            items.extend(
+                reciters
+                    .iter()
+                    .map(|reciter| Item::catalog_reciter(&reciter.name, &reciter.code)),
+            );
+        }
     }
 
     fn preferred_focus(&self) -> Focus {
@@ -209,3 +240,4 @@ fn draw_choices<T>(
         );
     }
 }
+use std::collections::HashSet;

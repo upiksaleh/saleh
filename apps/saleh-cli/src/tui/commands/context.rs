@@ -33,6 +33,7 @@ pub(super) enum Overlay {
     Ayahs,
     Text { recovery: Option<CommandId> },
     Input,
+    Palette { selected: bool },
     Player,
 }
 
@@ -78,6 +79,9 @@ impl CommandContext {
                 recovery: text.recovery,
             },
             Dialog::Input(_) => Overlay::Input,
+            Dialog::Palette(palette) => Overlay::Palette {
+                selected: palette.selected().is_some(),
+            },
             Dialog::Player => Overlay::Player,
         });
         Self {
@@ -160,6 +164,8 @@ impl CommandContext {
                 recovery: Some(CommandId::Download),
             }),
             Some(Overlay::Input),
+            Some(Overlay::Palette { selected: false }),
+            Some(Overlay::Palette { selected: true }),
             Some(Overlay::Player),
         ];
         let focuses = [
@@ -235,7 +241,7 @@ impl CommandContext {
     }
 
     pub(super) fn plain_quit(&self) -> bool {
-        !self.supported || self.overlay != Some(Overlay::Input)
+        !self.supported || !matches!(self.overlay, Some(Overlay::Input | Overlay::Palette { .. }))
     }
 
     pub(super) fn enter_selection(&self) -> bool {
@@ -248,9 +254,12 @@ impl CommandContext {
 
     pub(super) fn open_selection(&self) -> bool {
         match self.overlay {
-            Some(Overlay::Input | Overlay::Ayahs | Overlay::Editions { selected: true, .. }) => {
-                true
-            }
+            Some(
+                Overlay::Input
+                | Overlay::Ayahs
+                | Overlay::Editions { selected: true, .. }
+                | Overlay::Palette { selected: true },
+            ) => true,
             Some(_) => false,
             None => match self.screen {
                 Screen::Library { selected, .. } | Screen::Saved { selected } => selected,
@@ -342,6 +351,7 @@ impl CommandContext {
                 Some(Overlay::Editions { selected: true, .. } | Overlay::Ayahs),
                 Some(Focus::List),
             )
+            | (Some(Overlay::Palette { selected: true }), Some(Focus::Input))
             | (Some(Overlay::Text { .. }), Some(Focus::Text)) => true,
             (None, Some(Focus::List | Focus::Text)) => match self.screen {
                 Screen::Reader { .. } => true,

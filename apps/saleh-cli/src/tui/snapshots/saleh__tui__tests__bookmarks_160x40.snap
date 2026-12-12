@@ -2,7 +2,7 @@
 source: apps/saleh-cli/src/tui/tests.rs
 expression: terminal.backend()
 ---
-"  ◆ Saleh Quran · Listen · Saved  › Bookmarks                                                                                                 Offline Search ?  "
+"  ◆ Saleh Quran · Listen · Saved  › Bookmarks                                                                                          Offline Ctrl+P Search ?  "
 "  > Bookmarks                                                                                                   │ Morning reading                               "
 "  ▌  Morning reading                                                                                        1:1 │                                               "
 "                                                                                                                │ kufan 1:1 · saleh-test/synthetic-example      "
@@ -41,4 +41,4 @@ expression: terminal.backend()
 "                                                                                                                │                                               "
 "   Open   Details   Back                                                                                                                                        "
 "  ○ No recitation · c Resume                                                                                                                                    "
-"  Esc Back  ↑ Up  ↓ Down  Enter Open selection  : Commands  PgUp Move up one page                                                                       ? Help  "
+"  Esc Back  ↑ Up  ↓ Down  Ctrl+P Quick open  Enter Open selection  : Commands                                                                           ? Help  "

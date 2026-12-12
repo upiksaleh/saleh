@@ -7,6 +7,8 @@ use crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 
 use super::hit::{Focus, RowId};
+use super::messages::Messages;
+use super::palette::Item;
 use super::ui::Ui;
 
 use listen::Browser;
@@ -27,6 +29,8 @@ pub(super) trait Section {
     fn navigate(&mut self, focus: Option<Focus>, key: KeyCode);
 
     fn edit_input(&mut self, _key: KeyCode) {}
+
+    fn palette_items(&self, _items: &mut Vec<Item>, _messages: &Messages) {}
 }
 
 pub(super) enum Page {

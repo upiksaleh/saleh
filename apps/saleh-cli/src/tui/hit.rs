@@ -23,6 +23,7 @@ pub(super) enum RowId {
     Recording(SurahId, Option<i64>, String),
     Reciter(String),
     Set(String),
+    Palette(usize),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

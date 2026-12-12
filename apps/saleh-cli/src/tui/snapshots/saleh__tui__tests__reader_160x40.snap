@@ -2,7 +2,7 @@
 source: apps/saleh-cli/src/tui/tests.rs
 expression: terminal.backend()
 ---
-"  ◆ Saleh Quran · Listen · Saved  › Al-Fatihah 1:1                                                                                            Offline Search ?  "
+"  ◆ Saleh Quran · Listen · Saved  › Al-Fatihah 1:1                                                                                     Offline Ctrl+P Search ?  "
 "    Ayahs                 │                             > Al-Fatihah  ·  Ayah 1 / 7                                          Ayah                               "
 "  ▌    1                  │                                                                                                                                     "
 "       2                  │                                                                                           1 ﻲٌّﺒِﻳﺮِﺠْﺗَ ﺺٌّﻧَ                               "
@@ -41,4 +41,4 @@ expression: terminal.backend()
 "  Example translator A    │                                                                                                                                     "
 "                          │                              ‹   ›   Translation   Bookmark   Source and License   Copy   Back                                      "
 "  ○ No recitation · c Resume                                                                                                                                    "
-"  Esc Back  ↑ Up  ↓ Down  : Commands  PgUp Move up one page  PgDn Move down one page                                                                    ? Help  "
+"  Esc Back  ↑ Up  ↓ Down  Ctrl+P Quick open  : Commands  PgUp Move up one page                                                                          ? Help  "

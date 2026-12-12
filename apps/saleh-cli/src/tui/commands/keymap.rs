@@ -294,6 +294,7 @@ pub(in crate::tui) fn format_key(key: KeyEvent) -> String {
         KeyCode::BackTab => label.push_str("Shift+Tab"),
         KeyCode::PageUp => label.push_str("PgUp"),
         KeyCode::PageDown => label.push_str("PgDn"),
+        KeyCode::Char(' ') => label.push_str("Space"),
         KeyCode::Char(ch) if !key.modifiers.is_empty() && ch.is_ascii_alphabetic() => {
             label.push(ch.to_ascii_uppercase());
         }

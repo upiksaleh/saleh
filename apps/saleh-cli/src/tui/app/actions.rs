@@ -26,6 +26,7 @@ impl App {
         if !command.is_active(&self.command_context()) {
             return Effect::None;
         }
+        self.remember_reading();
         let result = match command.handler {
             Handler::Command(execute) => {
                 self.prepare_command(id);
@@ -71,7 +72,7 @@ impl App {
         Ok(Effect::None)
     }
 
-    pub(in crate::tui) fn open_selection(&mut self) -> StoreResult<()> {
+    pub(in crate::tui) fn open_selection(&mut self) -> StoreResult<Effect> {
         if let Some(dialog) = self.dialogs.last() {
             match &dialog.content {
                 Dialog::Input(_) => self.submit_input()?,
@@ -91,9 +92,10 @@ impl App {
                         }
                     }
                 }
+                Dialog::Palette(_) => return self.choose_palette_item(),
                 _ => (),
             }
-            return Ok(());
+            return Ok(Effect::None);
         }
         match &self.current().content {
             Page::Home(home) => {
@@ -124,7 +126,7 @@ impl App {
             Page::Listen(_) => self.browser_action(CommandId::OpenSelection)?,
             Page::Reading(_) => (),
         }
-        Ok(())
+        Ok(Effect::None)
     }
 
     pub(in crate::tui) fn go_to_library(&mut self) {

@@ -43,7 +43,7 @@ pub(super) fn replay(
         }
         assert_eq!(request.headers()[header::ACCEPT_LANGUAGE], "en");
         let json: &[u8] = match path {
-            Some("/v4/reciters?all=true&q=hussary") => {
+            Some("/v4/reciters?all=true&q=hussary" | "/v4/reciters?all=true&q=husary") => {
                 include_bytes!(
                     "../../../crates/saleh-recitation/tests/fixtures/mp3quran-v4/reciters.json"
                 )

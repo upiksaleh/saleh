@@ -619,6 +619,101 @@ fn finds_surahs_by_name_and_number_and_jumps_to_an_ayah() {
 }
 
 #[test]
+fn opens_palette_results_and_runs_localized_commands() {
+    let temp = tempdir().unwrap();
+    let profile = temp.path();
+    Library::new(profile.to_owned())
+        .install(&fixtures().join("edition"))
+        .unwrap();
+    let layout = VerseLayout::new(false);
+    let mut app = App::new(profile.to_owned(), Language::Id, true).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
+    draw_screen(&mut terminal, &mut app, &layout);
+
+    let quick_open = KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL);
+    app.on_key(quick_open);
+    draw_screen(&mut terminal, &mut app, &layout);
+    insta::assert_snapshot!("quick_open_120x30", terminal.backend());
+
+    for ch in "1:2".chars() {
+        press(&mut app, KeyCode::Char(ch));
+    }
+    press(&mut app, KeyCode::Enter);
+    let output = screen(&mut terminal, &mut app, &layout);
+    assert!(output.contains("Ayat 2 / 7"), "{output}");
+
+    press(&mut app, KeyCode::Char(':'));
+    draw_screen(&mut terminal, &mut app, &layout);
+    insta::assert_snapshot!("commands_120x30", terminal.backend());
+    for ch in "ter".chars() {
+        press(&mut app, KeyCode::Char(ch));
+    }
+    terminal.backend_mut().resize(28, 12);
+    draw_screen(&mut terminal, &mut app, &layout);
+    insta::assert_snapshot!("commands_search_28x12", terminal.backend());
+    press(&mut app, KeyCode::Enter);
+    let output = screen(&mut terminal, &mut app, &layout);
+    assert!(output.contains("┌ Terjemahan"), "{output}");
+    press(&mut app, KeyCode::Esc);
+
+    press(&mut app, KeyCode::Char('g'));
+    press(&mut app, KeyCode::Char('3'));
+    draw_screen(&mut terminal, &mut app, &layout);
+    insta::assert_snapshot!("quick_open_ayah_28x12", terminal.backend());
+    press(&mut app, KeyCode::Enter);
+    let output = screen(&mut terminal, &mut app, &layout);
+    assert!(output.contains("1:3 Al-Fatihah"), "{output}");
+
+    press(&mut app, KeyCode::Esc);
+    draw_screen(&mut terminal, &mut app, &layout);
+    app.on_key(quick_open);
+    press(&mut app, KeyCode::Enter);
+    let output = screen(&mut terminal, &mut app, &layout);
+    assert!(output.contains("1:3 Al-Fatihah"), "{output}");
+}
+
+#[test]
+fn previews_a_theme_restores_it_on_escape_and_applies_it_for_the_session() {
+    let temp = tempdir().unwrap();
+    let profile = temp.path().join("profile");
+    let mut app = App::new(profile.clone(), Language::Id, true).unwrap();
+    let layout = VerseLayout::new(false);
+    let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
+    draw_screen(&mut terminal, &mut app, &layout);
+    let cap = ColorLevel::TrueColor;
+    let before = app.styles(cap).base.bg;
+
+    for close in [KeyCode::Esc, KeyCode::Enter] {
+        press(&mut app, KeyCode::F(10));
+        press(&mut app, KeyCode::Right);
+        press(&mut app, KeyCode::F(1));
+        for ch in ">tema".chars() {
+            press(&mut app, KeyCode::Char(ch));
+        }
+        assert!(screen(&mut terminal, &mut app, &layout).contains("Ganti tema"));
+        press(&mut app, KeyCode::Enter);
+        for ch in "siang".chars() {
+            press(&mut app, KeyCode::Char(ch));
+        }
+        let preview = app.styles(cap);
+        assert_ne!(preview.base.bg, before);
+        draw_with_styles(&mut terminal, &mut app, &layout, &preview);
+        if close == KeyCode::Esc {
+            insta::assert_snapshot!("theme_preview_120x30", terminal.backend());
+        }
+        press(&mut app, close);
+        let expected = if close == KeyCode::Esc {
+            before
+        } else {
+            preview.base.bg
+        };
+        assert_eq!(app.styles(cap).base.bg, expected);
+        draw_screen(&mut terminal, &mut app, &layout);
+    }
+    assert!(!profile.exists());
+}
+
+#[test]
 fn sizes_input_dialogs_to_the_field_and_actions() {
     let temp = tempdir().unwrap();
     let profile = temp.path().to_owned();

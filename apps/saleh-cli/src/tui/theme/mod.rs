@@ -7,7 +7,7 @@ use std::path::Path;
 
 use ratatui::style::{Modifier, Style};
 
-use builtins::Builtin;
+pub(super) use builtins::Builtin;
 pub(super) use caps::ColorLevel;
 use tokens::{Swatch, Token};
 

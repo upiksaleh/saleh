@@ -1,7 +1,7 @@
 use super::{Kind, Theme, Token, tokens::palette};
 
-#[derive(Clone, Copy)]
-pub(super) enum Builtin {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::tui) enum Builtin {
     Night,
     Day,
     Mushaf,
@@ -11,20 +11,28 @@ pub(super) enum Builtin {
 }
 
 impl Builtin {
+    pub const ALL: [Self; 6] = [
+        Self::Night,
+        Self::Day,
+        Self::Mushaf,
+        Self::HighContrast,
+        Self::Terminal,
+        Self::Monochrome,
+    ];
+
     pub fn find(name: &str) -> Option<Self> {
-        [
-            Self::Night,
-            Self::Day,
-            Self::Mushaf,
-            Self::HighContrast,
-            Self::Terminal,
-            Self::Monochrome,
-        ]
-        .into_iter()
-        .find(|item| {
+        Self::ALL.into_iter().find(|item| {
             let (id, label, _) = item.metadata();
             name.eq_ignore_ascii_case(id) || name.eq_ignore_ascii_case(label)
         })
+    }
+
+    pub fn name(self) -> &'static str {
+        self.metadata().1
+    }
+
+    pub fn id(self) -> &'static str {
+        self.metadata().0
     }
 
     fn metadata(self) -> (&'static str, &'static str, Kind) {
@@ -38,7 +46,7 @@ impl Builtin {
         }
     }
 
-    pub fn theme(self) -> Theme {
+    pub(in crate::tui) fn theme(self) -> Theme {
         let (_, name, kind) = self.metadata();
         let colors = match self {
             Self::Night | Self::Terminal | Self::Monochrome => NIGHT,

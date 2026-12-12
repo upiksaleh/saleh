@@ -4,6 +4,7 @@ mod input;
 pub(super) mod layout;
 pub(super) mod list;
 pub(super) mod menu;
+mod palette;
 pub(super) mod seek;
 pub(super) mod text_view;
 pub(super) mod toast;
