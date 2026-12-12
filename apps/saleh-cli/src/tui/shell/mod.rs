@@ -57,7 +57,10 @@ pub(super) fn draw(
         &mut ui,
         layout.dock,
         view.player.as_ref(),
-        view.last_playback,
+        &dock::Idle {
+            record: view.last_playback,
+            position: view.last_position,
+        },
         progress,
         &view.context,
         view.keymap,

@@ -1,0 +1,5 @@
+---
+source: apps/saleh-cli/src/tui/shell/dock.rs
+expression: "render(80, 1, None, &empty)"
+---
+"○ Tidak ada tilawah   c Lanjutkan                                               "

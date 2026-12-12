@@ -71,6 +71,7 @@ audio-no-revision = Download this stream to save your listening position.
 audio-finished = Playback finished
 audio-idle = No recitation
 audio-idle-short = Idle
+audio-ayah-estimate = Ayah { $ayah } ≈
 audio-continue = Resume
 audio-saved-unavailable = The saved recording revision is unavailable.
 audio-playing = Playing

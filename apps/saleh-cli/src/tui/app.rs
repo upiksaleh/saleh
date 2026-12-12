@@ -8,7 +8,7 @@ mod playback;
 mod terminal;
 
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use saleh_reader::VerseRef;
 
@@ -46,6 +46,7 @@ pub(super) struct View<'a> {
     pub offline: bool,
     pub player: Option<PlayerView>,
     pub last_playback: Option<&'a PlaybackRecord>,
+    pub last_position: Option<Duration>,
     pub background_progress: Option<(&'a str, &'a str)>,
     pub context: CommandContext,
     pub keymap: &'a Keymap,
@@ -68,6 +69,8 @@ pub(super) struct App {
     toast: Option<Toast>,
     playback: Option<Box<Playback>>,
     last_playback: Option<PlaybackRecord>,
+    last_position: Option<Duration>,
+    ayah_marks: Option<Vec<u32>>,
     last_reading: Option<VerseRef>,
     session: u64,
     seek_info: SeekInfo,
@@ -85,6 +88,7 @@ impl App {
             eprintln!("{warning}");
         }
         let last_playback = AudioLibrary::last_playback(&profile).unwrap_or_default();
+        let last_position = last_position(&profile, last_playback.as_ref());
         Ok(Self {
             profile,
             language,
@@ -102,6 +106,8 @@ impl App {
             toast: None,
             playback: None,
             last_playback,
+            last_position,
+            ayah_marks: None,
             last_reading: None,
             session: 0,
             seek_info: SeekInfo::default(),
@@ -186,6 +192,7 @@ impl App {
             offline: self.offline,
             player,
             last_playback: self.last_playback.as_ref(),
+            last_position: self.last_position,
             background_progress: self
                 .starting
                 .as_ref()
@@ -234,4 +241,8 @@ impl App {
         self.tick_playback();
         self.tick_listen();
     }
+}
+
+fn last_position(profile: &std::path::Path, record: Option<&PlaybackRecord>) -> Option<Duration> {
+    record.and_then(|record| AudioLibrary::saved_position(profile, record).ok().flatten())
 }

@@ -151,6 +151,8 @@ fn no_color_preserves_text_selection_focus_errors_and_audio_origin() {
             paused: false,
             streaming,
             title: "Sample recording".into(),
+            surah: "Al-Fatihah".into(),
+            ayah: None,
         };
         terminal
             .draw(|frame| {
