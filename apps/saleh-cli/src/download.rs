@@ -37,7 +37,40 @@ fn strong_etag(value: &str) -> bool {
 }
 
 pub(crate) fn run(api: Mp3Quran, code: &str, surah: SurahId) -> StoreResult<Vec<u8>> {
-    let mut library = AudioLibrary::open(&data_directory()?)?;
+    let mut first = true;
+    let (id, sha) = download(
+        &data_directory()?,
+        api,
+        code,
+        surah,
+        &mut |received, total| {
+            if first {
+                eprintln!(
+                    "Downloading {code} from byte {received} ({} bytes total)",
+                    total
+                        .map(|n| n.to_string())
+                        .unwrap_or_else(|| "unknown".into())
+                );
+                first = false;
+            } else {
+                eprintln!("Received {received} bytes");
+            }
+        },
+    )?;
+    Ok(format!(
+        "Available offline: installation {id}, MP3Quran {code}, surah {surah}\nSHA-256: {sha}\n"
+    )
+    .into_bytes())
+}
+
+pub(crate) fn download(
+    profile: &Path,
+    api: Mp3Quran,
+    code: &str,
+    surah: SurahId,
+    progress: &mut dyn FnMut(u64, Option<u64>),
+) -> StoreResult<(i64, String)> {
+    let mut library = AudioLibrary::open(profile)?;
     let staging = library.root.join("transfers").join(surah.to_string());
     create_directory(&staging)?;
     let lock = File::options()
@@ -57,11 +90,7 @@ pub(crate) fn run(api: Mp3Quran, code: &str, surah: SurahId) -> StoreResult<Vec<
         .timeout_recv_response(Some(Duration::from_secs(30)))
         .build()
         .into();
-    let (id, sha) = install(&mut library, &dir, &agent, &record)?;
-    Ok(format!(
-        "Available offline: installation {id}, MP3Quran {code}, surah {surah}\nSHA-256: {sha}\n"
-    )
-    .into_bytes())
+    install(&mut library, &dir, &agent, &record, progress)
 }
 
 fn read_partial(path: &Path) -> StoreResult<Option<Partial>> {
@@ -182,6 +211,7 @@ fn install(
     dir: &Path,
     agent: &Agent,
     record: &Recording,
+    progress: &mut dyn FnMut(u64, Option<u64>),
 ) -> StoreResult<(i64, String)> {
     let path = dir.join("audio.part");
     let meta = dir.join("partial.json");
@@ -236,7 +266,7 @@ fn install(
         tmp.persist(&meta)?;
         sync_directory(dir)?;
     }
-    copy_audio(&mut part, resp.body_mut(), total, &record.recitation.code)?;
+    copy_audio(&mut part, resp.body_mut(), total, progress)?;
     let sha = digest(&mut part)?;
     if record.sha256.as_ref().is_some_and(|v| v != &sha) {
         fs::remove_file(&meta)?;
@@ -254,15 +284,14 @@ fn install(
     register(library, record, sha, &url, etag.as_deref())
 }
 
-fn copy_audio(part: &mut File, body: &mut Body, total: Option<u64>, code: &str) -> StoreResult<()> {
+fn copy_audio(
+    part: &mut File,
+    body: &mut Body,
+    total: Option<u64>,
+    progress: &mut dyn FnMut(u64, Option<u64>),
+) -> StoreResult<()> {
     let start = part.seek(io::SeekFrom::End(0))?;
-    eprintln!(
-        "Downloading {} from byte {start} ({} bytes total)",
-        code,
-        total
-            .map(|n| n.to_string())
-            .unwrap_or_else(|| "unknown".into())
-    );
+    progress(start, total);
     let mut received = start;
     let mut reader = body.as_reader();
     let mut buffer = [0u8; 32 * 1024];
@@ -278,7 +307,7 @@ fn copy_audio(part: &mut File, body: &mut Body, total: Option<u64>, code: &str) 
         }
         part.write_all(&buffer[..n])?;
         if received - reported >= 1024 * 1024 {
-            eprintln!("Received {received} bytes");
+            progress(received, total);
             reported = received;
         }
     }

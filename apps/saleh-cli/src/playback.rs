@@ -1,4 +1,4 @@
-use std::process::Command;
+use std::{path::Path, process::Command, time::Duration};
 
 use super::profile::{StoreResult, data_directory};
 use saleh_reader::SurahId;
@@ -27,235 +27,343 @@ pub(crate) fn doctor() -> StoreResult<Vec<u8>> {
     Ok(format!("Profile: {}\nmpv: {status}\n{platform}", profile.display()).into_bytes())
 }
 
+#[derive(Debug)]
+pub(crate) struct BackendUnavailable(std::io::Error);
+
+impl std::fmt::Display for BackendUnavailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "cannot start mpv: {}. {INSTALL}", self.0)
+    }
+}
+
+impl std::error::Error for BackendUnavailable {}
+
+pub(crate) struct Playback {
+    #[cfg(unix)]
+    session: saleh_player::Session,
+    #[cfg(unix)]
+    progress: Option<Progress>,
+    pub reciter: String,
+    pub source: String,
+    pub attribution: String,
+    pub surah: SurahId,
+    pub streaming: bool,
+    pub resumable: bool,
+    pub position: Duration,
+    pub paused: bool,
+}
+
+pub(crate) fn play(
+    surah: SurahId,
+    output: Option<&str>,
+    installation: Option<i64>,
+    from_start: bool,
+) -> StoreResult<()> {
+    Playback::local(&data_directory()?, surah, installation, from_start, output)?.control()
+}
+
+pub(crate) fn stream(
+    record: saleh_recitation::Recording,
+    output: Option<&str>,
+    from_start: bool,
+) -> StoreResult<()> {
+    eprintln!("Opening MP3Quran stream: {}", record.url);
+    if record.sha256.is_none() {
+        eprintln!(
+            "Stream revision unavailable. Download this recording to save your listening position."
+        );
+    }
+    Playback::stream(&data_directory()?, record, from_start, output)?.control()
+}
+
 #[cfg(not(unix))]
-pub(crate) fn play(_: SurahId, _: Option<&str>, _: Option<i64>, _: bool) -> StoreResult<()> {
-    Err("local playback requires Unix".into())
+impl Playback {
+    pub fn local(
+        _: &Path,
+        _: SurahId,
+        _: Option<i64>,
+        _: bool,
+        _: Option<&str>,
+    ) -> StoreResult<Self> {
+        Err("local playback requires Unix".into())
+    }
+    pub fn stream(
+        _: &Path,
+        _: saleh_recitation::Recording,
+        _: bool,
+        _: Option<&str>,
+    ) -> StoreResult<Self> {
+        Err("stream playback requires Unix".into())
+    }
+    fn control(self) -> StoreResult<()> {
+        unreachable!()
+    }
+    pub fn checkpoint(&mut self) -> StoreResult<()> {
+        unreachable!()
+    }
+    pub fn poll(&mut self) -> StoreResult<bool> {
+        unreachable!()
+    }
+    pub fn pause(&mut self, _: bool) -> StoreResult<()> {
+        unreachable!()
+    }
 }
 
 #[cfg(unix)]
-pub(crate) use local::{play, stream};
-
-#[cfg(not(unix))]
-pub(crate) fn stream(_: saleh_recitation::Recording, _: Option<&str>, _: bool) -> StoreResult<()> {
-    Err("stream playback requires Unix".into())
-}
+use local::Progress;
 
 #[cfg(unix)]
 mod local {
-    use super::{INSTALL, StoreResult, SurahId, data_directory};
+    use super::*;
+    use crate::audio_library::AudioLibrary;
+    use saleh_player::{AudioFormat, PlayerError, Session};
     use std::io::{self, BufRead, Write};
     use std::sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
         mpsc::{self, RecvTimeoutError},
     };
-    use std::time::Duration;
 
-    use crate::audio_library::AudioLibrary;
-    use saleh_player::{AudioFormat, PlayerError, Session};
-
-    struct Progress<'a> {
-        library: &'a AudioLibrary,
-        provider: &'a str,
-        item: &'a str,
+    pub(super) struct Progress {
+        library: AudioLibrary,
+        provider: String,
+        item: String,
         surah: u8,
-        digest: &'a str,
+        digest: String,
     }
 
-    impl Progress<'_> {
-        fn start(&self, from_start: bool) -> StoreResult<u64> {
-            if from_start {
-                return Ok(0);
-            }
-            self.library
-                .position(self.provider, self.item, self.surah, self.digest)
+    impl Progress {
+        fn start(&self, from_start: bool) -> StoreResult<Duration> {
+            let ms = if from_start {
+                0
+            } else {
+                self.library
+                    .position(&self.provider, &self.item, self.surah, &self.digest)?
+            };
+            Ok(Duration::from_millis(ms))
         }
-
         fn save(&self, position: Duration) -> StoreResult<()> {
             self.library.save(
-                self.provider,
-                self.item,
+                &self.provider,
+                &self.item,
                 self.surah,
-                self.digest,
+                &self.digest,
                 position.as_millis().try_into()?,
             )
         }
     }
 
-    pub(crate) fn play(
-        surah: SurahId,
-        output: Option<&str>,
-        installation: Option<i64>,
-        from_start: bool,
-    ) -> StoreResult<()> {
-        let library = AudioLibrary::open(&data_directory()?)?;
-        let (record, file) = library.recording(surah, installation)?;
-        let progress = Progress {
-            library: &library,
-            provider: &record.provider,
-            item: &record.id,
-            surah: record.surah,
-            digest: &record.sha256,
-        };
-        let offset = progress.start(from_start)?;
-        let format = if record.format == "wav" {
-            AudioFormat::Wav
-        } else {
-            AudioFormat::Mp3
-        };
-        control(
-            Session::play_from(file, format, output, Duration::from_millis(offset)),
-            format!(
-                "Playing surah {surah} — {} ({}/{})\n{}",
-                record.reciter, record.provider, record.id, record.attribution
-            ),
-            Some(progress),
-            offset,
-        )
-    }
-
-    pub(crate) fn stream(
-        record: saleh_recitation::Recording,
-        output: Option<&str>,
-        from_start: bool,
-    ) -> StoreResult<()> {
-        let set = record.recitation;
-        let library;
-        let mut progress = None;
-        let mut offset = 0;
-        if let Some(sha) = &record.sha256 {
-            library = AudioLibrary::open(&data_directory()?)?;
-            let p = Progress {
-                library: &library,
-                provider: "mp3quran",
-                item: &set.code,
-                surah: record.surah.number(),
-                digest: sha,
-            };
-            offset = p.start(from_start)?;
-            progress = Some(p);
-        } else {
-            eprintln!(
-                "Stream revision unavailable. Download this recording to save your listening position."
-            );
+    fn player_error(error: PlayerError) -> Box<dyn std::error::Error> {
+        match error {
+            PlayerError::Start(cause) => BackendUnavailable(cause).into(),
+            _ => error.into(),
         }
-        eprintln!("Opening MP3Quran stream: {}", record.url);
-        control(
-            Session::stream_from(&record.url, output, Duration::from_millis(offset)),
-            format!(
-                "Playing surah {} — {} (mp3quran/{}/{})\n{} · {} · MP3Quran",
-                record.surah,
-                set.reciter.name,
-                set.code,
-                record.surah,
-                set.style,
-                set.riwayahs.join(", ")
-            ),
-            progress,
-            offset,
-        )
     }
 
-    fn checkpoint(session: &mut Session, progress: &Option<Progress<'_>>) -> StoreResult<()> {
-        if let Some(p) = progress {
-            match session.position() {
-                Ok(position) => p.save(position)?,
-                Err(_) if session.finished()? => p.save(Duration::ZERO)?,
+    impl Playback {
+        pub fn local(
+            profile: &Path,
+            surah: SurahId,
+            installation: Option<i64>,
+            from_start: bool,
+            output: Option<&str>,
+        ) -> StoreResult<Self> {
+            let library = AudioLibrary::open(profile)?;
+            let (record, file) = library.recording(surah, installation)?;
+            let source = format!("{}/{}", record.provider, record.id);
+            let progress = Progress {
+                library,
+                provider: record.provider,
+                item: record.id,
+                surah: record.surah,
+                digest: record.sha256,
+            };
+            let position = progress.start(from_start)?;
+            let format = if record.format == "wav" {
+                AudioFormat::Wav
+            } else {
+                AudioFormat::Mp3
+            };
+            let session =
+                Session::play_from(file, format, output, position).map_err(player_error)?;
+            Ok(Self {
+                session,
+                progress: Some(progress),
+                reciter: record.reciter,
+                surah,
+                source,
+                attribution: record.attribution,
+                streaming: false,
+                resumable: true,
+                position,
+                paused: false,
+            })
+        }
+
+        pub fn stream(
+            profile: &Path,
+            record: saleh_recitation::Recording,
+            from_start: bool,
+            output: Option<&str>,
+        ) -> StoreResult<Self> {
+            let set = record.recitation;
+            let source = format!("mp3quran/{}/{}", set.code, record.surah);
+            let progress = if let Some(digest) = record.sha256 {
+                Some(Progress {
+                    library: AudioLibrary::open(profile)?,
+                    provider: "mp3quran".into(),
+                    item: set.code,
+                    surah: record.surah.number(),
+                    digest,
+                })
+            } else {
+                None
+            };
+            let position = progress
+                .as_ref()
+                .map(|p| p.start(from_start))
+                .transpose()?
+                .unwrap_or_default();
+            let session =
+                Session::stream_from(&record.url, output, position).map_err(player_error)?;
+            let attribution = format!("{} · {} · MP3Quran", set.style, set.riwayahs.join(", "));
+            Ok(Self {
+                session,
+                resumable: progress.is_some(),
+                progress,
+                reciter: set.reciter.name,
+                source,
+                attribution,
+                surah: record.surah,
+                streaming: true,
+                position,
+                paused: false,
+            })
+        }
+
+        fn save(&self) -> StoreResult<()> {
+            if let Some(progress) = &self.progress {
+                progress.save(self.position)?;
+            }
+            Ok(())
+        }
+
+        fn finished(&mut self) -> StoreResult<bool> {
+            if self.session.finished()? {
+                self.position = Duration::ZERO;
+                self.save()?;
+                return Ok(true);
+            }
+            Ok(false)
+        }
+
+        pub fn poll(&mut self) -> StoreResult<bool> {
+            if self.finished()? {
+                return Ok(true);
+            }
+            match self.session.position() {
+                Ok(position) => self.position = position,
+                Err(_) if self.finished()? => return Ok(true),
                 Err(error) => return Err(error.into()),
             }
+            Ok(false)
         }
-        Ok(())
-    }
 
-    fn control(
-        session: Result<Session, PlayerError>,
-        credit: String,
-        progress: Option<Progress<'_>>,
-        offset: u64,
-    ) -> StoreResult<()> {
-        let mut session = session.map_err(|e| match e {
-            PlayerError::Start(_) => format!("{e}. {INSTALL}"),
-            _ => e.to_string(),
-        })?;
-        let interrupted = Arc::new(AtomicBool::new(false));
-        for sig in [signal_hook::consts::SIGINT, signal_hook::consts::SIGTERM] {
-            signal_hook::flag::register(sig, Arc::clone(&interrupted))?;
+        pub fn checkpoint(&mut self) -> StoreResult<()> {
+            if self.progress.is_some() && !self.poll()? {
+                self.save()?;
+            }
+            Ok(())
         }
-        let mut out = io::stdout().lock();
-        writeln!(out, "{credit}")?;
-        if offset != 0 {
-            writeln!(out, "Resumed at {offset} ms")?;
+
+        pub fn pause(&mut self, paused: bool) -> StoreResult<()> {
+            self.session.set_paused(paused)?;
+            self.paused = paused;
+            if paused {
+                self.checkpoint()?;
+            }
+            Ok(())
         }
-        writeln!(out, "Commands: pause, resume, seek MS, position, quit")?;
-        out.flush()?;
-        let (sender, input) = mpsc::sync_channel(1);
-        std::thread::spawn(move || {
-            for line in io::stdin().lock().lines() {
-                if sender.send(line).is_err() {
+
+        pub(super) fn control(mut self) -> StoreResult<()> {
+            let interrupted = Arc::new(AtomicBool::new(false));
+            for sig in [signal_hook::consts::SIGINT, signal_hook::consts::SIGTERM] {
+                signal_hook::flag::register(sig, Arc::clone(&interrupted))?;
+            }
+            let mut out = io::stdout().lock();
+            writeln!(
+                out,
+                "Playing surah {} — {} ({})\n{}",
+                self.surah, self.reciter, self.source, self.attribution
+            )?;
+            let offset = self.position.as_millis();
+            if offset != 0 {
+                writeln!(out, "Resumed at {offset} ms")?;
+            }
+            writeln!(out, "Commands: pause, resume, seek MS, position, quit")?;
+            out.flush()?;
+            let (sender, input) = mpsc::sync_channel(1);
+            std::thread::spawn(move || {
+                for line in io::stdin().lock().lines() {
+                    if sender.send(line).is_err() {
+                        break;
+                    }
+                }
+            });
+            let mut closed = false;
+            let poll = Duration::from_millis(150);
+            loop {
+                if self.finished()? {
+                    return Ok(());
+                }
+                if interrupted.load(Ordering::Relaxed) {
                     break;
                 }
-            }
-        });
-        let mut paused = false;
-        let mut closed = false;
-        let poll = Duration::from_millis(150);
-        loop {
-            if session.finished()? {
-                if let Some(p) = &progress {
-                    p.save(Duration::ZERO)?;
-                }
-                return Ok(());
-            }
-            if interrupted.load(Ordering::Relaxed) {
-                break;
-            }
-            if closed {
-                std::thread::sleep(poll);
-                continue;
-            }
-            let line = match input.recv_timeout(poll) {
-                Ok(line) => line?,
-                Err(RecvTimeoutError::Timeout) => continue,
-                Err(RecvTimeoutError::Disconnected) if paused => break,
-                Err(RecvTimeoutError::Disconnected) => {
-                    closed = true;
+                if closed {
+                    std::thread::sleep(poll);
                     continue;
                 }
-            };
-            let words: Vec<_> = line.split_whitespace().collect();
-            match words.as_slice() {
-                ["quit"] => break,
-                ["pause"] | ["resume"] => {
-                    paused = words[0] == "pause";
-                    session.set_paused(paused)?;
-                    if paused {
-                        checkpoint(&mut session, &progress)?;
-                    }
-                    writeln!(out, "{}", if paused { "Paused" } else { "Playing" })?;
-                }
-                ["seek", ms] => {
-                    let Ok(offset) = ms.parse() else {
-                        eprintln!("Enter seek followed by a position in milliseconds.");
-                        continue;
-                    };
-                    session.seek(Duration::from_millis(offset))?;
-                    if session.finished()? {
+                let line = match input.recv_timeout(poll) {
+                    Ok(line) => line?,
+                    Err(RecvTimeoutError::Timeout) => continue,
+                    Err(RecvTimeoutError::Disconnected) if self.paused => break,
+                    Err(RecvTimeoutError::Disconnected) => {
+                        closed = true;
                         continue;
                     }
-                    let position = session.position()?;
-                    if let Some(p) = &progress {
-                        p.save(position)?;
+                };
+                let words: Vec<_> = line.split_whitespace().collect();
+                match words.as_slice() {
+                    ["quit"] => break,
+                    ["pause"] | ["resume"] => {
+                        self.pause(words[0] == "pause")?;
+                        writeln!(out, "{}", if self.paused { "Paused" } else { "Playing" })?;
                     }
-                    writeln!(out, "Position: {} ms", position.as_millis())?;
+                    ["seek", ms] => {
+                        let Ok(offset) = ms.parse() else {
+                            eprintln!("Enter seek followed by a position in milliseconds.");
+                            continue;
+                        };
+                        self.session.seek(Duration::from_millis(offset))?;
+                        if self.poll()? {
+                            continue;
+                        }
+                        self.save()?;
+                        writeln!(out, "Position: {} ms", self.position.as_millis())?;
+                    }
+                    ["position"] => {
+                        writeln!(out, "Position: {} ms", self.session.position()?.as_millis())?
+                    }
+                    [] => continue,
+                    _ => {
+                        eprintln!(
+                            "Unknown command. Enter pause, resume, seek MS, position, or quit."
+                        );
+                    }
                 }
-                ["position"] => writeln!(out, "Position: {} ms", session.position()?.as_millis())?,
-                [] => continue,
-                _ => {
-                    eprintln!("Unknown command. Enter pause, resume, seek MS, position, or quit.");
-                }
+                out.flush()?;
             }
-            out.flush()?;
+            self.checkpoint()
         }
-        checkpoint(&mut session, &progress)
     }
 }

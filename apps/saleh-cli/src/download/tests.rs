@@ -119,13 +119,13 @@ fn resumes_an_interrupted_body_and_retains_both_complete_revisions() {
     let dir = tempdir().unwrap();
     let mut db = AudioLibrary::open(dir.path()).unwrap();
     record.sha256 = Some(format!("{:x}", Sha256::digest(&a)));
-    assert!(install(&mut db, dir.path(), &agent, &record).is_err());
+    assert!(install(&mut db, dir.path(), &agent, &record, &mut |_, _| {}).is_err());
     assert_eq!(fs::read(dir.path().join("audio.part")).unwrap(), a[..split]);
     assert_eq!(db.list().unwrap(), b"No downloaded recordings.\n");
     let mut db = AudioLibrary::open(dir.path()).unwrap();
-    let (a_id, a_sha) = install(&mut db, dir.path(), &agent, &record).unwrap();
+    let (a_id, a_sha) = install(&mut db, dir.path(), &agent, &record, &mut |_, _| {}).unwrap();
     record.sha256 = None;
-    let (b_id, b_sha) = install(&mut db, dir.path(), &agent, &record).unwrap();
+    let (b_id, b_sha) = install(&mut db, dir.path(), &agent, &record, &mut |_, _| {}).unwrap();
     assert_ne!(a_id, b_id);
     assert_eq!(fs::read(db.asset(&a_sha)).unwrap(), a);
     assert_eq!(fs::read(db.asset(&b_sha)).unwrap(), b);
@@ -168,7 +168,9 @@ fn ignores_old_partial_on_full_response_and_rejects_a_wrong_range_or_digest() {
     let (mut record, agent, worker) = server(responses);
     let dir = tempdir().unwrap();
     let mut db = AudioLibrary::open(dir.path()).unwrap();
-    let run = |db: &mut AudioLibrary, record: &Recording| install(db, dir.path(), &agent, record);
+    let run = |db: &mut AudioLibrary, record: &Recording| {
+        install(db, dir.path(), &agent, record, &mut |_, _| {})
+    };
     assert!(run(&mut db, &record).is_err());
     assert!(
         run(&mut db, &record)

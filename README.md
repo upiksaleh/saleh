@@ -15,6 +15,10 @@ Run `saleh` in an interactive terminal to open the library. Use `saleh --lang id
 
 Use **Esc** to return and **q** to quit. To copy in source character order, use **y** in a terminal that accepts OSC 52 clipboard requests. If your terminal handles bidirectional layout and Arabic shaping, run `saleh --terminal-bidi` to use its renderer.
 
+Press **l** from the library or reader to open local recordings. Use **/** to search MP3Quran, then **Enter** to choose a reciter and a set. Select a surah and press **d** to download it or **Enter** to stream. A completed download is selected in the local list. Press **Enter** to play it and return to the open reader or library.
+
+During playback, **Space** pauses or resumes and **i** shows the recording credits from the reader or library. Open the same local recording after restarting with `saleh --offline` to resume its saved position. If the recording has changed, press **0** on the selected recording to start that revision from the beginning.
+
 ## Install an edition for offline reading
 
 Use `quran install` with a directory containing `manifest.json` and `verses.json`. The command validates the package, copies it into your profile, and makes it active for its kind of text.

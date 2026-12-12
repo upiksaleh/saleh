@@ -9,8 +9,10 @@ use crate::bookmarks::{Bookmark, Bookmarks, OpenedEdition};
 use crate::editions::{EditionSource, Installation, Library};
 use crate::profile::StoreResult;
 
-use super::messages::Messages;
+use super::listen::{self, Action, Browser};
+use super::messages::{Language, Messages};
 use super::render::{edition_details, source_details};
+use crate::playback::Playback;
 
 pub(super) enum Effect {
     None,
@@ -19,6 +21,10 @@ pub(super) enum Effect {
 }
 
 pub(super) struct App {
+    profile: PathBuf,
+    language: Language,
+    offline: bool,
+    playback: Option<Box<Playback>>,
     library: Library,
     bookmarks: Bookmarks,
     pages: Vec<Page>,
@@ -28,6 +34,7 @@ pub(super) struct App {
 
 pub(super) enum Page {
     Home(Home),
+    Listen(Browser),
     Editions(Editions),
     Bookmarks(BookmarkList),
     Reading(Box<Reading>),
@@ -194,14 +201,18 @@ impl Scroll {
 }
 
 impl App {
-    pub(super) fn new(profile: PathBuf, messages: Messages) -> StoreResult<Self> {
+    pub(super) fn new(profile: PathBuf, language: Language, offline: bool) -> StoreResult<Self> {
         let bookmarks = Bookmarks::new(&profile);
-        let library = Library::new(profile);
+        let library = Library::new(profile.clone());
         let home = Home::load(&library, None)?;
         Ok(Self {
             library,
             bookmarks,
-            messages,
+            messages: Messages::new(language),
+            profile,
+            language,
+            offline,
+            playback: None,
             pages: vec![Page::Home(home)],
             notice: None,
         })
@@ -224,6 +235,75 @@ impl App {
                 Effect::None
             }
         }
+    }
+
+    pub fn ticking(&self) -> bool {
+        self.playback.is_some() || matches!(self.pages.last(), Some(Page::Listen(b)) if b.busy())
+    }
+
+    pub fn stop(&mut self) -> StoreResult<()> {
+        listen::stop(&mut self.playback)
+    }
+
+    pub fn tick(&mut self) {
+        if let Some(player) = &mut self.playback {
+            match player.poll() {
+                Ok(true) => {
+                    self.playback = None;
+                    self.notice = Some(self.messages.text("audio-finished").into_owned());
+                }
+                Ok(false) => (),
+                Err(error) => {
+                    self.playback = None;
+                    self.notice = Some(error.to_string());
+                }
+            }
+        }
+        if let Some(Page::Listen(browser)) = self.pages.last_mut() {
+            match browser.poll(&self.messages) {
+                Ok(action) => self.listen_action(action),
+                Err(error) => self.pages.push(text_page("error", error.to_string())),
+            }
+        }
+    }
+
+    fn listen_action(&mut self, action: Action) {
+        match action {
+            Action::Stay => (),
+            Action::Close => {
+                self.pages.pop();
+            }
+            Action::Playing(player) => {
+                self.pages.pop();
+                if !player.resumable {
+                    self.notice = Some(self.messages.text("audio-no-revision").into_owned());
+                }
+                self.playback = Some(player);
+            }
+        }
+    }
+
+    pub fn player_status(&self) -> Option<(String, String)> {
+        let p = self.playback.as_ref()?;
+        let state = self.messages.text(if p.paused {
+            "audio-paused"
+        } else {
+            "audio-playing"
+        });
+        let source = self.messages.text(if p.streaming {
+            "audio-stream"
+        } else {
+            "audio-local"
+        });
+        let seconds = p.position.as_secs();
+        let mut status = format!("{state} {}:{:02}", seconds / 60, seconds % 60);
+        let editing = matches!(self.pages.last(), Some(Page::Reading(r)) if r.draft.is_some())
+            || matches!(self.pages.last(), Some(Page::Listen(b)) if b.editing());
+        if !editing {
+            status.push_str(" · ");
+            status.push_str(&self.messages.text("keys-player"));
+        }
+        Some((status, format!("{} · {source} · {}", p.reciter, p.source)))
     }
 
     fn apply_key(&mut self, key: KeyEvent) -> StoreResult<Effect> {
@@ -266,8 +346,50 @@ impl App {
                 return Ok(Effect::None);
             }
         }
+        let typing_query = matches!(self.pages.last(), Some(Page::Listen(b)) if b.editing());
+        if !typing_query {
+            match key.code {
+                KeyCode::Char('q') => return Ok(Effect::Quit),
+                KeyCode::Char(' ') => {
+                    if let Some(player) = &mut self.playback {
+                        player.pause(!player.paused)?;
+                    }
+                    return Ok(Effect::None);
+                }
+                _ => (),
+            }
+        }
+        if let Some(Page::Listen(browser)) = self.pages.last_mut() {
+            let action = browser.key(key.code, &self.messages, &mut self.playback)?;
+            self.listen_action(action);
+            return Ok(Effect::None);
+        }
+        if matches!(self.pages.last(), Some(Page::Reading(_) | Page::Home(_))) {
+            if key.code == KeyCode::Char('l') {
+                let preferred = match self.pages.last() {
+                    Some(Page::Reading(reading)) => Some(reading.surah),
+                    Some(Page::Home(home)) => home.selected(),
+                    _ => None,
+                };
+                self.pages.push(Page::Listen(Browser::new(
+                    &self.profile,
+                    self.language,
+                    self.offline,
+                    preferred,
+                )?));
+                return Ok(Effect::None);
+            }
+            if key.code == KeyCode::Char('i') {
+                if let Some(p) = &self.playback {
+                    self.pages.push(text_page(
+                        "audio-source",
+                        format!("{}\n{}\n{}", p.reciter, p.source, p.attribution),
+                    ));
+                    return Ok(Effect::None);
+                }
+            }
+        }
         match key.code {
-            KeyCode::Char('q') => return Ok(Effect::Quit),
             KeyCode::Esc if self.pages.len() == 1 => return Ok(Effect::Quit),
             KeyCode::Esc => {
                 self.pages.pop();
@@ -353,6 +475,7 @@ impl App {
                     None
                 }
             },
+            Page::Listen(_) => unreachable!("recording keys handled above"),
             Page::Text(text) => {
                 text.scroll.move_in_text(key.code);
                 None
@@ -431,7 +554,7 @@ fn first_index<T>(items: &[T]) -> Option<usize> {
     (!items.is_empty()).then_some(0)
 }
 
-fn move_cursor(cursor: &mut ListState, len: usize, key: KeyCode) {
+pub(super) fn move_cursor(cursor: &mut ListState, len: usize, key: KeyCode) {
     let Some(index) = cursor.selected() else {
         return;
     };

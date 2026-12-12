@@ -15,7 +15,7 @@ use crate::bookmarks::Bookmarks;
 use crate::editions::Library;
 
 use super::app::{App, Effect};
-use super::messages::{Language, Messages};
+use super::messages::Language;
 use super::render;
 use super::text::VerseLayout;
 
@@ -44,7 +44,7 @@ fn screen(terminal: &mut Terminal<TestBackend>, app: &mut App, layout: &VerseLay
 fn empty_library_explains_installation_in_indonesian_at_narrow_width() {
     let temp = tempdir().unwrap();
     let profile = temp.path().join("profile");
-    let mut app = App::new(profile.clone(), Messages::new(Language::Id)).unwrap();
+    let mut app = App::new(profile.clone(), Language::Id, false).unwrap();
     let mut terminal = Terminal::new(TestBackend::new(32, 12)).unwrap();
     let layout = VerseLayout::new(false);
 
@@ -60,6 +60,35 @@ fn empty_library_explains_installation_in_indonesian_at_narrow_width() {
 }
 
 #[test]
+fn finds_the_reciter_prompt_and_blocks_catalog_access_offline() {
+    let temp = tempdir().unwrap();
+    let profile = temp.path().join("profile");
+    let mut terminal = Terminal::new(TestBackend::new(42, 12)).unwrap();
+    let layout = VerseLayout::new(false);
+    let mut app = App::new(profile.clone(), Language::Id, false).unwrap();
+    press(&mut app, KeyCode::Char('l'));
+    assert!(screen(&mut terminal, &mut app, &layout).contains("Belum ada rekaman lokal."));
+    press(&mut app, KeyCode::Char('/'));
+    for c in "qari contoh".chars() {
+        assert!(matches!(press(&mut app, KeyCode::Char(c)), Effect::None));
+    }
+    assert!(screen(&mut terminal, &mut app, &layout).contains("qari contoh"));
+    press(&mut app, KeyCode::Esc);
+    assert!(screen(&mut terminal, &mut app, &layout).contains("Rekaman lokal"));
+
+    let mut app = App::new(profile.clone(), Language::Id, true).unwrap();
+    press(&mut app, KeyCode::Char('l'));
+    press(&mut app, KeyCode::Char('/'));
+    let output = screen(&mut terminal, &mut app, &layout);
+    assert!(
+        output.contains("Tindakan gagal") && output.contains("--offline"),
+        "{output}"
+    );
+    assert!(!app.ticking());
+    assert!(!profile.exists());
+}
+
+#[test]
 fn changes_translation_without_moving_the_ayah_and_reopens_the_bookmarked_editions() {
     let temp = tempdir().unwrap();
     let library = Library::new(temp.path().to_owned());
@@ -67,7 +96,7 @@ fn changes_translation_without_moving_the_ayah_and_reopens_the_bookmarked_editio
     for name in ["edition", "translation-b", "translation-a"] {
         library.install(&fixtures.join(name)).unwrap();
     }
-    let mut app = App::new(temp.path().to_owned(), Messages::new(Language::En)).unwrap();
+    let mut app = App::new(temp.path().to_owned(), Language::En, false).unwrap();
     let mut terminal = Terminal::new(TestBackend::new(82, 20)).unwrap();
     let layout = VerseLayout::new(false);
 

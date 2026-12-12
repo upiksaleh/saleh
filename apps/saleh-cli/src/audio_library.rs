@@ -1,5 +1,4 @@
 use std::fmt::Write;
-#[cfg(unix)]
 use std::fs;
 use std::fs::File;
 use std::io::{self, Seek};
@@ -51,6 +50,27 @@ impl Manifest {
         Ok(())
     }
 }
+
+pub(crate) struct RecordingEntry {
+    pub installation: Option<i64>,
+    pub surah: SurahId,
+    pub reciter: String,
+    pub code: String,
+    pub digest: String,
+    pub active: bool,
+    pub available: bool,
+}
+
+#[derive(Debug)]
+pub(crate) struct RevisionChanged;
+
+impl std::fmt::Display for RevisionChanged {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Recording revision changed. Use --from-start to play this revision from the beginning.")
+    }
+}
+
+impl std::error::Error for RevisionChanged {}
 
 pub(crate) struct AudioLibrary {
     pub root: PathBuf,
@@ -142,15 +162,84 @@ impl AudioLibrary {
             params![surah.number(),code,url,etag],|r|r.get(0)).optional()?)
     }
 
+    fn downloads(&self) -> StoreResult<Vec<RecordingEntry>> {
+        let mut query = self.db.prepare(
+            "SELECT id,surah,code,digest,active,manifest FROM installations ORDER BY surah,id",
+        )?;
+        let mut rows = query.query([])?;
+        let mut entries = Vec::new();
+        while let Some(row) = rows.next()? {
+            let digest: String = row.get(3)?;
+            let manifest: Manifest = serde_json::from_str(&row.get::<_, String>(5)?)?;
+            entries.push(RecordingEntry {
+                installation: Some(row.get(0)?),
+                surah: SurahId::try_from(row.get::<_, u16>(1)?)?,
+                reciter: manifest.reciter,
+                code: row.get(2)?,
+                available: self.asset(&digest).is_file(),
+                active: row.get(4)?,
+                digest,
+            });
+        }
+        Ok(entries)
+    }
+
+    pub fn local_entries(profile: &Path) -> StoreResult<Vec<RecordingEntry>> {
+        let mut entries = if profile.join("recordings.sqlite3").try_exists()? {
+            Self::open(profile)?.downloads()?
+        } else {
+            Vec::new()
+        };
+        let root = profile.join("recordings");
+        if root.try_exists()? {
+            for item in fs::read_dir(&root)? {
+                let dir = item?.path();
+                let Some(surah) = dir
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .and_then(|s| s.parse::<u16>().ok())
+                    .and_then(|n| SurahId::try_from(n).ok())
+                else {
+                    continue;
+                };
+                if dir != root.join(surah.to_string())
+                    || entries.iter().any(|r| r.surah == surah && r.active)
+                {
+                    continue;
+                }
+                let manifest = dir.join("manifest.json");
+                if !manifest.is_file() {
+                    continue;
+                }
+                let record = fs::read(manifest)
+                    .ok()
+                    .and_then(|bytes| serde_json::from_slice::<Manifest>(&bytes).ok())
+                    .filter(|r| r.validate(surah).is_ok());
+                let available = record
+                    .as_ref()
+                    .is_some_and(|r| dir.join(format!("audio.{}", r.format)).is_file());
+                let (reciter, code, digest) = record
+                    .map(|r| (r.reciter, r.id, r.sha256))
+                    .unwrap_or_default();
+                entries.push(RecordingEntry {
+                    installation: None,
+                    surah,
+                    reciter,
+                    code,
+                    digest,
+                    active: true,
+                    available,
+                });
+            }
+        }
+        entries.sort_by_key(|r| (r.surah, r.installation));
+        Ok(entries)
+    }
+
     pub fn list(&self) -> StoreResult<Vec<u8>> {
         let mut list = String::new();
-        let mut stmt = self
-            .db
-            .prepare("SELECT id,surah,code,digest,active FROM installations ORDER BY surah,id")?;
-        let mut rows = stmt.query([])?;
-        while let Some(r) = rows.next()? {
-            let sha: String = r.get(3)?;
-            let state = match (r.get::<_, bool>(4)?, self.asset(&sha).is_file()) {
+        for r in self.downloads()? {
+            let state = match (r.active, r.available) {
                 (true, true) => "active",
                 (false, true) => "available",
                 (true, false) => "active, file missing",
@@ -158,10 +247,11 @@ impl AudioLibrary {
             };
             writeln!(
                 list,
-                "{}  surah {}  {}  SHA-256 {sha}  {state}",
-                r.get::<_, i64>(0)?,
-                r.get::<_, u8>(1)?,
-                r.get::<_, String>(2)?
+                "{}  surah {}  {}  SHA-256 {}  {state}",
+                r.installation.expect("download has an installation ID"),
+                r.surah,
+                r.code,
+                r.digest
             )?;
         }
         if list.is_empty() {
@@ -246,9 +336,9 @@ impl AudioLibrary {
             )
             .optional()?;
         match row {
-            Some((saved,ms)) if saved == digest => Ok(ms),
-            Some((_,ms)) if ms > 0 => Err("Recording revision changed. Use --from-start to play this revision from the beginning.".into()),
-            _ => Ok(0)
+            Some((saved, ms)) if saved == digest => Ok(ms),
+            Some((_, ms)) if ms > 0 => Err(RevisionChanged.into()),
+            _ => Ok(0),
         }
     }
 

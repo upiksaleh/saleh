@@ -14,6 +14,7 @@ use unicode_width::UnicodeWidthStr;
 use crate::editions::Installation;
 
 use super::app::{App, BookmarkList, Editions, Home, Page, Reading, Scroll};
+use super::listen::{Browser, Choices, Screen};
 use super::messages::Messages;
 use super::{surahs, text::VerseLayout};
 
@@ -29,6 +30,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, verse_layout: &VerseLayout)
         horizontal: u16::from(area.width >= 24),
         vertical: u16::from(area.height >= 18),
     });
+    let player = app.player_status();
     let (page, messages, notice) = app.view();
     let (title, hints): (_, &[&str]) = match page {
         Page::Home(_) => (
@@ -36,6 +38,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, verse_layout: &VerseLayout)
             &[
                 "keys-move",
                 "keys-open",
+                "keys-listen",
                 "keys-editions",
                 "keys-bookmarks",
                 "keys-refresh",
@@ -59,6 +62,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, verse_layout: &VerseLayout)
                 &["keys-confirm", "keys-cancel"]
             } else if reading.bookmark.is_some() {
                 &[
+                    "keys-listen",
                     "keys-scroll",
                     "keys-sources",
                     "keys-save-bookmark",
@@ -69,6 +73,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, verse_layout: &VerseLayout)
                 &[
                     "keys-ayah",
                     "keys-translation",
+                    "keys-listen",
                     "keys-scroll",
                     "keys-sources",
                     "keys-save-bookmark",
@@ -81,16 +86,62 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, verse_layout: &VerseLayout)
                 hints,
             )
         }
+        Page::Listen(browser) => {
+            let (title, keys): (_, &[&str]) = match browser.screen() {
+                Screen::Installed(_) if browser.offline => (
+                    "recordings",
+                    &["keys-audio-play", "keys-from-start", "keys-back"],
+                ),
+                Screen::Installed(_) => (
+                    "recordings",
+                    &[
+                        "keys-audio-search",
+                        "keys-audio-play",
+                        "keys-from-start",
+                        "keys-back",
+                    ],
+                ),
+                Screen::Search(_) => ("catalog-search", &["keys-search-submit", "keys-back"]),
+                Screen::Reciters(_) => ("reciters", &["keys-select", "keys-back"]),
+                Screen::Sets(_) => ("recitations", &["keys-select", "keys-back"]),
+                Screen::Surahs { .. } => (
+                    "surahs",
+                    &[
+                        "keys-audio-stream",
+                        "keys-audio-download",
+                        "keys-from-start",
+                        "keys-back",
+                    ],
+                ),
+            };
+            (
+                messages.text(title),
+                if browser.busy() { &["keys-quit"] } else { keys },
+            )
+        }
         Page::Text(text) => (messages.text(text.title), &["keys-scroll", "keys-back"]),
     };
-    let mut footer = help_lines(messages, hints, area.width);
+    let mut hints = hints.to_vec();
+    if player.is_some()
+        && (matches!(page, Page::Home(_)) || matches!(page, Page::Reading(r) if r.draft.is_none()))
+    {
+        hints.push("keys-audio-source");
+    }
+    let mut footer = help_lines(messages, &hints, area.width);
     footer.truncate(usize::from(area.height / 3));
     if let Some(notice) = notice.filter(|_| area.height >= 6) {
         footer.insert(0, Line::styled(notice, ACCENT));
     }
-    let [top, body, bottom] = Layout::vertical([
+    let mut bar = Vec::new();
+    if let Some((state, source)) = player {
+        bar.extend(verse_layout.lines(&state, area.width, false));
+        bar.extend(verse_layout.lines(&source, area.width, false));
+        bar.truncate(usize::from((area.height / 3).max(1)));
+    }
+    let [top, body, audio, bottom] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Min(1),
+        Constraint::Length(bar.len() as u16),
         Constraint::Length(footer.len() as u16),
     ])
     .areas(area);
@@ -102,6 +153,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, verse_layout: &VerseLayout)
         ]),
         top,
     );
+    frame.render_widget(Paragraph::new(bar).style(ACCENT), audio);
     frame.render_widget(Paragraph::new(footer), bottom);
 
     match page {
@@ -111,11 +163,99 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, verse_layout: &VerseLayout)
             draw_bookmarks(frame, body, bookmarks, messages, verse_layout)
         }
         Page::Reading(reading) => draw_reading(frame, body, reading, messages, verse_layout),
+        Page::Listen(browser) => draw_browser(frame, body, browser, messages, verse_layout),
         Page::Text(text) => {
             let area = panel(frame, body, "");
             let lines = verse_layout.lines(&text.body, area.width, false);
             draw_scrolled(frame, area, lines, &mut text.scroll);
         }
+    }
+}
+
+fn draw_browser(
+    frame: &mut Frame,
+    area: Rect,
+    browser: &mut Browser,
+    messages: &Messages,
+    layout: &VerseLayout,
+) {
+    let title = match browser.screen() {
+        Screen::Surahs { code, .. } => code.as_str(),
+        _ => "",
+    };
+    let area = panel(frame, area, title);
+    let status = browser
+        .status
+        .as_ref()
+        .map(|s| layout.lines(s, area.width, false))
+        .unwrap_or_default();
+    let [area, note] =
+        Layout::vertical([Constraint::Min(1), Constraint::Length(status.len() as u16)]).areas(area);
+    frame.render_widget(Paragraph::new(status).style(ACCENT), note);
+    let offline = browser.offline;
+    match browser.screen_mut() {
+        Screen::Installed(rows) if rows.rows.is_empty() => {
+            let mut text = messages.text("audio-empty").into_owned();
+            if offline {
+                text.push_str(&format!("\n{}", messages.text("audio-offline")));
+            }
+            frame.render_widget(Paragraph::new(layout.lines(&text, area.width, false)), area);
+        }
+        Screen::Installed(rows) => draw_choices(frame, area, rows, messages, layout, |r| {
+            let id = r
+                .installation
+                .map(|id| format!("#{id} "))
+                .unwrap_or_default();
+            let status = if !r.available {
+                format!(" · {}", messages.text("reinstall"))
+            } else if r.active {
+                format!(" · {}", messages.text("active"))
+            } else {
+                String::new()
+            };
+            format!(
+                "{id}{} {} · {} · {}{status}",
+                r.surah,
+                surahs::name(r.surah),
+                r.reciter,
+                r.code
+            )
+        }),
+        Screen::Search(query) => {
+            let mut lines = layout.lines(&messages.text("audio-search"), area.width, false);
+            lines.extend(layout.lines(&format!("{query}▏"), area.width, false));
+            frame.render_widget(Paragraph::new(lines), area);
+        }
+        Screen::Reciters(rows) => draw_choices(frame, area, rows, messages, layout, |r| {
+            format!("{} · {}", r.code, r.name)
+        }),
+        Screen::Sets(rows) => draw_choices(frame, area, rows, messages, layout, |r| {
+            format!("{} · {} · {}", r.code, r.style, r.riwayahs.join(", "))
+        }),
+        Screen::Surahs { choices, .. } => {
+            draw_choices(frame, area, choices, messages, layout, |id| {
+                format!("{:>3}   {}", id.number(), surahs::name(*id))
+            })
+        }
+    }
+}
+
+fn draw_choices<T>(
+    frame: &mut Frame,
+    area: Rect,
+    choices: &mut Choices<T>,
+    messages: &Messages,
+    layout: &VerseLayout,
+    label: impl Fn(&T) -> String,
+) {
+    if choices.rows.is_empty() {
+        frame.render_widget(Paragraph::new(messages.text("audio-no-matches")), area);
+    } else {
+        let items = choices
+            .rows
+            .iter()
+            .map(|r| ListItem::new(layout.lines(&label(r), area.width.saturating_sub(2), false)));
+        draw_list(frame, area, items, &mut choices.cursor);
     }
 }
 
