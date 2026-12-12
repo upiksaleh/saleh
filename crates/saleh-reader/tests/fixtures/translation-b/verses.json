@@ -1,9 +1,12 @@
-[
-  {"surah": 1, "ayah": 1, "text": "Contoh B ayat 1"},
-  {"surah": 1, "ayah": 2, "text": "Contoh B ayat 2"},
-  {"surah": 1, "ayah": 3, "text": "Contoh B ayat 3"},
-  {"surah": 1, "ayah": 4, "text": "Contoh B ayat 4"},
-  {"surah": 1, "ayah": 5, "text": "Contoh B ayat 5"},
-  {"surah": 1, "ayah": 6, "text": "Contoh B ayat 6"},
-  {"surah": 1, "ayah": 7, "text": "Contoh B ayat 7"}
-]
+{
+  "notice": "Synthetic edition B, created for software tests and freely redistributable.",
+  "verses": [
+    {"surah": 1, "ayah": 1, "text": "Contoh B ayat 1"},
+    {"surah": 1, "ayah": 2, "text": "Contoh B ayat 2"},
+    {"surah": 1, "ayah": 3, "text": "Contoh B ayat 3", "footnotes": "Example note.\nSecond line."},
+    {"surah": 1, "ayah": 4, "text": "Contoh B ayat 4"},
+    {"surah": 1, "ayah": 5, "text": "Contoh B ayat 5"},
+    {"surah": 1, "ayah": 6, "text": "Contoh B ayat 6"},
+    {"surah": 1, "ayah": 7, "text": "Contoh B ayat 7"}
+  ]
+}

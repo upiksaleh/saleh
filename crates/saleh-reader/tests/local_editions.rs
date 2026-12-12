@@ -111,13 +111,13 @@ fn rejects_unsupported_schema_before_opening_verses() {
     let directory = tempfile::tempdir().unwrap();
     fs::write(
         directory.path().join("manifest.json"),
-        r#"{"schema_version":2}"#,
+        r#"{"schema_version":99}"#,
     )
     .unwrap();
 
     assert!(matches!(
         Reader::open(directory.path()),
-        Err(ReaderError::UnsupportedSchema { version: 2 })
+        Err(ReaderError::UnsupportedSchema { version: 99 })
     ));
 }
 
@@ -160,6 +160,23 @@ fn rejects_duplicate_verse_addresses_even_with_a_matching_digest() {
             ayah: 2,
             found_ayah: 1,
             ..
+        })
+    ));
+}
+
+#[test]
+fn rejects_an_edition_when_the_payload_and_manifest_notices_differ() {
+    let source = fixture().with_file_name("translation-b");
+    let temp = tempfile::tempdir().unwrap();
+    let mut manifest: Value =
+        serde_json::from_slice(&fs::read(source.join("manifest.json")).unwrap()).unwrap();
+    manifest["attribution"]["notice"] = json!("A different notice.");
+    fs::copy(source.join("verses.json"), temp.path().join("verses.json")).unwrap();
+    fs::write(temp.path().join("manifest.json"), manifest.to_string()).unwrap();
+    assert!(matches!(
+        Reader::open_package(temp.path()),
+        Err(ReaderError::InvalidMetadata {
+            field: "payload.notice"
         })
     ));
 }

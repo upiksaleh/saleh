@@ -52,6 +52,7 @@ pub struct Edition {
 pub struct Verse {
     reference: VerseRef,
     text: String,
+    footnotes: Option<String>,
 }
 
 impl Verse {
@@ -61,6 +62,11 @@ impl Verse {
 
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    /// The source's footnotes for this verse, including their line breaks.
+    pub fn footnotes(&self) -> Option<&str> {
+        self.footnotes.as_deref()
     }
 }
 
@@ -149,7 +155,7 @@ impl Reader {
         let manifest_path = directory.join("manifest.json");
         let manifest_json = read_file(&manifest_path)?;
         let header: ManifestHeader = decode(&manifest_json, &manifest_path)?;
-        if header.schema_version != 1 {
+        if !matches!(header.schema_version, 1 | 2) {
             return Err(ReaderError::UnsupportedSchema {
                 version: header.schema_version,
             });
@@ -168,8 +174,24 @@ impl Reader {
         if format!("{:x}", Sha256::digest(&verses_json)) != manifest.verses_sha256 {
             return Err(ReaderError::DigestMismatch { path: verses_path });
         }
-        let verses = decode(&verses_json, &verses_path)?;
-        let surahs = load_surahs(verses, numbering, first_surah, last_surah)?;
+        let verses = if header.schema_version == 2 {
+            let payload: Document = decode(&verses_json, &verses_path)?;
+            if payload.notice != manifest.attribution.notice {
+                return Err(ReaderError::InvalidMetadata {
+                    field: "payload.notice",
+                });
+            }
+            payload.verses
+        } else {
+            let rows: Vec<VerseText> = decode(&verses_json, &verses_path)?;
+            rows.into_iter()
+                .map(|verse| VerseRow {
+                    verse,
+                    footnotes: None,
+                })
+                .collect()
+        };
+        let surahs = load_surahs(verses, kind, numbering, first_surah, last_surah)?;
         Ok(Self {
             kind,
             translator: manifest.translator,
@@ -315,7 +337,20 @@ impl Manifest {
 }
 
 #[derive(Deserialize)]
+struct Document {
+    notice: String,
+    verses: Vec<VerseRow>,
+}
+
+#[derive(Deserialize)]
 struct VerseRow {
+    #[serde(flatten)]
+    verse: VerseText,
+    footnotes: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct VerseText {
     surah: u16,
     ayah: u16,
     text: String,
@@ -323,6 +358,7 @@ struct VerseRow {
 
 fn load_surahs(
     rows: Vec<VerseRow>,
+    kind: EditionKind,
     numbering: VerseNumbering,
     first: SurahId,
     last: SurahId,
@@ -333,7 +369,10 @@ fn load_surahs(
         let surah = SurahId::try_from(u16::from(number))?;
         let mut verses = Vec::new();
         for ayah in 1..=numbering.verse_count(surah) {
-            let row = rows
+            let VerseRow {
+                verse: row,
+                footnotes,
+            } = rows
                 .next()
                 .ok_or(ReaderError::MissingVerse { surah, ayah })?;
             if (row.surah, row.ayah) != (u16::from(number), ayah) {
@@ -344,17 +383,23 @@ fn load_surahs(
                     found_ayah: row.ayah,
                 });
             }
-            if !valid_text(&row.text) {
+            if !valid_text(&row.text)
+                || footnotes.as_ref().is_some_and(|notes| {
+                    kind != EditionKind::Translation
+                        || notes.chars().any(|ch| ch.is_control() && ch != '\n')
+                })
+            {
                 return Err(ReaderError::InvalidText { surah, ayah });
             }
             verses.push(Verse {
                 reference: VerseRef::new(numbering, surah, ayah)?,
                 text: row.text,
+                footnotes,
             });
         }
         surahs.push(Surah { verses });
     }
-    if let Some(row) = rows.next() {
+    if let Some(VerseRow { verse: row, .. }) = rows.next() {
         return Err(ReaderError::ExtraVerse {
             surah: row.surah,
             ayah: row.ayah,

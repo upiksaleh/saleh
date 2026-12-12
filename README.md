@@ -21,6 +21,17 @@ During playback, **Space** pauses or resumes and **i** shows the recording credi
 
 ## Install an edition for offline reading
 
+From the checkout, prepare complete Tanzil Uthmani and Indonesian Ministry of Religious Affairs editions with Python 3 and an internet connection. Review the publisher terms and update instructions in the [edition guide](docs/editions.md).
+
+```sh
+cargo build --locked -p saleh-cli
+python3 tools/prepare_edition.py tanzil "$HOME/saleh-editions/uthmani-1.1"
+python3 tools/prepare_edition.py quranenc "$HOME/saleh-editions/indonesian-1.0.1"
+target/debug/saleh --offline quran install "$HOME/saleh-editions/uthmani-1.1"
+target/debug/saleh --offline quran install "$HOME/saleh-editions/indonesian-1.0.1"
+target/debug/saleh --offline quran read 1 --ayah 2
+```
+
 Use `quran install` with a directory containing `manifest.json` and `verses.json`. The command validates the package, copies it into your profile, and makes it active for its kind of text.
 
 ```sh
@@ -125,9 +136,10 @@ Saleh stores bookmarks in `bookmarks.sqlite3` in the profile. A bookmark records
 
 The [synthetic test edition](crates/saleh-reader/tests/fixtures/edition/) illustrates the format. Its placeholder text is for software tests only.
 
-- `manifest.json` uses `schema_version` `1`. It records `provider`, `id`, `revision`, `kind` (`arabic_text`), `language` (`ar`), `numbering` (`kufan`), inclusive `first_surah` and `last_surah` chapter numbers, and the lowercase `verses_sha256` digest for the exact bytes of `verses.json`.
+- `manifest.json` declares `schema_version` 1 or 2. It records `provider`, `id`, `revision`, `kind` (`arabic_text`), `language` (`ar`), `numbering` (`kufan`), inclusive `first_surah` and `last_surah` chapter numbers, and the lowercase `verses_sha256` digest for the exact bytes of `verses.json`.
 - `attribution` in the manifest contains `publisher`, `source_url`, `license_url`, and `notice`. Include the source's required credit and notice when preparing an edition.
-- `verses.json` contains an array of objects with `surah`, `ayah`, and `text`. Supply the complete surahs in the declared range and preserve source order and text.
+- In schema 1, `verses.json` contains an array of objects with `surah`, `ayah`, and `text`. Supply the complete surahs in the declared range and preserve source order and text.
+- Schema 2 stores an object in `verses.json` with the manifest’s exact `attribution.notice` in `notice` and the array in `verses`. A translation verse may include a `footnotes` string with the publisher’s line breaks. Read it with `Verse::footnotes()` in Rust or `verses[].translation_footnotes` in CLI JSON. Plain text and the interactive reader show it below the translation.
 - Translation packages use the same schema and integrity checks. Set `kind` to `translation`, set `language` to the translation language, and give the translator's credit in the top-level `translator` field. The translation must cover the requested surah and use matching verse numbering. In Rust, open the two directories with `Reader::open` and `Reader::open_translation`, then pass the Arabic verse's `reference()` to the translation reader's `verse` method.
 
 ## Development
@@ -135,6 +147,7 @@ The [synthetic test edition](crates/saleh-reader/tests/fixtures/edition/) illust
 Building the CLI requires a C toolchain for the bundled SQLite library. Unix playback tests use Python 3 for the substitute player. With mpv on PATH, run the local IPC test with `cargo test --locked -p saleh-cli --test playback -- --ignored`. To test discovery and streaming against the live API and mpv, run `cargo test --locked -p saleh-cli --test stream -- --ignored`.
 
 ```sh
+python3 -B -m unittest discover -s tools
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets
 cargo test --locked --workspace

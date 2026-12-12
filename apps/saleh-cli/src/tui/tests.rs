@@ -124,6 +124,11 @@ fn changes_translation_without_moving_the_ayah_and_reopens_the_bookmarked_editio
     let output = screen(&mut terminal, &mut app, &layout);
     assert!(output.contains("Ayah 2 / 7"), "{output}");
     assert!(output.contains("Contoh B ayat 2"), "{output}");
+    press(&mut app, KeyCode::Down);
+    let annotated = screen(&mut terminal, &mut app, &layout);
+    assert!(annotated.contains("Example note."), "{annotated}");
+    assert!(annotated.contains("Second line."), "{annotated}");
+    press(&mut app, KeyCode::Up);
     let (_, selected) = library.active_sources(true).unwrap();
     assert_eq!(
         selected

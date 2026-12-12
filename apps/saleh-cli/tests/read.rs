@@ -62,10 +62,14 @@ fn includes_the_selected_translation_for_each_requested_verse() {
         let expected: Vec<_> = ayahs
             .into_iter()
             .map(|ayah| {
-                json!({
+                let mut row = json!({
                     "ayah": ayah, "text": format!("نَصٌّ تَجْرِيبِيٌّ {ayah}"),
                     "translation": format!("Contoh B ayat {ayah}")
-                })
+                });
+                if ayah == 3 {
+                    row["translation_footnotes"] = json!("Example note.\nSecond line.");
+                }
+                row
             })
             .collect();
         assert_eq!(doc["verses"], json!(expected));
@@ -74,6 +78,13 @@ fn includes_the_selected_translation_for_each_requested_verse() {
     assert!(output.status.success());
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(text.starts_with("نَصٌّ تَجْرِيبِيٌّ 2\nContoh B ayat 2\n"));
+    let annotated = read(&fixture(), &["--translation", path, "--ayah", "3"]);
+    assert!(annotated.status.success());
+    assert!(
+        String::from_utf8(annotated.stdout)
+            .unwrap()
+            .contains("Contoh B ayat 3\nExample note.\nSecond line.\n")
+    );
     for credit in [
         "Saleh test data",
         "translation-b",

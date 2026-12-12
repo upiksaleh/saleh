@@ -453,6 +453,10 @@ fn draw_reading(
                 .map(|line| line.style(ACCENT)),
         );
         lines.extend(layout.lines(verse.text(), width, false));
+        if let Some(notes) = verse.footnotes() {
+            lines.push(Line::default());
+            lines.extend(layout.lines(notes, width, false));
+        }
     } else if let Some(message) = &reading.translation_error {
         lines.push(Line::default());
         lines.extend(layout.lines(message, width, false));

@@ -291,7 +291,7 @@ fn render_read(
             .map_err(|error| (1, format!("cannot read translation: {error}")))?;
         rows.push(ReadVerse {
             arabic: verse,
-            translation: translated.map(Verse::text),
+            translation: translated,
         });
     }
 
@@ -306,8 +306,12 @@ fn render_read(
             text.push_str(row.arabic.text());
             text.push('\n');
             if let Some(translated) = row.translation {
-                text.push_str(translated);
+                text.push_str(translated.text());
                 text.push('\n');
+                if let Some(notes) = translated.footnotes() {
+                    text.push_str(notes);
+                    text.push('\n');
+                }
             }
         }
         let attribution = &edition.attribution;
@@ -335,7 +339,7 @@ fn render_read(
 
 struct ReadVerse<'a> {
     arabic: &'a Verse,
-    translation: Option<&'a str>,
+    translation: Option<&'a Verse>,
 }
 
 fn render_json(
@@ -349,8 +353,11 @@ fn render_json(
         .map(|row| {
             let mut verse =
                 json!({ "ayah": row.arabic.reference().ayah(), "text": row.arabic.text() });
-            if let Some(text) = row.translation {
-                verse["translation"] = json!(text);
+            if let Some(translated) = row.translation {
+                verse["translation"] = json!(translated.text());
+                if let Some(notes) = translated.footnotes() {
+                    verse["translation_footnotes"] = json!(notes);
+                }
             }
             verse
         })
