@@ -1,13 +1,12 @@
 use ratatui::layout::Rect;
 
-use crate::tui::commands::CommandId;
 use crate::tui::hit::RowId;
 use crate::tui::palette::{Mode, Palette, Row};
 
 use super::{
-    Button, Ui, button_rows,
+    Ui,
     dialog::content_width,
-    layout::{above, below, bottom, top},
+    layout::{below, top},
     list::ListRow,
     text_view::width,
 };
@@ -26,23 +25,10 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, '_>, shell: Rect, palette: &mut Palette) 
         Mode::Commands => "palette-command-placeholder",
         Mode::Themes => "palette-theme-placeholder",
     });
-    let mut buttons = Vec::new();
-    if palette.selected().is_some() {
-        buttons
-            .push(Button::new(CommandId::OpenSelection, messages.text("action-select")).primary());
-    }
-    buttons.push(Button::new(CommandId::Back, messages.text("action-close")));
-    let footer = button_rows(cols, &buttons);
     let height = u16::try_from(palette.rows.rows.len()).unwrap_or(u16::MAX);
-    let area = ui.modal(
-        shell,
-        &title,
-        cols,
-        height.clamp(1, MAX_RESULTS) + footer + 1,
-        false,
-    );
+    let area = ui.modal(shell, &title, cols, height.clamp(1, MAX_RESULTS) + 1, false);
     ui.input(top(area, 1), &palette.query, &placeholder);
-    let body = above(below(area, 1), footer);
+    let body = below(area, 1);
     if palette.rows.rows.is_empty() {
         let empty = messages.text("palette-empty");
         ui.paragraph(
@@ -69,5 +55,4 @@ pub(super) fn draw(ui: &mut Ui<'_, '_, '_>, shell: Rect, palette: &mut Palette) 
             },
         );
     }
-    ui.buttons(bottom(area, footer), &buttons);
 }

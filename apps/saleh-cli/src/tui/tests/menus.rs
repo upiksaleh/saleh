@@ -190,11 +190,19 @@ fn menu_popups_stay_usable_at_minimum_size_and_across_resize() {
     terminal.backend_mut().resize(28, 12);
     press(&mut app, KeyCode::Left);
     let output = screen(&mut terminal, &mut app, &layout);
+    // At 28 columns the bar keeps one row and scrolls to the active category.
+    assert!(
+        !output.lines().nth(1).unwrap().contains("Saleh"),
+        "{output}"
+    );
+    let mut seen = String::new();
+    for _ in 0..6 {
+        press(&mut app, KeyCode::Right);
+        let output = screen(&mut terminal, &mut app, &layout);
+        seen.push_str(output.lines().next().unwrap());
+    }
     for category in ["Saleh", "Lihat", "Baca", "Putar", "Tampilan", "Bantuan"] {
-        assert!(
-            output.lines().take(2).any(|line| line.contains(category)),
-            "{output}"
-        );
+        assert!(seen.contains(category), "{seen}");
     }
     press(&mut app, KeyCode::End);
     let output = screen(&mut terminal, &mut app, &layout);
@@ -209,7 +217,7 @@ fn menu_popups_stay_usable_at_minimum_size_and_across_resize() {
     terminal.backend_mut().resize(28, 12);
     let output = screen(&mut terminal, &mut app, &layout);
     assert!(
-        output.contains("Tampilan") && output.contains("Detail"),
+        output.lines().next().unwrap().contains("Lihat") && output.contains("Detail"),
         "{output}"
     );
     press(&mut app, KeyCode::Esc);

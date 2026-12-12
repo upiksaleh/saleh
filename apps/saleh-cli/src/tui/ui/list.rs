@@ -215,6 +215,13 @@ impl Ui<'_, '_, '_> {
         if count <= height || area.height < 2 || area.width < 2 {
             return;
         }
+        // Inside a modal the bar runs on the frame's right edge instead of beside it.
+        let area = match self.modal {
+            Some(frame) if area.right() + 2 == frame.right() => {
+                Rect::new(frame.right() - 1, area.y, 1, area.height)
+            }
+            _ => area,
+        };
         let mut state = ScrollbarState::new(count.saturating_sub(height) + 1)
             .position(first)
             .viewport_content_length(height);

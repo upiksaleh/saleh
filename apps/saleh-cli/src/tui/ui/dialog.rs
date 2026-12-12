@@ -137,6 +137,7 @@ impl Ui<'_, '_, '_> {
             .style(self.styles.raised);
         let inner = block.inner(area);
         self.frame.render_widget(block, area);
+        self.modal = Some(area);
         inset_x(inner, 1)
     }
 }
@@ -196,9 +197,8 @@ pub(in crate::tui) fn draw(
                 };
                 buttons.push(recovery.primary());
             }
-            buttons.push(Button::new(CommandId::Back, m.text("action-close")));
-            if is_help {
-                buttons.push(Button::with_title(CommandId::Quit, m));
+            if !is_help {
+                buttons.push(Button::new(CommandId::Back, m.text("action-close")));
             }
             let max_cols = if is_help {
                 HELP_MAX_COLS
@@ -214,17 +214,25 @@ pub(in crate::tui) fn draw(
                     .max(button_columns(&buttons)),
             );
             let height = button_rows(cols, &buttons);
+            // Help rows are a table: cut long titles instead of wrapping them under the keys.
+            let body = if is_help {
+                let cut = |line| shorten(line, cols.saturating_sub(2));
+                text.body.lines().map(cut).collect::<Vec<_>>().join("\n")
+            } else {
+                text.body.clone()
+            };
             let lines: Vec<_> = ui
                 .layout
-                .anchored_lines(&text.body, cols.saturating_sub(2), false)
+                .anchored_lines(&body, cols.saturating_sub(2), false)
                 .into_iter()
                 .map(|(offset, line)| ((0, offset), line))
                 .collect();
+            let footer = if buttons.is_empty() { 0 } else { height + 1 };
             let rows = u16::try_from(lines.len())
                 .unwrap_or(u16::MAX)
-                .saturating_add(height + 1);
+                .saturating_add(footer);
             let area = ui.modal(shell, &title, cols, rows, text.title == "error");
-            let content = above(area, height + 1);
+            let content = above(area, footer);
             ui.panel_title(content, "", Focus::Text, true);
             ui.scrolled(after(content, 1), lines, &mut text.scroll);
             ui.buttons(bottom(area, height), &buttons);
