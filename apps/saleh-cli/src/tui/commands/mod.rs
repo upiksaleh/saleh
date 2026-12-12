@@ -1,9 +1,10 @@
 mod context;
-mod keymap;
+pub(super) mod keymap;
 mod registry;
 
 #[cfg(test)]
 mod tests;
 
 pub(super) use context::{CommandContext, ListenContext, ListenPanel};
+pub(super) use keymap::Keymap;
 pub(super) use registry::{CommandId, Handler};

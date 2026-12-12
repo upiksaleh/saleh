@@ -98,6 +98,92 @@ impl CommandContext {
         COMMANDS.iter().filter(|command| command.is_active(self))
     }
 
+    pub(super) fn check_all<E>(mut check: impl FnMut(&Self) -> Result<(), E>) -> Result<(), E> {
+        let mut screens = vec![Screen::Library {
+            filterable: false,
+            selected: false,
+        }];
+        for selected in [false, true] {
+            screens.extend([
+                Screen::Library {
+                    filterable: true,
+                    selected,
+                },
+                Screen::Reader { free: selected },
+                Screen::Saved { selected },
+            ]);
+            for panel in [
+                ListenPanel::Local,
+                ListenPanel::Search,
+                ListenPanel::Catalog,
+                ListenPanel::CatalogSurahs,
+            ] {
+                screens.extend([false, true].map(|busy| {
+                    Screen::Listen(ListenContext {
+                        panel,
+                        selected,
+                        busy,
+                    })
+                }));
+            }
+        }
+        let overlays = [
+            None,
+            Some(Overlay::Menu),
+            Some(Overlay::ReaderActions),
+            Some(Overlay::Editions {
+                selected: false,
+                details: false,
+            }),
+            Some(Overlay::Editions {
+                selected: true,
+                details: false,
+            }),
+            Some(Overlay::Editions {
+                selected: true,
+                details: true,
+            }),
+            Some(Overlay::Ayahs),
+            Some(Overlay::Text { recovery: None }),
+            Some(Overlay::Text {
+                recovery: Some(CommandId::Restart),
+            }),
+            Some(Overlay::Text {
+                recovery: Some(CommandId::Download),
+            }),
+            Some(Overlay::Input),
+            Some(Overlay::Player),
+        ];
+        let focuses = [
+            None,
+            Some(Focus::List),
+            Some(Focus::Text),
+            Some(Focus::Input),
+            Some(Focus::Seek),
+            Some(Focus::Button(CommandId::Back)),
+        ];
+
+        for screen in screens {
+            for overlay in overlays {
+                for focus in focuses {
+                    for (playing, seekable) in [(false, false), (true, false), (true, true)] {
+                        for supported in [false, true] {
+                            check(&Self {
+                                screen,
+                                overlay,
+                                focus,
+                                playing,
+                                seekable,
+                                supported,
+                            })?;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn page(&self) -> bool {
         self.overlay.is_none()
     }

@@ -12,6 +12,7 @@ use crate::editions::Library;
 use crate::playback::{Playback, SeekInfo};
 use crate::profile::StoreResult;
 
+use super::commands::Keymap;
 use super::hit::{Focus, FrameMap, Layer, Pointer};
 use super::messages::{Language, Messages};
 use super::player::PlayerView;
@@ -49,6 +50,7 @@ pub(super) struct App {
     dialogs: Vec<Layer<Dialog>>,
     download: Option<BackgroundDownload>,
     messages: Messages,
+    keymap: Keymap,
     notice: Option<String>,
     playback: Option<Box<Playback>>,
     session: u64,
@@ -62,6 +64,10 @@ impl App {
         let bookmarks = Bookmarks::new(&profile);
         let library = Library::new(profile.clone());
         let home = Home::load(&library)?;
+        let (keymap, warning) = Keymap::load(&profile);
+        if let Some(warning) = warning {
+            eprintln!("{warning}");
+        }
         Ok(Self {
             profile,
             language,
@@ -72,6 +78,7 @@ impl App {
             dialogs: Vec::new(),
             download: None,
             messages: Messages::new(language),
+            keymap,
             notice: None,
             playback: None,
             session: 0,
@@ -79,6 +86,10 @@ impl App {
             map: FrameMap::default(),
             pointer: Pointer::default(),
         })
+    }
+
+    pub(super) fn keymap(&self) -> &Keymap {
+        &self.keymap
     }
 
     fn current(&self) -> &Layer<Page> {

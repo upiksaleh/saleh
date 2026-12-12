@@ -154,7 +154,9 @@ impl App {
     }
 
     pub(in crate::tui) fn help(&mut self) {
-        if self.busy() {
+        if matches!(self.dialogs.last().map(|dialog| &dialog.content),
+            Some(Dialog::Text(text)) if text.title == "help")
+        {
             return;
         }
         let key = match &self.current().content {

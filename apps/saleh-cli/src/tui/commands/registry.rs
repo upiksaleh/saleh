@@ -21,7 +21,8 @@ pub(in crate::tui) enum Category {
 
 pub(in crate::tui) struct Binding {
     pub key: KeyEvent,
-    when: fn(&CommandContext) -> bool,
+    pub(super) when: fn(&CommandContext) -> bool,
+    pub(super) fallback: bool,
 }
 
 impl Binding {
@@ -29,19 +30,26 @@ impl Binding {
         self.when = when;
         self
     }
-}
 
-const fn plain(code: KeyCode) -> Binding {
-    Binding {
-        key: KeyEvent::new(code, KeyModifiers::NONE),
-        when: |_| true,
+    const fn fallback(mut self) -> Self {
+        self.fallback = true;
+        self
     }
 }
 
+const fn plain(code: KeyCode) -> Binding {
+    modified(code, KeyModifiers::NONE)
+}
+
 const fn control(code: KeyCode) -> Binding {
+    modified(code, KeyModifiers::CONTROL)
+}
+
+const fn modified(code: KeyCode, modifiers: KeyModifiers) -> Binding {
     Binding {
-        key: KeyEvent::new(code, KeyModifiers::CONTROL),
+        key: KeyEvent::new(code, modifiers),
         when: |_| true,
+        fallback: false,
     }
 }
 
@@ -73,21 +81,6 @@ impl Command {
 
     pub fn is_active(&self, context: &CommandContext) -> bool {
         (context.supported || self.id == CommandId::Quit) && (self.when)(context)
-    }
-
-    pub(super) fn keys_in<'a>(
-        &'a self,
-        context: &'a CommandContext,
-    ) -> impl Iterator<Item = KeyEvent> + 'a {
-        self.default_keys
-            .iter()
-            .filter(|binding| (binding.when)(context))
-            .filter(|binding| {
-                !context.typing()
-                    || !matches!(binding.key.code, KeyCode::Char(_))
-                    || !binding.key.modifiers.is_empty()
-            })
-            .map(|binding| binding.key)
     }
 }
 
@@ -138,6 +131,18 @@ commands! {
 
     Back: "app.back", "action-back", Saleh, 0;
     |_| true; &[plain(Esc)]; Command(App::back),
+
+    QuickOpen: "app.quick-open", "command-quick-open", Saleh, 10;
+    CommandContext::filter; &[control(Char('p'))];
+    Command(effect!(app => app.filter_library())),
+
+    CommandPalette: "app.command-palette", "command-palette", Saleh, 25;
+    |_| true;
+    &[
+        plain(Char(':')).fallback(),
+        plain(F(1)).fallback(),
+        modified(Char('p'), KeyModifiers::CONTROL.union(KeyModifiers::SHIFT)),
+    ]; Command(effect!(app => app.help())),
 
     Menu: "app.menu", "menu", Saleh, 70;
     |context| context.page() && !context.busy(); &[];

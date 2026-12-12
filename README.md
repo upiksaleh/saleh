@@ -23,6 +23,20 @@ During playback, **Space** pauses or resumes and **p** opens the controls. Click
 
 Open the same local recording after restarting with `saleh --offline` to resume its saved position. If the recording has changed, choose **From start** or press **0** on the selected recording to play the new revision from the beginning.
 
+### Keyboard shortcuts
+
+Press **Ctrl+P** in the library to find a surah. **F1** and **:** open the shortcut reference. **Ctrl+Shift+P** opens the same reference on terminals that support the kitty keyboard protocol. While typing in a field, **:** inserts a colon and **F1** still opens the reference.
+
+To change shortcuts, create `keys.toml` in the profile directory reported by `saleh doctor`. Quote each command ID and give it one shortcut or an array of shortcuts. A setting replaces the command's default keys. An empty array clears the command's keys, while **F1** and **:** stay available for `app.command-palette`.
+
+```toml
+"app.quick-open" = ["Ctrl+P", "F2"]
+"library.refresh" = "Ctrl+R"
+"reader.mark" = "B"
+```
+
+Use characters or named keys such as `Space`, `Esc`, `Enter`, `Tab`, `PgUp`, `PgDn`, and `F1`, with modifiers such as `Ctrl+`, `Alt+`, and `Shift+`. If two commands use the same shortcut in an active context, Saleh reports both command IDs and starts with the defaults.
+
 ### Themes
 
 Saleh Malam (`saleh-night`) is the default. Run `saleh --theme mushaf` to try Mushaf, or choose `saleh-day`, `high-contrast`, `terminal`, or `monochrome`. Saleh adapts to the terminal's color support. Set `NO_COLOR=1` to use monochrome with any theme.

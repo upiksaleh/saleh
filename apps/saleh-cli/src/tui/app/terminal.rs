@@ -9,10 +9,15 @@ use std::time::{Duration, Instant};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use crossterm::{
     cursor::{Hide, Show},
-    event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind, MouseEventKind},
+    event::{
+        self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind,
+        KeyboardEnhancementFlags, MouseEventKind, PopKeyboardEnhancementFlags,
+        PushKeyboardEnhancementFlags,
+    },
     execute,
     terminal::{
         EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode, size,
+        supports_keyboard_enhancement,
     },
 };
 use ratatui::{Terminal, backend::CrosstermBackend};
@@ -72,8 +77,20 @@ fn run_terminal(
     interrupted: &AtomicBool,
 ) -> StoreResult<()> {
     enable_raw_mode()?;
-    let _restore = RestoreTerminal { mouse };
+    let mut restore = RestoreTerminal {
+        mouse,
+        keyboard_enhancement: false,
+    };
     execute!(io::stdout(), EnterAlternateScreen, Hide)?;
+    if supports_keyboard_enhancement().unwrap_or(false) {
+        restore.keyboard_enhancement = true;
+        execute!(
+            io::stdout(),
+            PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
+        )?;
+    }
+    app.keymap
+        .set_keyboard_enhancement(restore.keyboard_enhancement);
     if mouse {
         execute!(io::stdout(), EnableMouseCapture)?;
     }
@@ -128,14 +145,18 @@ fn run_terminal(
 
 struct RestoreTerminal {
     mouse: bool,
+    keyboard_enhancement: bool,
 }
 
 impl Drop for RestoreTerminal {
     fn drop(&mut self) {
-        let _ = disable_raw_mode();
+        if self.keyboard_enhancement {
+            let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
+        }
         if self.mouse {
             let _ = execute!(io::stdout(), DisableMouseCapture);
         }
         let _ = execute!(io::stdout(), LeaveAlternateScreen, Show);
+        let _ = disable_raw_mode();
     }
 }

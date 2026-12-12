@@ -93,11 +93,8 @@ impl App {
 
     pub(in crate::tui) fn on_key(&mut self, key: KeyEvent) -> Effect {
         let context = self.command_context();
-        let command = context.command_for_key(key);
-        if key
-            .modifiers
-            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER)
-        {
+        let command = self.keymap().command_for_key(&context, key);
+        if !(key.modifiers - KeyModifiers::SHIFT).is_empty() {
             return command.map_or(Effect::None, |id| self.dispatch(id));
         }
         let was_dragging = self.pointer.dragging();

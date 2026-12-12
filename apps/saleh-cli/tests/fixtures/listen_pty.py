@@ -83,7 +83,8 @@ class Screen:
 
 
 class Terminal:
-    def __init__(self, binary, env, *, offline=True, language="en", mouse=True, size=(100, 25), runner=()):
+    def __init__(self, binary, env, *, offline=True, language="en", mouse=True, size=(100, 25),
+                 runner=(), keyboard_enhancement=False):
         self.master, self.slave = pty.openpty()
         self.before = termios.tcgetattr(self.slave)
         self.screen = Screen(*size)
@@ -97,7 +98,10 @@ class Terminal:
             env = dict(env, SALEH_TEST_CLI_ARGS=json.dumps(args))
             args = runner
         self.mouse = mouse
-        self.process = subprocess.Popen([binary, *args], stdin=self.slave, stdout=self.slave, stderr=self.slave, env=env)
+        self.keyboard_enhancement = keyboard_enhancement
+        self.keyboard_queried = False
+        self.process = subprocess.Popen([binary, *args], stdin=self.slave, stdout=self.slave,
+                                        stderr=self.slave, env=env, start_new_session=True)
         self.trace = bytearray()
         self.timeout = 8
 
@@ -126,6 +130,10 @@ class Terminal:
         if select.select([self.master], [], [], timeout)[0]:
             data = os.read(self.master, 65536)
             self.trace.extend(data)
+            if not self.keyboard_queried and b"\x1b[?u\x1b[c" in self.trace:
+                self.keyboard_queried = True
+                flags = b"\x1b[?0u" if self.keyboard_enhancement else b""
+                self.send(flags + b"\x1b[?1;2c")
             self.screen.feed(data)
             return bool(data)
         return False
@@ -197,6 +205,14 @@ class Terminal:
             assert on not in self.trace and off not in self.trace
         for mode in (b"\x1b[?1049h", b"\x1b[?1049l", b"\x1b[?25h"):
             assert mode in self.trace, mode
+        push = b"\x1b[>1u"
+        pop = b"\x1b[<1u"
+        if self.keyboard_enhancement:
+            assert self.trace.count(push) == self.trace.count(pop) == 1
+            assert self.trace.index(b"\x1b[?1049h") < self.trace.index(push)
+            assert self.trace.index(push) < self.trace.index(pop) < self.trace.index(b"\x1b[?1049l")
+        else:
+            assert push not in self.trace and pop not in self.trace
 
     def quit(self, status=0):
         self.send("q")
@@ -227,6 +243,49 @@ def prepare_local(binary, profile):
     env = fixture_env(profile)
     install(binary, env, EDITIONS / "edition")
     return env
+
+
+def check_keyboard(binary, profile):
+    env = prepare_local(binary, profile)
+    help_text = "Tab and Shift+Tab move focus"
+    search = "Latin name or number"
+    ctrl_shift_p = b"\x1b[112;6u"
+
+    def dismiss(term, esc, label):
+        term.send(esc)
+        term.wait(lambda: all(label not in line for line in term.screen.lines()), f"{label} closes")
+
+    for enhanced in (False, True):
+        with Terminal(binary, env, mouse=False, keyboard_enhancement=enhanced) as term:
+            term.expect("Al-Fatihah")
+            esc = b"\x1b[27u" if enhanced else b"\x1b"
+            if enhanced:
+                term.send(ctrl_shift_p)
+                term.expect(help_text)
+                dismiss(term, esc, help_text)
+            else:
+                term.send(ctrl_shift_p)
+            term.send(b"\x1b[112;5u" if enhanced else b"\x10")
+            term.expect(search)
+            dismiss(term, esc, search)
+
+            for key in (b":", b"\x1b[P" if enhanced else b"\x1bOP"):
+                term.send(key)
+                term.expect(help_text)
+                dismiss(term, esc, help_text)
+            if enhanced:
+                term.process.send_signal(signal.SIGTERM)
+                term.restored()
+            else:
+                term.quit()
+
+    (profile / "keys.toml").write_text('"app.quick-open" = "Alt+6"\n')
+    with Terminal(binary, env, mouse=False) as term:
+        term.expect("Al-Fatihah")
+        term.send(b"\x1b6")
+        term.expect(search)
+        dismiss(term, b"\x1b", search)
+        term.quit()
 
 
 def read_verse(ayah):
@@ -571,6 +630,8 @@ if __name__ == "__main__":
         mode = sys.argv[2] if len(sys.argv) > 2 else ""
         if mode == "download":
             check_download(binary, profile, sys.argv[3:])
+        elif mode == "keyboard":
+            check_keyboard(binary, profile)
         elif mode == "mouse":
             check_pointer(binary, profile)
         else:
