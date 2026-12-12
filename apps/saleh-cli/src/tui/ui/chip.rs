@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use ratatui::{layout::Rect, style::Modifier};
+use ratatui::layout::Rect;
 
 use crate::tui::commands::CommandId;
 use crate::tui::hit::Focus;
@@ -21,7 +21,6 @@ pub(in crate::tui) struct Button<'a> {
 enum ButtonKind {
     Regular,
     Primary,
-    Current,
 }
 
 impl<'a> Button<'a> {
@@ -44,13 +43,6 @@ impl<'a> Button<'a> {
         }
     }
 
-    pub fn current(self) -> Self {
-        Self {
-            kind: ButtonKind::Current,
-            ..self
-        }
-    }
-
     pub fn width(&self) -> u16 {
         width(&self.label).saturating_add(2)
     }
@@ -66,7 +58,6 @@ impl Ui<'_, '_, '_> {
         let style = match button.kind {
             ButtonKind::Regular => self.styles.surface,
             ButtonKind::Primary => self.styles.primary,
-            ButtonKind::Current => self.styles.selected.add_modifier(Modifier::UNDERLINED),
         };
         self.label(
             area,

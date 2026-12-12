@@ -80,7 +80,6 @@ fn no_color_preserves_text_selection_focus_errors_and_audio_origin() {
     let mut app = App::new(profile, Language::En, true).unwrap();
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
     let layout = VerseLayout::new(false);
-    let original = screen(&mut terminal, &mut app, &layout);
     let cap = ColorLevel::detect(|key| {
         match key {
             "NO_COLOR" => Some("1"),
@@ -102,7 +101,10 @@ fn no_color_preserves_text_selection_focus_errors_and_audio_origin() {
     };
     draw_with_styles(&mut terminal, &mut app, &layout, &styles);
     let buffer = terminal.backend().buffer();
-    assert_eq!(buffer_text(buffer), original);
+    let text = buffer_text(buffer);
+    for label in ["◆ Saleh", "Quran", "Offline", "c Resume", "? Help"] {
+        assert!(text.contains(label), "{text}");
+    }
     has_no_colors(buffer);
     assert_eq!(buffer[(2, 1)].symbol(), "─");
     assert_eq!(buffer[(2, 2)].symbol(), ">");
@@ -166,19 +168,22 @@ fn renders_library_styles_in_each_builtin_and_indexed_color() {
     ] {
         let (theme, warning) = Theme::select(Some(Path::new(id)));
         assert!(warning.is_none());
-        draw_with_styles(&mut terminal, &mut app, &layout, &theme.styles(cap));
+        let styles = theme.styles(cap);
+        draw_with_styles(&mut terminal, &mut app, &layout, &styles);
         let buffer = terminal.backend().buffer();
         writeln!(output, "{id} ({cap:?})").unwrap();
+        let content_row = if styles.flat { 2 } else { 1 };
         for (label, position) in [
             ("Base", (0, 0)),
             ("Title", (2, 0)),
-            ("Current tab", (9, 0)),
+            ("Current tab", (10, 0)),
             ("Separator", (2, 1)),
-            ("List focus", (2, 2)),
-            ("Selected row", (2, 4)),
-            ("Selected hint", (74, 4)),
-            ("Read button", (2, 22)),
-            ("Listen button", (9, 22)),
+            ("List focus", (2, content_row)),
+            ("Selected row", (2, content_row + 2)),
+            ("Selected hint", (74, content_row + 2)),
+            ("Idle dock", (2, 22)),
+            ("Read button", (2, 21)),
+            ("Listen button", (9, 21)),
         ] {
             let cell = &buffer[position];
             writeln!(
@@ -359,7 +364,7 @@ fn changes_translation_without_moving_the_ayah_and_reopens_the_bookmarked_editio
     let narrow = screen(&mut terminal, &mut app, &layout);
     assert!(narrow.contains("1:2 Al-Fatihah"), "{narrow}");
     assert!(!narrow.contains("Reading sources"), "{narrow}");
-    assert!(narrow.contains("[?]"), "{narrow}");
+    assert!(narrow.lines().next().unwrap().ends_with("? "), "{narrow}");
     press(&mut app, KeyCode::PageDown);
     let scrolled = screen(&mut terminal, &mut app, &layout);
     assert!(scrolled.contains("Contoh B ayat 2"), "{scrolled}");
@@ -538,7 +543,25 @@ fn presents_affordances_at_size_breakpoints_in_both_languages() {
             terminal.backend_mut().resize(width, height);
             let home = screen(&mut terminal, &mut app, &layout);
             assert!(home.contains(read) && home.contains(listen), "{home}");
-            assert_eq!(home.contains("[Menu]"), width < 60, "{home}");
+            assert_eq!(home.contains("≡ Quran"), width < 60, "{home}");
+            assert!(home.lines().next().unwrap().contains("◆ Saleh"), "{home}");
+            assert_eq!(
+                home.lines().next().unwrap().contains("Ctrl+P"),
+                width >= 80,
+                "{home}"
+            );
+            let resume = if matches!(language, Language::Id) {
+                "c Lanjutkan"
+            } else {
+                "c Resume"
+            };
+            assert!(home.contains(resume), "{home}");
+            let hint = if matches!(language, Language::Id) {
+                "? Bantuan"
+            } else {
+                "? Help"
+            };
+            assert_eq!(home.contains(hint), height >= 16, "{home}");
             assert!(home.contains("> ") && home.contains("›  001"), "{home}");
             press(&mut app, KeyCode::Enter);
             let reading = screen(&mut terminal, &mut app, &layout);
@@ -560,7 +583,7 @@ fn presents_affordances_at_size_breakpoints_in_both_languages() {
                 press(&mut app, KeyCode::Down);
                 terminal.backend_mut().resize(26, 9);
                 let minimum = screen(&mut terminal, &mut app, &layout);
-                assert!(minimum.contains("28 × 12"), "{minimum}");
+                assert!(minimum.contains("28×12"), "{minimum}");
                 terminal.backend_mut().resize(28, 12);
                 let restored = screen(&mut terminal, &mut app, &layout);
                 assert!(restored.contains("1:2 Al-Fatihah"), "{restored}");

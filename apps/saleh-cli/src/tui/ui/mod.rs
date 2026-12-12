@@ -13,6 +13,7 @@ pub(super) use text_view::VerseLayout;
 
 use ratatui::{Frame, layout::Rect, style::Style, text::Line, widgets::Block};
 
+use super::commands::CommandId;
 use super::hit::{Focus, FrameMap};
 use super::messages::Messages;
 use super::theme::{BOLD, Styles};
@@ -22,6 +23,7 @@ use text_view::{shorten, width};
 
 enum Mark {
     Brackets,
+    Chip,
     Panel,
 }
 
@@ -73,6 +75,12 @@ impl<'f, 'b, 'a> Ui<'f, 'b, 'a> {
                         .set_symbol("}")
                         .set_style(BOLD);
                 }
+                Mark::Chip => {
+                    let focused = Style::new().add_modifier(ratatui::style::Modifier::REVERSED);
+                    for x in area.left()..area.right() {
+                        buffer[(x, area.y)].set_style(focused);
+                    }
+                }
             }
         }
         self.map
@@ -88,6 +96,18 @@ impl<'f, 'b, 'a> Ui<'f, 'b, 'a> {
             self.frame
                 .render_widget(Line::styled(shorten(text, area.width), style), top(area, 1));
         }
+    }
+
+    pub fn chip(&mut self, area: Rect, action: CommandId, label: &str, style: Style) {
+        let cols = width(label);
+        if cols > area.width || cols == 0 || area.is_empty() {
+            return;
+        }
+        let area = top(left_of(area, cols), 1);
+        self.label(area, label, style);
+        let focus = Focus::Button(action);
+        self.map.control(area, focus);
+        self.marks.push((focus, area, Mark::Chip));
     }
 
     pub fn paired(

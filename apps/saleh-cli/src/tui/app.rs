@@ -7,12 +7,13 @@ mod terminal;
 
 use std::path::PathBuf;
 
+use crate::audio_library::{AudioLibrary, PlaybackRecord};
 use crate::bookmarks::Bookmarks;
 use crate::editions::Library;
 use crate::playback::{Playback, SeekInfo};
 use crate::profile::StoreResult;
 
-use super::commands::Keymap;
+use super::commands::{CommandContext, Keymap};
 use super::hit::{Focus, FrameMap, Layer, Pointer};
 use super::messages::{Language, Messages};
 use super::player::PlayerView;
@@ -38,6 +39,10 @@ pub(super) struct View<'a> {
     pub offline: bool,
     pub free_reading: bool,
     pub player: Option<PlayerView>,
+    pub last_playback: Option<&'a PlaybackRecord>,
+    pub background_progress: Option<(&'a str, &'a str)>,
+    pub context: CommandContext,
+    pub keymap: &'a Keymap,
 }
 
 pub(super) struct App {
@@ -53,6 +58,7 @@ pub(super) struct App {
     keymap: Keymap,
     notice: Option<String>,
     playback: Option<Box<Playback>>,
+    last_playback: Option<PlaybackRecord>,
     session: u64,
     seek_info: SeekInfo,
     map: FrameMap,
@@ -68,6 +74,7 @@ impl App {
         if let Some(warning) = warning {
             eprintln!("{warning}");
         }
+        let last_playback = AudioLibrary::last_playback(&profile).unwrap_or_default();
         Ok(Self {
             profile,
             language,
@@ -81,6 +88,7 @@ impl App {
             keymap,
             notice: None,
             playback: None,
+            last_playback,
             session: 0,
             seek_info: SeekInfo::default(),
             map: FrameMap::default(),
@@ -144,11 +152,12 @@ impl App {
         }
     }
 
-    pub(super) fn view(&mut self) -> View<'_> {
+    pub(super) fn view(&mut self, supported: bool) -> View<'_> {
         let focus = self.requested_focus();
         let preferred = self.preferred_focus();
         let free_reading = self.current().content.free_reading();
         let player = self.player_view();
+        let context = self.context_for(supported);
         View {
             page: &mut self
                 .pages
@@ -166,6 +175,13 @@ impl App {
             offline: self.offline,
             free_reading,
             player,
+            last_playback: self.last_playback.as_ref(),
+            background_progress: self
+                .download
+                .as_ref()
+                .and_then(|d| d.browser.audio_progress()),
+            context,
+            keymap: &self.keymap,
         }
     }
 

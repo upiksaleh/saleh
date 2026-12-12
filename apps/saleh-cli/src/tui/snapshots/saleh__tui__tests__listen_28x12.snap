@@ -2,15 +2,15 @@
 source: apps/saleh-cli/src/tui/tests.rs
 expression: terminal.backend()
 ---
-" [Menu] Saleh  Offline  [?] "
-" ────────────────────────── "
+" ◆ ≡ Listen      Offline ⌕? "
 " > Local recordings         "
 " Al-Fatihah · Synthetic to… "
 " ›  001  Al-Fatihah…  Local "
 "                            "
 "                            "
 "                            "
+"                            "
 " [Play] [From start]        "
 " [Details]                  "
 " [Search MP3Quran] [Back]   "
-" Esc Back   ↑↓ Move         "
+" ○ No recitation · c Resume "

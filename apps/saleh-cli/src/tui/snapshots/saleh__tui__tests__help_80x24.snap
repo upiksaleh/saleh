@@ -2,8 +2,7 @@
 source: apps/saleh-cli/src/tui/tests.rs
 expression: terminal.backend()
 ---
-"  Saleh  [Library] [Listen] [Bookmarks]                           Offline  [?]  "
-"  ────────────────────────────────────────────────────────────────────────────  "
+"  ◆ Saleh Quran · Listen · Saved  › Library                   Offline Search ?  "
 "  ┌ Help ────────────────────────────────────────────────────────────────────┐  "
 "  │ >Tab and Shift+Tab move focus. Enter activates the focused control. Esc  │  "
 "  │  goes back. Scroll a panel with the wheel. Click a row to select it or   │  "
@@ -25,4 +24,5 @@ expression: terminal.backend()
 "  │ [Close] [Quit]                                                           │  "
 "  └──────────────────────────────────────────────────────────────────────────┘  "
 "  [Read] [Listen] [Editions]                                                    "
-"  ↑↓ Move   Enter Read   / Find surah   Tab Focus   q Quit                      "
+"  ○ No recitation · Resume                                                      "
+"  Esc Back  ↑ Up  ↓ Down  : Commands  PgUp Move up one page  End Move to end    "

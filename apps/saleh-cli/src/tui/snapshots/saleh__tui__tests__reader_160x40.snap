@@ -2,8 +2,7 @@
 source: apps/saleh-cli/src/tui/tests.rs
 expression: terminal.backend()
 ---
-"  Saleh  [Library] [Listen] [Bookmarks]                                                                                                           Offline  [?]  "
-"  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────  "
+"  ◆ Saleh Quran · Listen · Saved  › Al-Fatihah 1:1                                                                                            Offline Search ?  "
 "    Ayahs                 │                             > Al-Fatihah  ·  Ayah 1 / 7                                         [Ayah]                              "
 "  ›    1                  │                                                                                                                                     "
 "       2                  │                                                                                           1 ﻲٌّﺒِﻳﺮِﺠْﺗَ ﺺٌّﻧَ                               "
@@ -41,4 +40,5 @@ expression: terminal.backend()
 "  Saleh test data         │                                                                                                                                     "
 "  Example translator A    │                                                                                                                                     "
 "                          │                             [‹] [›] [Translation] [Bookmark] [Sources] [Copy] [Back]                                                "
-"  Esc Back   ↑↓ Ayah   PgUp/PgDn Scroll   Tab Focus   l Listen                                                                                                  "
+"  ○ No recitation · c Resume                                                                                                                                    "
+"  Esc Back  ↑ Up  ↓ Down  : Commands  PgUp Move up one page  PgDn Move down one page                                                                    ? Help  "

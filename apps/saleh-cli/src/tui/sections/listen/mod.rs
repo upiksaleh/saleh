@@ -7,7 +7,7 @@ use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use saleh_reader::SurahId;
 use saleh_recitation::{Recitation, Reciter};
 
-use crate::audio_library::{AudioLibrary, RevisionChanged};
+use crate::audio_library::{AudioLibrary, PlaybackRecord, RevisionChanged};
 use crate::playback::{BackendUnavailable, Playback};
 use crate::profile::StoreResult;
 use crate::tui::commands::{CommandId, ListenContext, ListenPanel};
@@ -140,6 +140,49 @@ impl Browser {
         self.pending.as_ref().map(|p| p.label.as_str())
     }
 
+    pub fn audio_progress(&self) -> Option<(&str, &str)> {
+        let pending = self.pending.as_ref()?;
+        let audio = match pending.action {
+            CommandId::Download | CommandId::Restart | CommandId::Resume => true,
+            CommandId::OpenSelection => {
+                matches!(self.screen(), Screen::Installed(_) | Screen::Surahs { .. })
+            }
+            _ => false,
+        };
+        audio.then_some((self.status.as_deref()?, pending.label.as_str()))
+    }
+
+    pub fn resume(&mut self, saved: PlaybackRecord, messages: &Messages) {
+        if self.busy() {
+            return;
+        }
+        let profile = self.profile.clone();
+        let language = self.language;
+        let offline = self.offline;
+        let label = format!("{} · {}", surahs::name(saved.surah), saved.reciter);
+        let unavailable = messages.text("audio-saved-unavailable").into_owned();
+        self.start(
+            CommandId::Resume,
+            label,
+            messages.text("audio-loading").into_owned(),
+            move |_| {
+                let player = if let Some(player) = Playback::resume_local(&profile, &saved)? {
+                    player
+                } else if saved.streaming && !offline {
+                    let recording =
+                        catalog::online(offline, language)?.resolve(&saved.item, saved.surah)?;
+                    if recording.sha256.as_deref() != Some(&saved.digest) {
+                        return Err(RevisionChanged.into());
+                    }
+                    Playback::stream(&profile, recording, false, None)?
+                } else {
+                    return Err(unavailable.into());
+                };
+                Ok(Response::Playing(Box::new(player)))
+            },
+        );
+    }
+
     fn start(
         &mut self,
         action: CommandId,
@@ -208,6 +251,12 @@ impl Browser {
                 self.status = Some(messages.text("available-offline").into_owned());
             }
             Err(Failure::RevisionChanged) => {
+                if action == CommandId::Resume {
+                    return Ok(Outcome::Failed(
+                        messages.text("audio-saved-unavailable").into_owned(),
+                        None,
+                    ));
+                }
                 self.reload_changed_recording()?;
                 return Ok(Outcome::Failed(
                     messages.text("audio-revision-changed").into_owned(),

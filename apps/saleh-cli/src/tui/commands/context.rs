@@ -327,10 +327,6 @@ impl CommandContext {
         self.focus == Some(Focus::Seek)
     }
 
-    pub(super) fn playback_seek_bar(&self) -> bool {
-        self.player_controls() && self.seekable && self.seek_bar()
-    }
-
     pub(super) fn credit_shortcut(&self) -> bool {
         self.overlay == Some(Overlay::Player) || !matches!(self.screen, Screen::Listen(_))
     }

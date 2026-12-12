@@ -1,5 +1,6 @@
 use std::{path::Path, process::Command, time::Duration};
 
+use super::audio_library::PlaybackRecord;
 use super::profile::{StoreResult, data_directory};
 use saleh_reader::SurahId;
 
@@ -114,6 +115,9 @@ impl Playback {
     ) -> StoreResult<Self> {
         Err("local playback requires Unix".into())
     }
+    pub fn resume_local(_: &Path, _: &PlaybackRecord) -> StoreResult<Option<Self>> {
+        Err("local playback requires Unix".into())
+    }
     fn control(self) -> StoreResult<()> {
         unreachable!()
     }
@@ -140,8 +144,9 @@ use local::Progress;
 #[cfg(unix)]
 mod local {
     use super::*;
-    use crate::audio_library::{AudioLibrary, RevisionChanged};
+    use crate::audio_library::{AudioLibrary, Manifest, RevisionChanged};
     use saleh_player::{AudioFormat, PlayerError, Session};
+    use std::fs::File;
     use std::io::{self, BufRead, Write};
     use std::sync::{
         Arc,
@@ -151,10 +156,7 @@ mod local {
 
     pub(super) struct Progress {
         library: AudioLibrary,
-        provider: String,
-        item: String,
-        surah: u8,
-        digest: String,
+        record: PlaybackRecord,
     }
 
     impl Progress {
@@ -162,19 +164,18 @@ mod local {
             let ms = if from_start {
                 0
             } else {
-                self.library
-                    .position(&self.provider, &self.item, self.surah, &self.digest)?
+                self.library.position(
+                    &self.record.provider,
+                    &self.record.item,
+                    self.record.surah.number(),
+                    &self.record.digest,
+                )?
             };
             Ok(Duration::from_millis(ms))
         }
-        fn save(&self, position: Duration) -> StoreResult<()> {
-            self.library.save(
-                &self.provider,
-                &self.item,
-                self.surah,
-                &self.digest,
-                position.as_millis().try_into()?,
-            )
+        fn save(&mut self, position: Duration) -> StoreResult<()> {
+            self.library
+                .save(&self.record, position.as_millis().try_into()?)
         }
     }
 
@@ -206,6 +207,14 @@ mod local {
             Self::open_local(profile, surah, installation, from_start, None, Some(digest))
         }
 
+        pub fn resume_local(profile: &Path, saved: &PlaybackRecord) -> StoreResult<Option<Self>> {
+            let library = AudioLibrary::open(profile)?;
+            let Some((record, file)) = library.resume_recording(saved)? else {
+                return Ok(None);
+            };
+            Self::play_local(library, record, file, saved.surah, false, None).map(Some)
+        }
+
         fn open_local(
             profile: &Path,
             surah: SurahId,
@@ -219,13 +228,28 @@ mod local {
             if expected_digest.is_some_and(|digest| digest != record.sha256) {
                 return Err(RevisionChanged.into());
             }
+            Self::play_local(library, record, file, surah, from_start, output)
+        }
+
+        fn play_local(
+            library: AudioLibrary,
+            record: Manifest,
+            file: File,
+            surah: SurahId,
+            from_start: bool,
+            output: Option<&str>,
+        ) -> StoreResult<Self> {
             let source = format!("{}/{}", record.provider, record.id);
             let progress = Progress {
                 library,
-                provider: record.provider,
-                item: record.id,
-                surah: record.surah,
-                digest: record.sha256,
+                record: PlaybackRecord {
+                    provider: record.provider,
+                    item: record.id,
+                    surah,
+                    digest: record.sha256,
+                    reciter: record.reciter.clone(),
+                    streaming: false,
+                },
             };
             let position = progress.start(from_start)?;
             let format = if record.format == "wav" {
@@ -260,10 +284,14 @@ mod local {
             let progress = if let Some(digest) = record.sha256 {
                 Some(Progress {
                     library: AudioLibrary::open(profile)?,
-                    provider: "mp3quran".into(),
-                    item: set.code,
-                    surah: record.surah.number(),
-                    digest,
+                    record: PlaybackRecord {
+                        provider: "mp3quran".into(),
+                        item: set.code,
+                        surah: record.surah,
+                        digest,
+                        reciter: set.reciter.name.clone(),
+                        streaming: true,
+                    },
                 })
             } else {
                 None
@@ -290,8 +318,8 @@ mod local {
             })
         }
 
-        fn save(&self) -> StoreResult<()> {
-            if let Some(progress) = &self.progress {
+        fn save(&mut self) -> StoreResult<()> {
+            if let Some(progress) = &mut self.progress {
                 progress.save(self.position)?;
             }
             Ok(())

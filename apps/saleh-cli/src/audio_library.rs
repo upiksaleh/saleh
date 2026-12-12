@@ -4,7 +4,7 @@ use std::fs::File;
 use std::io::{self, Seek};
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use saleh_reader::SurahId;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -61,6 +61,15 @@ pub(crate) struct RecordingEntry {
     pub available: bool,
 }
 
+pub(crate) struct PlaybackRecord {
+    pub provider: String,
+    pub item: String,
+    pub surah: SurahId,
+    pub digest: String,
+    pub reciter: String,
+    pub streaming: bool,
+}
+
 #[derive(Debug)]
 pub(crate) struct RevisionChanged;
 
@@ -84,9 +93,10 @@ impl AudioLibrary {
         db.pragma_update(None, "synchronous", "FULL")?;
         let version =
             |db: &Connection| db.query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0));
-        if version(&db)? == 0 {
+        if matches!(version(&db)?, 0 | 1) {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            if version(&tx)? == 0 {
+            let current = version(&tx)?;
+            if current == 0 {
                 if tx.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_schema)", [], |r| {
                     r.get::<_, bool>(0)
                 })? {
@@ -100,13 +110,21 @@ impl AudioLibrary {
                     CREATE UNIQUE INDEX active_surah ON installations(surah) WHERE active=1;
                     CREATE TABLE positions(provider TEXT NOT NULL, item TEXT NOT NULL,
                     surah INTEGER NOT NULL, digest TEXT NOT NULL, ms INTEGER NOT NULL CHECK(ms>=0),
-                    PRIMARY KEY(provider,item,surah,digest));
-                    PRAGMA user_version=1;",
+                    PRIMARY KEY(provider,item,surah,digest));",
+                )?;
+            }
+            if matches!(current, 0 | 1) {
+                tx.execute_batch(
+                    "CREATE TABLE latest_playback (
+                    id INTEGER PRIMARY KEY CHECK(id=1), provider TEXT NOT NULL,
+                    item TEXT NOT NULL, surah INTEGER NOT NULL, digest TEXT NOT NULL,
+                    reciter TEXT NOT NULL, streaming INTEGER NOT NULL CHECK(streaming IN (0,1)));
+                    PRAGMA user_version=2;",
                 )?;
             }
             tx.commit()?;
         }
-        if version(&db)? != 1 {
+        if version(&db)? != 2 {
             return Err("Unsupported recording database version".into());
         }
         Ok(Self {
@@ -117,6 +135,64 @@ impl AudioLibrary {
 
     pub fn asset(&self, digest: &str) -> PathBuf {
         self.root.join("assets").join(format!("{digest}.mp3"))
+    }
+
+    pub fn last_playback(profile: &Path) -> StoreResult<Option<PlaybackRecord>> {
+        let path = profile.join("recordings.sqlite3");
+        if !path.try_exists()? {
+            return Ok(None);
+        }
+        let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let library = Self {
+            root: profile.join("recordings"),
+            db,
+        };
+        let read_record = |row: &rusqlite::Row<'_>| {
+            let number = row.get::<_, u16>(2)?;
+            let surah = SurahId::try_from(number)
+                .map_err(|_| rusqlite::Error::IntegralValueOutOfRange(2, i64::from(number)))?;
+            Ok(PlaybackRecord {
+                provider: row.get(0)?,
+                item: row.get(1)?,
+                surah,
+                digest: row.get(3)?,
+                reciter: row.get(4)?,
+                streaming: row.get(5)?,
+            })
+        };
+        let version = library
+            .db
+            .pragma_query_value(None, "user_version", |row| row.get(0))?;
+        match version {
+            2 => {
+                if let Some(record) = library
+                    .db
+                    .query_row(
+                        "SELECT provider,item,surah,digest,reciter,streaming FROM latest_playback",
+                        [],
+                        read_record,
+                    )
+                    .optional()?
+                {
+                    return Ok(Some(record));
+                }
+            }
+            1 => (),
+            _ => return Err("Unsupported recording database version".into()),
+        }
+        // Older profiles have one position per revision and no playback ordering.
+        // Prefer the most recently added position whose recording is still available.
+        let mut query = library
+            .db
+            .prepare("SELECT provider,item,surah,digest,'',0 FROM positions ORDER BY rowid DESC")?;
+        for position in query.query_map([], read_record)? {
+            let mut position = position?;
+            if let Some((record, _)) = library.recording_for_playback(&position)? {
+                position.reciter = record.reciter;
+                return Ok(Some(position));
+            }
+        }
+        Ok(None)
     }
 
     pub fn register(
@@ -276,17 +352,7 @@ impl AudioLibrary {
             )
             .optional()?;
         let (record, path) = if let Some((json, code, sha)) = stored {
-            let record: Manifest = serde_json::from_str(&json)?;
-            record.validate(surah)?;
-            if record.id != code
-                || record.sha256 != sha
-                || record.provider != "mp3quran"
-                || record.format != "mp3"
-            {
-                return Err("Installed recording metadata differs from its registration".into());
-            }
-            let path = self.asset(&record.sha256);
-            (record, path)
+            self.installed_recording(surah, &json, &code, &sha)?
         } else {
             if let Some(id) = installation {
                 return Err(format!("No installation {id} for surah {surah}").into());
@@ -299,15 +365,92 @@ impl AudioLibrary {
                     manifest.display()
                 )
             })?;
-            let record: Manifest = serde_json::from_slice(&bytes)?;
-            record.validate(surah)?;
-            let path = dir.join(format!("audio.{}", record.format));
-            (record, path)
+            Self::legacy_recording(surah, dir, &bytes)?
         };
+        Self::open_recording(record, &path)
+    }
+
+    fn installed_recording(
+        &self,
+        surah: SurahId,
+        json: &str,
+        code: &str,
+        sha: &str,
+    ) -> StoreResult<(Manifest, PathBuf)> {
+        let record: Manifest = serde_json::from_str(json)?;
+        record.validate(surah)?;
+        if record.id != code
+            || record.sha256 != sha
+            || record.provider != "mp3quran"
+            || record.format != "mp3"
+        {
+            return Err("Installed recording metadata differs from its registration".into());
+        }
+        Ok((record, self.asset(sha)))
+    }
+
+    fn legacy_recording(
+        surah: SurahId,
+        dir: PathBuf,
+        bytes: &[u8],
+    ) -> StoreResult<(Manifest, PathBuf)> {
+        let record: Manifest = serde_json::from_slice(bytes)?;
+        record.validate(surah)?;
+        let path = dir.join(format!("audio.{}", record.format));
+        Ok((record, path))
+    }
+
+    fn recording_for_playback(
+        &self,
+        saved: &PlaybackRecord,
+    ) -> StoreResult<Option<(Manifest, PathBuf)>> {
+        if saved.provider == "mp3quran" {
+            let metadata: Option<String> = self
+                .db
+                .query_row(
+                    "SELECT manifest FROM installations WHERE surah=?1 AND code=?2 AND digest=?3",
+                    params![saved.surah.number(), saved.item, saved.digest],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if let Some(json) = metadata {
+                let (record, path) =
+                    self.installed_recording(saved.surah, &json, &saved.item, &saved.digest)?;
+                if path.is_file() {
+                    return Ok(Some((record, path)));
+                }
+            }
+        }
+        let dir = self.root.join(saved.surah.to_string());
+        let bytes = match fs::read(dir.join("manifest.json")) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        let (record, path) = Self::legacy_recording(saved.surah, dir, &bytes)?;
+        Ok((record.provider == saved.provider
+            && record.id == saved.item
+            && record.sha256 == saved.digest
+            && path.is_file())
+        .then_some((record, path)))
+    }
+
+    #[cfg(unix)]
+    pub fn resume_recording(
+        &self,
+        saved: &PlaybackRecord,
+    ) -> StoreResult<Option<(Manifest, File)>> {
+        self.recording_for_playback(saved)?
+            .map(|(record, path)| Self::open_recording(record, &path))
+            .transpose()
+    }
+
+    #[cfg(unix)]
+    fn open_recording(record: Manifest, path: &Path) -> StoreResult<(Manifest, File)> {
         if !path.is_file() {
             return Err(format!("Recording file missing: {}", path.display()).into());
         }
-        let mut file = File::open(&path)?;
+        let mut file = File::open(path)?;
         if digest(&mut file)? != record.sha256 {
             return Err(format!(
                 "Recording digest mismatch: {}. Restore the original file.",
@@ -343,19 +486,27 @@ impl AudioLibrary {
     }
 
     #[cfg(unix)]
-    pub fn save(
-        &self,
-        provider: &str,
-        item: &str,
-        surah: u8,
-        digest: &str,
-        ms: u64,
-    ) -> StoreResult<()> {
-        self.db.execute(
+    pub fn save(&mut self, record: &PlaybackRecord, ms: u64) -> StoreResult<()> {
+        let tx = self.db.transaction()?;
+        tx.execute(
             "INSERT INTO positions(provider,item,surah,digest,ms) VALUES (?1,?2,?3,?4,?5)
             ON CONFLICT(provider,item,surah,digest) DO UPDATE SET ms=excluded.ms",
-            params![provider, item, surah, digest, ms],
+            params![
+                record.provider,
+                record.item,
+                record.surah.number(),
+                record.digest,
+                ms
+            ],
         )?;
+        tx.execute(
+            "INSERT INTO latest_playback(id,provider,item,surah,digest,reciter,streaming)
+            VALUES (1,?1,?2,?3,?4,?5,?6) ON CONFLICT(id) DO UPDATE SET
+            provider=excluded.provider,item=excluded.item,surah=excluded.surah,digest=excluded.digest,
+            reciter=excluded.reciter,streaming=excluded.streaming",
+            params![record.provider, record.item, record.surah.number(), record.digest, record.reciter, record.streaming],
+        )?;
+        tx.commit()?;
         Ok(())
     }
 }

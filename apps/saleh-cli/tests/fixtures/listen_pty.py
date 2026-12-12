@@ -280,8 +280,11 @@ def check_keyboard(binary, profile):
                 term.quit()
 
     (profile / "keys.toml").write_text('"app.quick-open" = "Alt+6"\n')
-    with Terminal(binary, env, mouse=False) as term:
+    with Terminal(binary, env) as term:
         term.expect("Al-Fatihah")
+        term.click("Alt+6 Search")
+        term.expect(search)
+        dismiss(term, b"\x1b", search)
         term.send(b"\x1b6")
         term.expect(search)
         dismiss(term, b"\x1b", search)
@@ -310,7 +313,7 @@ def check_local(binary, profile):
         term.click("[Read]")
         term.expect("> Surahs")
         open_recording(term)
-        term.expect("[Playing]")
+        term.expect("Playing")
         term.send("i")
         term.expect("Generated test signal")
         term.send(b"\x1b")
@@ -340,7 +343,7 @@ def check_local(binary, profile):
         term.send(b"mquiet morning? q/\r")
         term.expect("Saved bookmark quiet")
         term.send(b"\x1b")
-        term.expect("Library")
+        term.expect("> Surahs")
         term.send(b"/al fatihah\r")
         term.expect("1:1 Al-Fatihah")
         term.resize(100, 25)
@@ -361,12 +364,23 @@ def check_local(binary, profile):
     shutil.rmtree(profile / "cache")
     assert (profile / "player-quit").is_file()
 
+    # A profile from before the dock has only its per-recording checkpoints.
+    with sqlite3.connect(profile / "recordings.sqlite3") as db:
+        db.execute("DROP TABLE latest_playback")
+        db.execute("PRAGMA user_version=1")
     with Terminal(binary, env, mouse=False) as term:
-        open_recording(term)
-        term.expect("[Playing]")
+        term.expect("c Resume · Al-Fatihah · Synthetic tone")
+        term.send(b"\r\x1b[Bc")
+        term.expect("Playing")
         assert (profile / "last-seek").read_text() == "3.125"
         term.send("y")
         term.expect_bytes(clipboard(2))
+        term.quit()
+
+    with Terminal(binary, env) as term:
+        term.click("c Resume")
+        term.expect("Playing")
+        assert (profile / "last-seek").read_text() == "3.125"
         term.quit()
 
     (profile / "last-seek").unlink()
@@ -380,14 +394,14 @@ def check_local(binary, profile):
         open_recording(term)
         term.expect("The file changed")
         term.click("[From start]")
-        term.expect("[Playing]")
+        term.expect("Playing")
         assert not (profile / "last-seek").exists()
         term.send("y")
         term.expect_bytes(clipboard(2))
         term.quit()
 
     with Terminal(binary, dict(env, PATH=str(profile / "empty")), language="id") as term:
-        term.expect("[Pustaka]")
+        term.expect("Pustaka")
         term.send(b"\r\x1b[Bl")
         term.expect("Synthetic tone")
         term.send(b"\r")
@@ -404,7 +418,7 @@ def check_local(binary, profile):
                    "BEGIN SELECT RAISE(ABORT, 'cannot save test position'); END")
     with Terminal(binary, env) as term:
         open_recording(term)
-        term.expect("[Playing]")
+        term.expect("Playing")
         term.quit(status=1)
         assert term.trace.index(b"\x1b[?1049l") < term.trace.index(b"cannot save test position")
 
@@ -435,6 +449,12 @@ def check_pointer(binary, profile):
     with Terminal(binary, env, language="id", size=(28, 12)) as term:
         # Mouse only from Pustaka to Baca, Dengar, pause, time seek and back to Baca.
         term.expect("›  001  Al-Fatihah")
+        search = "Nama Latin atau"
+        term.click("⌕")
+        term.expect(search)
+        term.send(b"\x1b")
+        term.wait(lambda: not any(term.screen.points(search)), "closed search")
+        header = term.screen.lines()[0]
         other_row = term.point("002  Al-Baqarah")
         term.mouse_event(4, other_row)
         term.mouse_event(4, other_row, "m")
@@ -452,6 +472,7 @@ def check_pointer(binary, profile):
         term.click("001  Al-Fatihah")
         term.click("[Baca]")
         term.expect("1:1 Al-Fatihah")
+        assert term.screen.lines()[0] == header, term.screen.lines()
         term.click("[Ayat]")
         term.expect("│ ›  1")
         term.click("   3")
@@ -459,18 +480,16 @@ def check_pointer(binary, profile):
         term.expect("1:3 Al-Fatihah")
         term.wheel("Terjemahan", 65)
         term.expect("Second line.")
-        text_lines = term.screen.lines()[3:9]
-        term.click("[Menu]")
+        text_lines = term.screen.lines()[2:10]
+        term.click("◆")
         term.click("[Dengar]")
         term.expect("Rekaman lokal")
         term.click("[Putar]")
-        term.expect("[Memutar] 0:03 · Lokal")
+        term.expect("Memutar 0:03 · Lokal")
         term.expect("1:3 Al-Fatihah")
-        # The player takes a row when it opens. The first visible text stays anchored.
-        assert [line.strip(" │┃") for line in text_lines[:5]] == [
-            line.strip(" │┃") for line in term.screen.lines()[3:8]
-        ], term.screen.lines()
-        term.click("[Memutar]")
+        # The dock has the same height while idle and playing on this terminal.
+        assert text_lines == term.screen.lines()[2:10], term.screen.lines()
+        term.click("Memutar")
         term.click("{Jeda}")
         term.expect("{Lanjut}")
         start, end = term.track()
@@ -484,12 +503,20 @@ def check_pointer(binary, profile):
         assert seek_log.read_text().splitlines() == ["12.0"]
         term.click("[Tutup]")
         term.expect("1:3 Al-Fatihah")
-        term.expect("[Dijeda]")
+        term.expect("Dijeda")
         term.expect("Example note.")
+
+        term.resize(28, 19)
+        term.expect("Dijeda 0:03 · Lokal")
+        assert not any(term.screen.points("◀◀ ▶ ▶▶"))
+        term.resize(28, 20)
+        term.expect("◀◀ ▶ ▶▶")
+        term.expect("Lokal")
+        assert term.screen.lines()[-3].strip().startswith("Dijeda")
 
         term.resize(120, 30)
         term.expect("Ayat 3 / 7")
-        term.expect("[Lanjut]")
+        term.expect("◀◀ ▶ ▶▶")
         start, end = term.track()
         term.mouse_event(0, start)
         term.mouse_event(32, end)
@@ -509,6 +536,16 @@ def check_pointer(binary, profile):
         term.expect("Ayat 3 / 7")
         assert seek_log.read_text().splitlines() == ["12.0"]
 
+        # The rendered dock and keyboard bindings control the same playback session.
+        term.click("▶ ▶▶")
+        term.expect("Memutar")
+        term.send(" ")
+        term.expect("Dijeda")
+        term.click("▶▶")
+        term.wait(lambda: seek_log.read_text().splitlines() == ["12.0", "8.125"], "dock seek")
+        term.send(".")
+        term.wait(lambda: seek_log.read_text().splitlines() == ["12.0", "8.125", "8.125"], "keyboard seek")
+
         # Click a filtered result after a resize. Heading and modal targets are exclusive.
         term.click("[Kembali]")
         term.expect("Surah ·")
@@ -524,18 +561,18 @@ def check_pointer(binary, profile):
         term.click("[Aksi]")
         term.click("[Sumber]")
         term.expect("Saleh test data")
-        term.click("[Menu]")
+        term.click("◆")
         term.expect("Saleh test data")
         term.click("[Tutup]")
         term.expect("Yusuf  ·  Ayat 1 / 111")
-        term.click("[Menu]")
+        term.click("◆")
         term.click("[Keluar]")
         term.restored()
 
     with Terminal(binary, dict(env, NO_DURATION="1")) as term:
         open_recording(term)
-        term.expect("[Playing]")
-        term.click("[Playing]")
+        term.expect("Playing")
+        term.click("Playing")
         term.expect("Duration unavailable")
         assert not any(term.screen.points("[Time]"))
         term.process.send_signal(signal.SIGTERM)
@@ -543,7 +580,7 @@ def check_pointer(binary, profile):
 
     with Terminal(binary, dict(env, NOT_SEEKABLE="1")) as term:
         open_recording(term)
-        term.click("[Playing]")
+        term.click("Playing")
         term.expect("This recording does not support seeking.")
         assert not any(term.screen.points("[Time]"))
         term.click("[Close]")
@@ -552,8 +589,8 @@ def check_pointer(binary, profile):
     with Terminal(binary, dict(env, FAIL_SEEK="1")) as term:
         term.expect("Library")
         term.send(b"\r\x1b[Bl0")
-        term.expect("[Playing]")
-        term.click("[Time]")
+        term.expect("Playing")
+        term.click("Time")
         term.send(b"0:07\r")
         term.expect("command failed")
         term.click("[Close]")
@@ -570,7 +607,7 @@ def check_download(binary, profile, runner):
             return db.execute("SELECT digest, ms FROM positions").fetchone()
 
     with Terminal(binary, env, offline=False, runner=runner) as term:
-        term.click("[Listen]")
+        term.click("Listen")
         term.click("[Search MP3Quran]")
         term.expect("Reciter name")
         term.send("hussary")
@@ -581,9 +618,9 @@ def check_download(binary, profile, runner):
         term.click("[Select]")
         term.expect("001  Al-Fatihah")
         term.click("[Stream]")
-        term.expect("[Playing]")
+        term.expect("Playing")
         term.expect("Stream")
-        term.click("[Listen]")
+        term.click("Listen")
         term.click("[Search MP3Quran]")
         term.expect("Reciter name")
         term.send(b"hussary\r")
@@ -597,11 +634,11 @@ def check_download(binary, profile, runner):
         term.expect("#1")
         term.click("[Play]")
         term.wait(
-            lambda: any("[Playing]" in line and "Local" in line for line in term.screen.lines()),
+            lambda: any("Playing" in line and "Local" in line for line in term.screen.lines()),
             "local playback",
         )
         term.send(" ")
-        term.expect("[Paused]")
+        term.expect("Paused")
         saved = position()
         assert saved and saved[1] == 3125, saved
         term.quit()
@@ -612,9 +649,9 @@ def check_download(binary, profile, runner):
         term.send("l")
         term.expect("mahmoud-husary/r1")
         term.send(b"\r")
-        term.expect("[Playing]")
+        term.expect("Playing")
         term.send(" ")
-        term.expect("[Paused]")
+        term.expect("Paused")
         term.quit()
     restored = position()
     assert restored == saved, (saved, restored)

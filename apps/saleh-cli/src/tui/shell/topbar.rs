@@ -1,66 +1,144 @@
-use ratatui::layout::Rect;
+use ratatui::{layout::Rect, style::Style};
 
-use crate::tui::commands::CommandId;
+use crate::tui::commands::{CommandContext, CommandId, Keymap};
 use crate::tui::sections::Page;
+use crate::tui::surahs;
 use crate::tui::theme::BOLD;
 use crate::tui::ui::{
-    Button, Ui,
+    Ui,
     layout::{after, below, left_of, right_of, top},
     text_view::width,
 };
 
-pub(super) fn draw(ui: &mut Ui<'_, '_, '_>, area: Rect, page: &Page, offline: bool, full: bool) {
+use super::hints;
+
+pub(super) fn draw(
+    ui: &mut Ui<'_, '_, '_>,
+    chrome: Rect,
+    terminal_width: u16,
+    page: &Page,
+    context: &CommandContext,
+    keymap: &Keymap,
+    offline: bool,
+) {
     let m = ui.messages;
-    let busy = matches!(page, Page::Listen(b) if b.busy());
-    let mut row = top(area, 1);
-    if full {
-        ui.label(left_of(row, 5), "Saleh", ui.styles.accent.patch(BOLD));
-        row = after(row, 7);
-        for (action, current) in [
-            (CommandId::Library, matches!(page, Page::Home(_))),
-            (CommandId::Listen, matches!(page, Page::Listen(_))),
-            (CommandId::Bookmarks, matches!(page, Page::Bookmarks(_))),
-        ] {
-            let button = Button::with_title(action, m);
-            let button = if current { button.current() } else { button };
-            let cols = if busy {
-                ui.label(row, &button.label, ui.styles.muted);
-                width(&button.label)
-            } else {
-                ui.button(row, &button)
-            };
-            row = after(row, cols + 1);
-        }
+    let selected = match page {
+        Page::Listen(_) => CommandId::Listen,
+        Page::Bookmarks(_) => CommandId::Bookmarks,
+        Page::Reading(reading) if reading.bookmark.is_some() => CommandId::Bookmarks,
+        _ => CommandId::Library,
+    };
+    let sections = [
+        (CommandId::Library, m.text("section-quran")),
+        (CommandId::Listen, m.text("listen")),
+        (CommandId::Bookmarks, m.text("section-saved")),
+    ];
+
+    let mut row = top(chrome, 1);
+    ui.background(row, ui.styles.surface);
+    draw_command(ui, right_of(row, 1), CommandId::Help, "?", context, BOLD);
+    row = left_of(
+        row,
+        row.width
+            .saturating_sub(1 + u16::from(terminal_width >= 36)),
+    );
+    let search = CommandId::QuickOpen;
+    let find = if terminal_width >= 80 {
+        let label = m.text("action-find");
+        hints::shortcut(search, context, keymap)
+            .map_or_else(|| label.to_string(), |key| format!("{key} {label}"))
     } else {
-        let button = Button::with_title(CommandId::Menu, m);
-        if !busy {
-            let cols = ui.button(row, &button);
-            row = after(row, cols + 1);
-        }
-        let label = match page {
-            Page::Home(_) | Page::Bookmarks(_) => m.text(page.section().title()),
-            _ => "Saleh".into(),
-        };
-        let tail = if offline {
-            width(&m.text("offline")) + 2
-        } else {
-            0
-        };
-        ui.label(
-            left_of(row, row.width.saturating_sub(tail + 4)),
-            &label,
-            ui.styles.accent.patch(BOLD),
-        );
+        "⌕".into()
+    };
+    draw_command(
+        ui,
+        right_of(row, width(&find)),
+        search,
+        &find,
+        context,
+        ui.styles.accent,
+    );
+    row = left_of(row, row.width.saturating_sub(width(&find) + 1));
+    if offline {
+        let offline = m.text("offline");
+        ui.label(right_of(row, width(&offline)), &offline, ui.styles.warn);
+        row = left_of(row, row.width.saturating_sub(width(&offline) + 1));
     }
 
-    let help = Button::new(CommandId::Help, "?");
-    if !busy {
-        ui.button(right_of(row, help.width()), &help);
+    let compact_section = (terminal_width < 60).then(|| {
+        let (_, title) = sections.iter().find(|(id, _)| *id == selected).unwrap();
+        // The trigram acquired a second cell in Unicode 16, newer than the renderer's tables.
+        format!("≡ {title}")
+    });
+    let brand = if compact_section
+        .as_ref()
+        .is_some_and(|label| width(label) + width("◆ Saleh ") > row.width)
+    {
+        "◆"
+    } else {
+        "◆ Saleh"
+    };
+    draw_command(
+        ui,
+        row,
+        CommandId::Menu,
+        brand,
+        context,
+        ui.styles.accent.patch(BOLD),
+    );
+    row = after(row, width(brand) + 1);
+    if let Some(label) = compact_section {
+        draw_command(
+            ui,
+            row,
+            CommandId::Menu,
+            &label,
+            context,
+            ui.styles.selected.patch(BOLD),
+        );
+        row = after(row, width(&label));
+    } else {
+        for (index, (id, title)) in sections.into_iter().enumerate() {
+            if index > 0 {
+                ui.label(after(row, 1), "·", ui.styles.faint);
+                row = after(row, 3);
+            }
+            let style = if id == selected {
+                ui.styles.selected.patch(BOLD)
+            } else {
+                ui.styles.surface
+            };
+            draw_command(ui, row, id, &title, context, style);
+            row = after(row, width(&title));
+        }
     }
-    if offline {
-        let row = left_of(row, row.width.saturating_sub(help.width() + 2));
-        let label = m.text("offline");
-        ui.label(right_of(row, width(&label)), &label, ui.styles.warn);
+
+    if row.width >= 8 {
+        let location = match page {
+            Page::Reading(reading) => format!(
+                "{} {}:{}",
+                surahs::name(reading.surah),
+                reading.surah.number(),
+                reading.ayah,
+            ),
+            _ => m.text(page.section().title()).into_owned(),
+        };
+        ui.label(after(row, 2), &format!("› {location}"), ui.styles.muted);
     }
-    ui.rule(below(area, 1));
+    ui.rule(below(chrome, 1));
+}
+
+fn draw_command(
+    ui: &mut Ui<'_, '_, '_>,
+    area: Rect,
+    id: CommandId,
+    label: &str,
+    context: &CommandContext,
+    style: Style,
+) {
+    if id.definition().is_active(context) {
+        ui.chip(area, id, label, style);
+    } else {
+        ui.label(area, label, ui.styles.muted);
+    }
 }

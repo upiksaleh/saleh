@@ -2,8 +2,7 @@
 source: apps/saleh-cli/src/tui/tests.rs
 expression: terminal.backend()
 ---
-"  Saleh  [Library] [Listen] [Bookmarks]                           Offline  [?]  "
-"  ────────────────────────────────────────────────────────────────────────────  "
+"  ◆ Saleh Quran · Listen · Saved  › Al-Fatihah 1:1            Offline Search ?  "
 "   > Al-Fatihah  ·  Ayah 1 / 7                                         [Ayah]   "
 "                                                                                "
 "                                                                 1 ﻲٌّﺒِﻳﺮِﺠْﺗَ ﺺٌّﻧَ    "
@@ -25,4 +24,5 @@ expression: terminal.backend()
 "                                                                                "
 "                                                                                "
 "   [‹] [›] [Actions] [Back]                                                     "
-"  Esc Back   ↑↓ Ayah   PgUp/PgDn Scroll   Tab Focus   l Listen                  "
+"  ○ No recitation · c Resume                                                    "
+"  Esc Back  ↑ Up  ↓ Down  : Commands  PgUp Move up one page  c Resume   ? Help  "

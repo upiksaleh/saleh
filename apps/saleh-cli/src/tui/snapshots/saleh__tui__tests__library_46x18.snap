@@ -2,8 +2,7 @@
 source: apps/saleh-cli/src/tui/tests.rs
 expression: terminal.backend()
 ---
-" [Menu] Library                  Offline  [?] "
-" ──────────────────────────────────────────── "
+" ◆ Saleh ≡ Quran  › Library       Offline ⌕ ? "
 " > Surahs · 001 Al-Fatihah                    "
 " [/ Find surah]                               "
 " ›  001  Al-Fatihah                   7 ayahs "
@@ -19,4 +18,5 @@ expression: terminal.backend()
 "                                              "
 "                                              "
 " [Read] [Listen] [Editions]                   "
-" ↑↓ Move   Enter Read   / Find surah   q Quit "
+" ○ No recitation · c Resume                   "
+" Esc Back  ↑ Up  ↓ Down  : Commands    ? Help "

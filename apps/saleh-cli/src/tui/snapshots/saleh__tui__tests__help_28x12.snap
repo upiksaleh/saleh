@@ -2,15 +2,15 @@
 source: apps/saleh-cli/src/tui/tests.rs
 expression: terminal.backend()
 ---
-" [Menu] Libra… Offline  [?] "
+" ◆ Saleh ≡ Quran Offline ⌕? "
 " ┌ Help ──────────────────┐ "
 " │ >Tab and Shift+Tab   ┃ │ "
-" │  move focus. Enter   ┃ │ "
+" │  move focus. Enter   │ │ "
 " │  activates the       │ │ "
 " │  focused control. Esc│ │ "
 " │  goes back. Scroll a │ │ "
-" │  panel with the      │ │ "
 " │                        │ "
 " │ [Close] [Quit]         │ "
 " └────────────────────────┘ "
-" ↑↓ Move   Enter Read       "
+" [Read] [Listen] [Editions] "
+" ○ No recitation · Resume   "

@@ -68,7 +68,6 @@ pub(in crate::tui) struct Command {
     #[allow(dead_code, reason = "Metadata for grouped command views")]
     pub category: Category,
     pub default_keys: &'static [Binding],
-    #[allow(dead_code, reason = "Metadata for the contextual hint row")]
     pub hint_priority: u8,
     pub handler: Handler,
     when: fn(&CommandContext) -> bool,
@@ -132,7 +131,7 @@ commands! {
     Back: "app.back", "action-back", Saleh, 0;
     |_| true; &[plain(Esc)]; Command(App::back),
 
-    QuickOpen: "app.quick-open", "command-quick-open", Saleh, 10;
+    QuickOpen: "app.quick-open", "command-quick-open", Saleh, 15;
     CommandContext::filter; &[control(Char('p'))];
     Command(effect!(app => app.filter_library())),
 
@@ -145,7 +144,7 @@ commands! {
     ]; Command(effect!(app => app.help())),
 
     Menu: "app.menu", "menu", Saleh, 70;
-    |context| context.page() && !context.busy(); &[];
+    |context| context.page() && !context.busy(); &[plain(F(10))];
     Command(effect!(app => app.open_dialog(Dialog::Menu))),
 
     Library: "view.library", "library", View, 60;
@@ -265,6 +264,10 @@ commands! {
     CommandContext::download; &[plain(Char('d')).when(CommandContext::page)];
     Command(effect!(app => app.browser_action(CommandId::Download)?)),
 
+    Resume: "playback.resume", "audio-continue", Playback, 55;
+    |context| context.page() && !context.playing && !context.busy(); &[plain(Char('c'))];
+    Command(effect!(app => app.resume_playback()?)),
+
     Player: "playback.controls", "player", Playback, 65;
     |context| context.page() && context.playing; &[plain(Char('p'))];
     Command(effect!(app => app.open_dialog(Dialog::Player))),
@@ -283,11 +286,13 @@ commands! {
     Command(effect!(app => app.playback_credit())),
 
     SeekBackward: "playback.seek-backward", "command-seek-backward", Playback, 80;
-    CommandContext::playback_seek_bar; &[plain(Left)];
+    |context| context.player_controls() && context.seekable;
+    &[plain(Char(',')), plain(Left).when(CommandContext::seek_bar)];
     Control(effect!(app => app.seek_relative(false)?)),
 
     SeekForward: "playback.seek-forward", "command-seek-forward", Playback, 80;
-    CommandContext::playback_seek_bar; &[plain(Right)];
+    |context| context.player_controls() && context.seekable;
+    &[plain(Char('.')), plain(Right).when(CommandContext::seek_bar)];
     Control(effect!(app => app.seek_relative(true)?)),
 }
 

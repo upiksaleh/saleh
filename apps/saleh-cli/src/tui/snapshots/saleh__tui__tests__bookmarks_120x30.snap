@@ -2,8 +2,7 @@
 source: apps/saleh-cli/src/tui/tests.rs
 expression: terminal.backend()
 ---
-"  Saleh  [Library] [Listen] [Bookmarks]                                                                   Offline  [?]  "
-"  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────  "
+"  ◆ Saleh Quran · Listen · Saved  › Bookmarks                                                         Offline Search ?  "
 "  > Bookmarks                                                           │ Morning reading                               "
 "  ›  Morning reading                                                1:1 │                                               "
 "                                                                        │ kufan 1:1 · saleh-test/synthetic-example      "
@@ -31,4 +30,5 @@ expression: terminal.backend()
 "                                                                        │                                               "
 "                                                                        │                                               "
 "  [Open] [Details] [Back]                                                                                               "
-"  Esc Back   ↑↓ Move   Tab Focus                                                                                        "
+"  ○ No recitation · c Resume                                                                                            "
+"  Esc Back  ↑ Up  ↓ Down  Enter Open selection  : Commands  PgUp Move up one page                               ? Help  "

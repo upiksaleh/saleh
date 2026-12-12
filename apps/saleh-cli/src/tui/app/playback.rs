@@ -1,8 +1,10 @@
 use std::time::Duration;
 
+use crate::audio_library::AudioLibrary;
 use crate::playback::{Playback, SeekInfo};
 use crate::profile::StoreResult;
 use crate::tui::player::{self, PlayerView};
+use crate::tui::sections::Page;
 use crate::tui::surahs;
 use crate::tui::ui::dialog::{Dialog, InputDialog, InputKind};
 
@@ -46,8 +48,27 @@ impl App {
         self.playback = Some(player);
     }
 
+    pub(in crate::tui) fn resume_playback(&mut self) -> StoreResult<()> {
+        let saved = AudioLibrary::last_playback(&self.profile)?;
+        self.show_listen()?;
+        if let Some(record) = saved {
+            if let Page::Listen(browser) = &mut self
+                .pages
+                .last_mut()
+                .expect("the library page stays open")
+                .content
+            {
+                browser.resume(record, &self.messages);
+            }
+        }
+        Ok(())
+    }
+
     fn finish_playback(&mut self, notice: String) {
         self.playback = None;
+        if let Ok(record) = AudioLibrary::last_playback(&self.profile) {
+            self.last_playback = record;
+        }
         self.seek_info = SeekInfo::default();
         if let Some(index) = self.dialogs.iter().position(|d| {
             matches!(

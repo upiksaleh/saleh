@@ -110,13 +110,17 @@ impl App {
     }
 
     pub(super) fn command_context(&self) -> CommandContext {
+        self.context_for(self.map.area.is_empty() || layout::supports(self.map.area))
+    }
+
+    pub(super) fn context_for(&self, supported: bool) -> CommandContext {
         CommandContext::new(
             &self.current().content,
             self.dialogs.last().map(|layer| &layer.content),
             self.focus(),
             self.playback.is_some(),
             self.seek_limit().is_some(),
-            self.map.area.is_empty() || layout::supports(self.map.area),
+            supported,
         )
     }
 

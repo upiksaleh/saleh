@@ -2,8 +2,7 @@
 source: apps/saleh-cli/src/tui/tests.rs
 expression: terminal.backend()
 ---
-" [Menu] Bookm… Offline  [?] "
-" ────────────────────────── "
+" ◆ Saleh ≡ Saved Offline ⌕? "
 " > Bookmarks                "
 " Morning reading · 1:1      "
 " ›  Morning reading     1:1 "
@@ -12,5 +11,6 @@ expression: terminal.backend()
 "                            "
 "                            "
 "                            "
+"                            "
 " [Open] [Details] [Back]    "
-" Esc Back   ↑↓ Move         "
+" ○ No recitation · c Resume "
