@@ -17,8 +17,9 @@ use store::{Kind, Record, Store};
 pub(crate) const BUILTIN_FRESH_SECONDS: i64 = 6 * 60 * 60;
 pub(crate) const OTHER_FRESH_SECONDS: i64 = 24 * 60 * 60;
 
-/// The public key of the built-in catalog. Set once the catalog is published.
-pub(crate) const BUILTIN_KEY: Option<&str> = None;
+/// The public key of the built-in catalog, published beside it as `catalog.pub`.
+pub(crate) const BUILTIN_KEY: Option<&str> =
+    Some("RWROn9w//mIPzDjVNFmlqjaL7qz9aCSE0PO0kerj/NMuGlQGcWZVpK68");
 pub(crate) const BUILTIN_ID: &str = "saleh";
 /// Where the built-in catalog is published, tried in order.
 pub(crate) const BUILTIN_LOCATIONS: [&str; 3] = [

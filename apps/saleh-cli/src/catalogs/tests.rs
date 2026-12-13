@@ -328,3 +328,10 @@ fn leaves_a_user_catalog_with_the_builtin_id_alone() {
     let record = with_builtin.store.get("saleh-sample").unwrap().unwrap();
     assert_eq!(record.kind, Kind::File);
 }
+
+#[test]
+fn the_published_builtin_key_is_a_minisign_public_key() {
+    let builtin = Builtin::published().expect("the built-in catalog has a key");
+    saleh_catalog::PublicKey::decode(&builtin.key).unwrap();
+    assert_eq!(builtin.id, "saleh");
+}

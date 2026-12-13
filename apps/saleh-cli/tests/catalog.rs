@@ -40,6 +40,17 @@ fn json(result: Output) -> Value {
     serde_json::from_str(&success(result)).unwrap()
 }
 
+/// The IDs of the catalogs the user added, without the built-in one.
+fn user_catalogs(listed: &Value) -> Vec<&str> {
+    listed["catalogs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["kind"] != "builtin")
+        .map(|c| c["id"].as_str().unwrap())
+        .collect()
+}
+
 fn path(path: &Path) -> &str {
     path.to_str().unwrap()
 }
@@ -100,7 +111,16 @@ fn publishes_signs_and_adds_a_local_catalog() {
 
     let listed = json(cli(&data, &["catalog", "list", "--json"]));
     assert_eq!(listed["schema_version"], 1);
-    assert_eq!(listed["catalogs"][0]["id"], "family");
+    assert_eq!(user_catalogs(&listed), ["family"]);
+    let builtin: Vec<_> = listed["catalogs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["kind"] == "builtin")
+        .collect();
+    assert_eq!(builtin.len(), 1);
+    assert_eq!(builtin[0]["id"], "saleh");
+    assert_eq!(builtin[0]["trust"], "builtin");
 
     let shown = json(cli(&data, &["catalog", "show", "family", "--json"]));
     let entries = shown["catalog"]["entries"].as_array().unwrap();
@@ -109,7 +129,7 @@ fn publishes_signs_and_adds_a_local_catalog() {
 
     success(cli(&data, &["catalog", "remove", "family"]));
     let listed = json(cli(&data, &["catalog", "list", "--json"]));
-    assert!(listed["catalogs"].as_array().unwrap().is_empty());
+    assert!(user_catalogs(&listed).is_empty());
 }
 
 #[test]
@@ -153,7 +173,7 @@ fn refuses_a_catalog_changed_after_signing() {
     let result = cli(&data, &["catalog", "add", path(&site), "--yes"]);
     assert_eq!(result.status.code(), Some(1));
     let listed = json(cli(&data, &["catalog", "list", "--json"]));
-    assert!(listed["catalogs"].as_array().unwrap().is_empty());
+    assert!(user_catalogs(&listed).is_empty());
 }
 
 #[test]
@@ -183,7 +203,7 @@ fn asks_for_confirmation_before_adding() {
     assert!(message.contains("Trust: unverified"), "{message}");
     assert!(message.contains("--yes"), "{message}");
     let listed = json(cli(&data, &["catalog", "list", "--json"]));
-    assert!(listed["catalogs"].as_array().unwrap().is_empty());
+    assert!(user_catalogs(&listed).is_empty());
 }
 
 #[test]
@@ -237,7 +257,7 @@ fn refreshes_a_local_catalog_and_needs_a_connection_offline() {
         .replace("\"sequence\": 1", "\"sequence\": 2");
     fs::write(&root, text).unwrap();
 
-    let refreshed = json(online(&data, &["catalog", "refresh", "--json"]));
+    let refreshed = json(online(&data, &["catalog", "refresh", "family", "--json"]));
     assert_eq!(refreshed["catalogs"][0]["id"], "family");
     assert_eq!(refreshed["catalogs"][0]["ok"], true);
     assert_eq!(refreshed["catalogs"][0]["sequence"], 2);
