@@ -128,6 +128,8 @@ pub(in crate::tui) struct ListRow {
     id: Option<RowId>,
     label: String,
     hint: String,
+    /// The hint gives way when the label would not fit beside it.
+    minor: bool,
 }
 
 impl ListRow {
@@ -136,6 +138,7 @@ impl ListRow {
             id: Some(id),
             label: label.into(),
             hint: String::new(),
+            minor: false,
         }
     }
 
@@ -144,12 +147,21 @@ impl ListRow {
             id: None,
             label: label.into(),
             hint: String::new(),
+            minor: false,
         }
     }
 
     pub fn hint(self, hint: impl Into<String>) -> Self {
         Self {
             hint: hint.into(),
+            ..self
+        }
+    }
+
+    /// Keeps the label whole on a narrow row by dropping the hint, for rows whose name matters more.
+    pub fn minor(self) -> Self {
+        Self {
+            minor: true,
             ..self
         }
     }
@@ -180,6 +192,7 @@ impl Ui<'_, '_, '_> {
             enabled,
             |ui, row_area, index, selected| {
                 let row = row(index);
+                let minor_hidden = row.minor && row.width() > row_area.width;
                 let Some(id) = row.id else {
                     ui.label(row_area, &row.label, ui.styles.accent);
                     return None;
@@ -190,10 +203,11 @@ impl Ui<'_, '_, '_> {
                 } else {
                     (" ", Style::new(), ui.styles.muted)
                 };
+                let hint = if minor_hidden { "" } else { row.hint.as_str() };
                 ui.paired(
                     row_area,
                     &format!("{prefix}  {}", row.label),
-                    &row.hint,
+                    hint,
                     label_style,
                     hint_style,
                 );

@@ -235,11 +235,12 @@ impl Section for Browser {
                 CatalogRow::Catalog(item) => {
                     ListRow::new(RowId::Catalog(Some(item.id.clone())), &item.title)
                         .hint(item.hint(m))
+                        .minor()
                 }
                 CatalogRow::Search => {
                     let row = ListRow::new(RowId::Catalog(None), m.text("catalog-search"));
                     if offline {
-                        row.hint(m.text("catalog-online-only"))
+                        row.hint(m.text("catalog-online-only")).minor()
                     } else {
                         row
                     }
@@ -250,7 +251,9 @@ impl Section for Browser {
                     .hint(r.count.to_string())
             }),
             Screen::Entries { choices, .. } => draw_choices(ui, list, choices, !busy, |r| {
-                ListRow::new(RowId::Entry(r.id.clone()), &r.title).hint(m.text(r.kind))
+                ListRow::new(RowId::Entry(r.id.clone()), &r.title)
+                    .hint(m.text(r.kind))
+                    .minor()
             }),
         }
     }

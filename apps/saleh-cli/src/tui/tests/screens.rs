@@ -383,5 +383,5 @@ fn catalog_tab_lists_catalogs_with_trust_and_opens_their_entries() {
     press(&mut app, KeyCode::Char('/'));
     let output = screen(&mut terminal, &mut app, &layout);
     assert!(output.contains("Perlu koneksi"), "{output}");
-    assert!(output.contains("Belum terverifikasi"), "{output}");
+    assert!(output.contains("Belum diverifikasi"), "{output}");
 }

@@ -103,14 +103,9 @@ pub(super) struct Shelf {
 }
 
 impl Shelf {
+    /// The name from the catalog list, so the catalog reads the same on every screen.
     pub fn title(&self) -> String {
-        self.opened
-            .loaded
-            .catalog
-            .root
-            .title
-            .get(self.language)
-            .to_owned()
+        self.opened.record.title.clone()
     }
 
     pub fn entry(&self, id: &str) -> Option<&Entry> {
