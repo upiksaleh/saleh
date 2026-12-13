@@ -1,0 +1,12 @@
+{
+  "schema": "saleh.catalog/1",
+  "id": "foreign-host",
+  "title": {"en": "Media on an undeclared host"},
+  "publisher": {"name": "Example"},
+  "sequence": 1,
+  "media_hosts": ["example.org"],
+  "items": [
+    {"kind": "recording", "id": "clip", "title": {"en": "Clip"},
+     "media": {"url": "https://evil.example.net/clip.mp3", "sha256": "eff84595821c1ddaf94700076134e3d2ff4381e25a1a6a805eea82c886757043"}}
+  ]
+}

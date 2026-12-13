@@ -1,0 +1,22 @@
+{
+  "schema": "saleh.catalog/1",
+  "items": [
+    {
+      "kind": "recitation",
+      "id": "mahmoud-husary-r1",
+      "reciter": {"name": {"id": "Mahmoud Khalil Al-Hussary"}},
+      "style": "murattal",
+      "riwayah": "hafs_an_asim",
+      "surahs": "1-114",
+      "source": {"provider": "mp3quran", "code": "mahmoud-husary/r1"},
+      "rights": {"stream": "allowed", "download": "allowed", "redistribute": "unknown"},
+      "attribution": {"publisher": "MP3Quran", "terms_url": "https://apiquran.mp3quran.net/eng/privacy/"}
+    },
+    {
+      "kind": "collection",
+      "id": "juz-amma",
+      "title": {"id": "Juz Amma"},
+      "entries": [{"ref": "mahmoud-husary-r1", "surahs": "78-114"}]
+    }
+  ]
+}

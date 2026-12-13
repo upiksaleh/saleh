@@ -1,0 +1,696 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/upiksaleh/saleh/blob/main/crates/saleh-catalog/schema/saleh.catalog-1.schema.json",
+  "title": "Saleh catalog, version 1",
+  "description": "A static catalog of recitations, recordings, playlists and reading lists. A root file has metadata and may list shard files under sections; a shard has only schema and items. Readers ignore unknown fields and skip entries of unknown kinds.",
+  "type": "object",
+  "required": [
+    "schema"
+  ],
+  "properties": {
+    "schema": {
+      "const": "saleh.catalog/1"
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/root"
+    },
+    {
+      "$ref": "#/$defs/shard"
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{64}$"
+    },
+    "https": {
+      "type": "string",
+      "pattern": "^https://[^\\s#@/?]+([/?][^\\s#]*)?$",
+      "maxLength": 4096
+    },
+    "relativePath": {
+      "type": "string",
+      "pattern": "^[^/\\s\\\\#?%][^\\s\\\\#?%]*$",
+      "maxLength": 512
+    },
+    "time": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "text": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9]{1,8}(-[A-Za-z0-9]{1,8})*$"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "surahs": {
+      "type": "string",
+      "pattern": "^\\d{1,3}(-\\d{1,3})?(,\\d{1,3}(-\\d{1,3})?)*$"
+    },
+    "verses": {
+      "type": "string",
+      "pattern": "^\\d{1,3}:\\d{1,3}(-\\d{1,3})?$"
+    },
+    "permission": {
+      "enum": [
+        "allowed",
+        "forbidden",
+        "unknown"
+      ]
+    },
+    "rights": {
+      "type": "object",
+      "properties": {
+        "stream": {
+          "$ref": "#/$defs/permission"
+        },
+        "download": {
+          "$ref": "#/$defs/permission"
+        },
+        "redistribute": {
+          "$ref": "#/$defs/permission"
+        },
+        "read": {
+          "$ref": "#/$defs/permission"
+        }
+      }
+    },
+    "attribution": {
+      "type": "object",
+      "properties": {
+        "publisher": {
+          "type": "string"
+        },
+        "license": {
+          "type": "string"
+        },
+        "license_url": {
+          "$ref": "#/$defs/https"
+        },
+        "terms_url": {
+          "$ref": "#/$defs/https"
+        },
+        "notice": {
+          "type": "string"
+        }
+      }
+    },
+    "reciter": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "root": {
+      "required": [
+        "schema",
+        "id",
+        "title",
+        "publisher",
+        "sequence"
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "sections"
+          ]
+        },
+        {
+          "required": [
+            "items"
+          ]
+        }
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "title": {
+          "$ref": "#/$defs/text"
+        },
+        "description": {
+          "$ref": "#/$defs/text"
+        },
+        "publisher": {
+          "type": "object",
+          "required": [
+            "name"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "url": {
+              "$ref": "#/$defs/https"
+            },
+            "contact": {
+              "$ref": "#/$defs/https"
+            }
+          }
+        },
+        "license": {
+          "type": "string"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "updated": {
+          "$ref": "#/$defs/time"
+        },
+        "expires": {
+          "$ref": "#/$defs/time"
+        },
+        "languages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "media_hosts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$"
+          }
+        },
+        "mirrors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/https"
+          }
+        },
+        "sections": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "title",
+              "href",
+              "sha256",
+              "bytes"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "title": {
+                "$ref": "#/$defs/text"
+              },
+              "href": {
+                "$ref": "#/$defs/relativePath"
+              },
+              "sha256": {
+                "$ref": "#/$defs/sha256"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8388608
+              }
+            }
+          }
+        },
+        "items": {
+          "$ref": "#/$defs/items"
+        }
+      }
+    },
+    "shard": {
+      "required": [
+        "schema",
+        "items"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "id"
+            ]
+          },
+          {
+            "required": [
+              "sections"
+            ]
+          }
+        ]
+      },
+      "properties": {
+        "items": {
+          "$ref": "#/$defs/items"
+        }
+      }
+    },
+    "items": {
+      "type": "array",
+      "maxItems": 50000,
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "kind": {
+            "type": "string"
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "recitation"
+                }
+              }
+            },
+            "then": {
+              "$ref": "#/$defs/recitation"
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "recording"
+                }
+              }
+            },
+            "then": {
+              "$ref": "#/$defs/recording"
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "collection"
+                }
+              }
+            },
+            "then": {
+              "$ref": "#/$defs/collection"
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "verses"
+                }
+              }
+            },
+            "then": {
+              "$ref": "#/$defs/verseList"
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "edition"
+                }
+              }
+            },
+            "then": {
+              "$ref": "#/$defs/edition"
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "link"
+                }
+              }
+            },
+            "then": {
+              "$ref": "#/$defs/link"
+            }
+          }
+        ]
+      }
+    },
+    "recitation": {
+      "required": [
+        "reciter",
+        "surahs"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "source"
+          ]
+        },
+        {
+          "required": [
+            "files"
+          ]
+        }
+      ],
+      "properties": {
+        "reciter": {
+          "$ref": "#/$defs/reciter"
+        },
+        "title": {
+          "$ref": "#/$defs/text"
+        },
+        "style": {
+          "type": "string"
+        },
+        "riwayah": {
+          "type": "string"
+        },
+        "numbering": {
+          "const": "kufan"
+        },
+        "surahs": {
+          "$ref": "#/$defs/surahs"
+        },
+        "source": {
+          "type": "object",
+          "required": [
+            "provider",
+            "code"
+          ],
+          "properties": {
+            "provider": {
+              "type": "string",
+              "pattern": "^[a-z0-9_-]{1,40}$"
+            },
+            "code": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "files": {
+          "type": "object",
+          "required": [
+            "base"
+          ],
+          "anyOf": [
+            {
+              "required": [
+                "pattern"
+              ]
+            },
+            {
+              "required": [
+                "by_surah"
+              ]
+            }
+          ],
+          "properties": {
+            "base": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/https"
+                },
+                {
+                  "pattern": "/$"
+                }
+              ]
+            },
+            "pattern": {
+              "type": "string",
+              "pattern": "\\{surah(:0[1-3])?\\}"
+            },
+            "by_surah": {
+              "type": "object",
+              "propertyNames": {
+                "pattern": "^\\d{1,3}$"
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/relativePath"
+              }
+            },
+            "format": {
+              "type": "string"
+            },
+            "assets": {
+              "type": "object",
+              "propertyNames": {
+                "pattern": "^\\d{1,3}$"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "sha256": {
+                    "$ref": "#/$defs/sha256"
+                  },
+                  "bytes": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "duration_ms": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "rights": {
+          "$ref": "#/$defs/rights"
+        },
+        "attribution": {
+          "$ref": "#/$defs/attribution"
+        }
+      }
+    },
+    "recording": {
+      "required": [
+        "title",
+        "media"
+      ],
+      "properties": {
+        "title": {
+          "$ref": "#/$defs/text"
+        },
+        "reciter": {
+          "$ref": "#/$defs/reciter"
+        },
+        "riwayah": {
+          "type": "string"
+        },
+        "numbering": {
+          "const": "kufan"
+        },
+        "verses": {
+          "$ref": "#/$defs/verses"
+        },
+        "surah": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 114
+        },
+        "media": {
+          "type": "object",
+          "required": [
+            "url",
+            "sha256"
+          ],
+          "properties": {
+            "url": {
+              "$ref": "#/$defs/https"
+            },
+            "sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "duration_ms": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "format": {
+              "type": "string"
+            }
+          }
+        },
+        "timings": {
+          "type": "object",
+          "required": [
+            "href",
+            "sha256"
+          ],
+          "properties": {
+            "href": {
+              "$ref": "#/$defs/relativePath"
+            },
+            "sha256": {
+              "$ref": "#/$defs/sha256"
+            }
+          }
+        },
+        "rights": {
+          "$ref": "#/$defs/rights"
+        },
+        "attribution": {
+          "$ref": "#/$defs/attribution"
+        }
+      }
+    },
+    "collection": {
+      "required": [
+        "title",
+        "entries"
+      ],
+      "properties": {
+        "title": {
+          "$ref": "#/$defs/text"
+        },
+        "description": {
+          "$ref": "#/$defs/text"
+        },
+        "entries": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "ref"
+            ],
+            "properties": {
+              "catalog": {
+                "$ref": "#/$defs/id"
+              },
+              "ref": {
+                "$ref": "#/$defs/id"
+              },
+              "surahs": {
+                "$ref": "#/$defs/surahs"
+              }
+            }
+          }
+        }
+      }
+    },
+    "verseList": {
+      "required": [
+        "title",
+        "entries"
+      ],
+      "properties": {
+        "title": {
+          "$ref": "#/$defs/text"
+        },
+        "numbering": {
+          "const": "kufan"
+        },
+        "entries": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "range"
+            ],
+            "properties": {
+              "range": {
+                "$ref": "#/$defs/verses"
+              },
+              "note": {
+                "$ref": "#/$defs/text"
+              }
+            }
+          }
+        }
+      }
+    },
+    "edition": {
+      "required": [
+        "type",
+        "language",
+        "package"
+      ],
+      "properties": {
+        "title": {
+          "$ref": "#/$defs/text"
+        },
+        "type": {
+          "enum": [
+            "arabic_text",
+            "translation"
+          ]
+        },
+        "language": {
+          "type": "string"
+        },
+        "package": {
+          "type": "object",
+          "required": [
+            "url",
+            "sha256"
+          ],
+          "properties": {
+            "url": {
+              "$ref": "#/$defs/https"
+            },
+            "sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "manifest_sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "rights": {
+          "$ref": "#/$defs/rights"
+        },
+        "attribution": {
+          "$ref": "#/$defs/attribution"
+        }
+      }
+    },
+    "link": {
+      "required": [
+        "title",
+        "url"
+      ],
+      "properties": {
+        "title": {
+          "$ref": "#/$defs/text"
+        },
+        "url": {
+          "$ref": "#/$defs/https"
+        },
+        "rel": {
+          "type": "string"
+        },
+        "public_key": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "schema": "saleh.catalog/1",
+  "id": "bad-collection",
+  "title": {"en": "Broken references"},
+  "publisher": {"name": "Example"},
+  "sequence": 1,
+  "items": [
+    {"kind": "verses", "id": "reading", "title": {"en": "Reading"}, "entries": [{"range": "1:1-7"}]},
+    {"kind": "collection", "id": "mix", "title": {"en": "Mix"}, "entries": [{"ref": "missing"}, {"ref": "reading"}]}
+  ]
+}

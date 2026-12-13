@@ -1,0 +1,90 @@
+{
+  "schema": "saleh.catalog/1",
+  "id": "contoh-ahmad",
+  "title": {"id": "Tilawah Ustaz Ahmad", "en": "Ustaz Ahmad recitations"},
+  "description": {"en": "Synthetic sample catalog for tests. Names and digests are made up."},
+  "publisher": {"name": "Ahmad", "url": "https://github.com/example/saleh-catalog-ahmad"},
+  "license": "CC0-1.0",
+  "sequence": 7,
+  "updated": "2026-12-13T03:00:00Z",
+  "expires": "2027-03-13T00:00:00Z",
+  "languages": ["id", "en"],
+  "media_hosts": ["github.com", "githubusercontent.com"],
+  "future_field": {"ignored": true},
+  "items": [
+    {
+      "kind": "recitation",
+      "id": "husary-murattal",
+      "reciter": {"name": {"en": "Mahmoud Khalil Al-Hussary", "ar": "محمود خليل الحصري"}},
+      "style": "murattal",
+      "riwayah": "hafs_an_asim",
+      "numbering": "kufan",
+      "surahs": "1-114",
+      "source": {"provider": "mp3quran", "code": "mahmoud-husary/r1"},
+      "rights": {"stream": "allowed", "download": "allowed", "redistribute": "unknown"},
+      "attribution": {"publisher": "MP3Quran", "terms_url": "https://apiquran.mp3quran.net/eng/privacy/"}
+    },
+    {
+      "kind": "recitation",
+      "id": "ahmad-juz-amma",
+      "reciter": {"name": {"id": "Ustaz Ahmad"}},
+      "surahs": "78-114",
+      "files": {
+        "base": "https://github.com/example/saleh-catalog-ahmad/releases/download/juz-amma-v1/",
+        "pattern": "{surah:03}.mp3",
+        "format": "mp3",
+        "assets": {"78": {"sha256": "349c41201b62db851192665c504b350ff98c6b45fb62a8a2161f78b6534d8de9", "bytes": 3145728, "duration_ms": 312000}}
+      },
+      "rights": {"stream": "allowed", "download": "allowed", "redistribute": "allowed"},
+      "attribution": {"publisher": "Ahmad", "license": "CC-BY-4.0"}
+    },
+    {
+      "kind": "recording",
+      "id": "ayat-kursi",
+      "title": {"id": "Ayat Kursi"},
+      "reciter": {"name": {"id": "Ustaz Ahmad"}},
+      "verses": "2:255",
+      "media": {
+        "url": "https://github.com/example/saleh-catalog-ahmad/releases/download/pilihan-v1/002255.mp3",
+        "sha256": "EFF84595821C1DDAF94700076134E3D2FF4381E25A1A6A805EEA82C886757043",
+        "bytes": 655360,
+        "duration_ms": 52000,
+        "format": "mp3"
+      },
+      "timings": {"href": "timings/ayat-kursi.json", "sha256": "f6cfb8c3f101748fab3f98b775ae62e1b58891817d14477a2f4cc15e0e1bb9f8"},
+      "rights": {"stream": "allowed", "download": "allowed", "redistribute": "allowed"},
+      "attribution": {"publisher": "Ahmad", "license": "CC-BY-4.0"}
+    },
+    {
+      "kind": "collection",
+      "id": "jumat",
+      "title": {"id": "Jumat: Al-Kahfi dan penutup"},
+      "entries": [
+        {"ref": "husary-murattal", "surahs": "18"},
+        {"catalog": "saleh", "ref": "mishari-alafasy-r1", "surahs": "112-114"},
+        {"ref": "ayat-kursi"}
+      ]
+    },
+    {
+      "kind": "verses",
+      "id": "hafalan",
+      "title": {"id": "Ayat pilihan untuk dihafal"},
+      "entries": [{"range": "2:255", "note": {"id": "Ayat Kursi"}}, {"range": "2:285-286"}, {"range": "59:22-24"}]
+    },
+    {
+      "kind": "edition",
+      "id": "terjemahan-contoh",
+      "type": "translation",
+      "language": "id",
+      "package": {
+        "url": "https://github.com/example/saleh-catalog-ahmad/releases/download/edisi-v1/terjemahan.tar",
+        "sha256": "7755d70c2970a14b8a6fbdb768dadf252ab813990c112ba47d2b368410603f84",
+        "manifest_sha256": "05b3abf2579a5eb66403cd78be557fd860633a1fe2103c7642030defe32c657f",
+        "bytes": 2097152
+      },
+      "rights": {"read": "allowed", "download": "allowed", "redistribute": "allowed"}
+    },
+    {"kind": "link", "id": "quranify", "title": {"id": "Quranify"}, "url": "https://quranify.pro/id", "rel": "website"},
+    {"kind": "hologram", "id": "from-the-future", "title": {"en": "A kind this reader does not know"}}
+  ]
+}

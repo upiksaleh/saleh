@@ -1,5 +1,5 @@
 [workspace]
-members = ["apps/saleh-cli", "crates/saleh-quran", "crates/saleh-reader", "crates/saleh-player", "crates/saleh-recitation"]
+members = ["apps/saleh-cli", "crates/saleh-quran", "crates/saleh-reader", "crates/saleh-player", "crates/saleh-recitation", "crates/saleh-catalog"]
 resolver = "3"
 
 [workspace.package]

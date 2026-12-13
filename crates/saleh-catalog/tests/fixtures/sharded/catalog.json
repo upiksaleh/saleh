@@ -1,0 +1,31 @@
+{
+  "schema": "saleh.catalog/1",
+  "id": "saleh-sample",
+  "title": {
+    "id": "Katalog contoh",
+    "en": "Sample catalog"
+  },
+  "publisher": {
+    "name": "Saleh tests"
+  },
+  "sequence": 412,
+  "updated": "2026-12-13T03:00:00Z",
+  "expires": "2027-01-10T00:00:00Z",
+  "media_hosts": [
+    "mp3quran.net"
+  ],
+  "mirrors": [
+    "https://cdn.jsdelivr.net/gh/example/saleh-catalog@main/catalog.json"
+  ],
+  "sections": [
+    {
+      "id": "mp3quran-id",
+      "title": {
+        "id": "Tilawah MP3Quran"
+      },
+      "href": "mp3quran/id.json",
+      "sha256": "3813eec55427c4a855ce4609c3ae711c7b9516eed1cc58eb260e8b267c2c0f4e",
+      "bytes": 708
+    }
+  ]
+}
