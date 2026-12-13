@@ -137,6 +137,7 @@ impl App {
             self.seek_limit().is_some(),
             supported,
         )
+        .with_tracks(self.track_moves())
     }
 
     pub(in crate::tui) fn activate_focused(&mut self) -> Effect {

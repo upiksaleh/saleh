@@ -5,6 +5,7 @@ mod messages;
 mod palette;
 mod player;
 mod preferences;
+mod queue;
 mod sections;
 mod shell;
 mod surahs;

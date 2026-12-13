@@ -1,0 +1,16 @@
+---
+source: apps/saleh-cli/src/tui/tests/screens.rs
+expression: terminal.backend()
+---
+" ◆ Saleh ≡ Dengar Luring ⌕? "
+"  Lokal    Katalog    Antr… "
+"                            "
+" > Antrean                  "
+" Al-Fatihah · Synthetic to… "
+" 1.  Al-Fatihah · S…  Lokal "
+" 2.  Al-Baqarah · S…  Lokal "
+"                            "
+"                            "
+"  Putar                     "
+"  Hapus dari antrean        "
+" ○ Diam   c Lanjutkan       "

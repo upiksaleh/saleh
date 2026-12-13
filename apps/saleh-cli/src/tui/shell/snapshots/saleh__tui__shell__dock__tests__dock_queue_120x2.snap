@@ -1,0 +1,6 @@
+---
+source: apps/saleh-cli/src/tui/shell/dock.rs
+expression: "render(width, rows, Some(&queued), &idle)"
+---
+"▶ Al-Fatihah · Husary                                                                           Ayat 4 ≈   Lokal ✓   ≡ 3"
+" ◀◀   ❚❚   ▶▶   0:23    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━●───────────────────────────────────────────  0:57   ↻ surah  1.25×"

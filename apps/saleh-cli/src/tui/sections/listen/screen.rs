@@ -7,6 +7,7 @@ use saleh_recitation::{Recitation, Reciter};
 use crate::audio_library::RecordingEntry;
 use crate::tui::hit::RowId;
 use crate::tui::messages::Messages;
+use crate::tui::queue::Track;
 use crate::tui::surahs;
 use crate::tui::ui::list::Choices;
 
@@ -38,8 +39,11 @@ pub(super) enum Screen {
     Sets(Choices<Recitation>),
     Surahs {
         code: String,
+        reciter: String,
         choices: Choices<SurahId>,
     },
+    /// The play queue, in play order.
+    Queue(Choices<Track>),
 }
 
 impl Screen {
@@ -58,6 +62,7 @@ impl Screen {
                 .selected()
                 .map(|r| RowId::CatalogSection(r.id.clone())),
             Self::Entries { choices, .. } => choices.selected().map(|r| RowId::Entry(r.id.clone())),
+            Self::Queue(choices) => choices.cursor.selected().map(RowId::Queued),
             Self::Search(_) => None,
         }
     }
@@ -85,6 +90,7 @@ impl Screen {
             }),
             Self::Sections { choices, .. } => choices.selected().map(|r| r.title.clone()),
             Self::Entries { choices, .. } => choices.selected().map(|r| r.title.clone()),
+            Self::Queue(choices) => choices.selected().map(Track::label),
         }
     }
 
@@ -100,12 +106,13 @@ impl Screen {
             Self::Catalogs(rows) => rows.selected().is_some(),
             Self::Sections { choices, .. } => choices.selected().is_some(),
             Self::Entries { choices, .. } => choices.selected().is_some(),
+            Self::Queue(choices) => choices.selected().is_some(),
         }
     }
 
     pub fn primary_label(&self) -> &'static str {
         match self {
-            Self::Installed(_) => "action-play",
+            Self::Installed(_) | Self::Queue(_) => "action-play",
             Self::Search(_) => "action-find",
             Self::Reciters(_) | Self::Sets(_) => "action-select",
             Self::Surahs { .. } | Self::Tracks { .. } => "action-stream",
@@ -128,6 +135,7 @@ impl Screen {
             Self::Catalogs(_) => "catalogs",
             Self::Sections { .. } => "catalog-sections",
             Self::Entries { .. } => "catalog-entries",
+            Self::Queue(_) => "queue",
         }
     }
 
@@ -148,6 +156,10 @@ impl Screen {
                 choices.select(|r| r.id == *id)
             }
             (Self::Entries { choices, .. }, RowId::Entry(id)) => choices.select(|r| r.id == *id),
+            (Self::Queue(choices), RowId::Queued(index)) if *index < choices.rows.len() => {
+                choices.cursor.select(Some(*index));
+                true
+            }
             _ => false,
         }
     }
@@ -161,6 +173,7 @@ impl Screen {
             Self::Catalogs(rows) => rows.navigate(key),
             Self::Sections { choices, .. } => choices.navigate(key),
             Self::Entries { choices, .. } => choices.navigate(key),
+            Self::Queue(choices) => choices.navigate(key),
             Self::Search(_) => (),
         }
     }
@@ -174,6 +187,7 @@ impl Screen {
             Self::Catalogs(rows) => rows.scroll(delta),
             Self::Sections { choices, .. } => choices.scroll(delta),
             Self::Entries { choices, .. } => choices.scroll(delta),
+            Self::Queue(choices) => choices.scroll(delta),
             Self::Search(_) => (),
         }
     }
@@ -209,9 +223,26 @@ pub(super) fn details(screen: &Screen, messages: &Messages) -> Option<String> {
                 r.riwayahs.join(", "),
             )
         }),
-        Screen::Surahs { code, choices } => choices
+        Screen::Surahs {
+            code,
+            reciter,
+            choices,
+        } => choices
             .selected()
-            .map(|id| format!("{} · {}\n{code}", id.number(), surahs::name(*id),)),
+            .map(|id| format!("{} · {}\n{reciter}\n{code}", id.number(), surahs::name(*id))),
+        Screen::Queue(choices) => choices.selected().map(|track| {
+            let state = if track.streaming() {
+                "audio-stream"
+            } else {
+                "audio-local"
+            };
+            format!(
+                "{}\n{}\n\n{}",
+                surahs::name(track.surah),
+                track.reciter,
+                messages.text(state)
+            )
+        }),
         Screen::Tracks {
             shelf,
             entry,

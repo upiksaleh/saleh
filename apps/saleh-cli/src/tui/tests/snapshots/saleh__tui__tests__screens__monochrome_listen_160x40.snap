@@ -4,7 +4,7 @@ expression: text
 ---
   ◆ Saleh Quran · Listen · Saved  › Local recordings                                                                                   Offline Ctrl+P Search ?  
   ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────  
-   Local    Catalog                                                                                                                                             
+   Local    Catalog    Queue · 0                                                                                                                                
                                                                                                                                                                 
   ▌  Al-Fatihah · Synthetic tone                                          Local │ Al-Fatihah                                                                    
                                                                                 │ Synthetic tone                                                                
@@ -12,7 +12,7 @@ expression: text
                                                                                 │                                                                               
                                                                                 │ Status    Available offline                                                   
                                                                                 │                                                                               
-                                                                                │ [Play ⏎] [From start]                                                         
+                                                                                │ [Play ⏎] [From start] [Add to queue]                                          
                                                                                 │                                                                               
                                                                                 │ Source details, credits, and files are under Actions (a).                     
                                                                                 │                                                                               

@@ -340,6 +340,17 @@ commands! {
     CommandContext::local_recordings; &[];
     Control(effect!(app => app.show_local_recordings())),
 
+    Queue: "listen.queue", "command-show-queue", Playback, 0;
+    CommandContext::queue_tab; &[]; Command(effect!(app => app.show_queue()?)),
+
+    Enqueue: "listen.enqueue", "action-enqueue", Playback, 0;
+    CommandContext::enqueue; &[plain(Char('+'))];
+    Command(effect!(app => app.enqueue_selection()?)); selection,
+
+    Dequeue: "listen.dequeue", "action-dequeue", Playback, 0;
+    CommandContext::dequeue; &[plain(Delete)];
+    Command(effect!(app => app.dequeue_selection())); selection,
+
     Catalog: "listen.catalog", "catalogs-open", Playback, 0;
     CommandContext::catalog; &[plain(Char('/'))];
     Command(effect!(app => app.browser_action(CommandId::Catalog)?)),
@@ -376,6 +387,26 @@ commands! {
     Credit: "playback.credit", "audio-source", Playback, 0;
     CommandContext::player_controls; &[plain(Char('i')).when(CommandContext::credit_shortcut)];
     Command(effect!(app => app.playback_credit())),
+
+    PreviousTrack: "playback.previous-track", "command-previous-track", Playback, 0;
+    CommandContext::previous_track; &[plain(Char('<'))];
+    Control(effect!(app => app.change_track(false)?)),
+
+    NextTrack: "playback.next-track", "command-next-track", Playback, 0;
+    CommandContext::next_track; &[plain(Char('>'))];
+    Control(effect!(app => app.change_track(true)?)),
+
+    Repeat: "playback.repeat", "command-repeat", Playback, 0;
+    CommandContext::player_controls; &[plain(Char('r')).when(CommandContext::repeat_key)];
+    Control(effect!(app => app.cycle_repeat())),
+
+    SpeedDown: "playback.speed-down", "command-speed-down", Playback, 0;
+    CommandContext::player_controls; &[plain(Char('['))];
+    Control(effect!(app => app.change_speed(false))),
+
+    SpeedUp: "playback.speed-up", "command-speed-up", Playback, 0;
+    CommandContext::player_controls; &[plain(Char(']'))];
+    Control(effect!(app => app.change_speed(true))),
 
     SeekBackward: "playback.seek-backward", "command-seek-backward", Playback, 0;
     |context| context.player_controls() && context.seekable;

@@ -5,6 +5,7 @@ mod listen;
 mod menus;
 mod palette;
 mod playback;
+mod queue;
 mod reading;
 mod settings;
 mod terminal;
@@ -25,6 +26,7 @@ use super::hit::{Focus, FrameMap, Layer, Pointer};
 use super::messages::{Language, Messages};
 use super::player::PlayerView;
 use super::preferences::{PreferenceFile, Preferences};
+use super::queue::{Repeat, Track};
 use super::sections::{
     Page,
     listen::Browser,
@@ -82,6 +84,13 @@ pub(super) struct App {
     pub(super) ascii_icons: bool,
     toast: Option<Toast>,
     playback: Option<Box<Playback>>,
+    /// Tracks to play next, in order, and where the playing track stands in them.
+    queue: Vec<Track>,
+    current: Option<usize>,
+    /// The queue position that a starting track came from.
+    queue_target: Option<usize>,
+    repeat: Repeat,
+    speed: f64,
     last_playback: Option<PlaybackRecord>,
     last_position: Option<Duration>,
     ayah_marks: Option<Vec<u32>>,
@@ -135,6 +144,11 @@ impl App {
             ascii_icons: preferences.ascii_icons.unwrap_or(false),
             toast: None,
             playback: None,
+            queue: Vec::new(),
+            current: None,
+            queue_target: None,
+            repeat: preferences.repeat.unwrap_or_default(),
+            speed: preferences.speed.unwrap_or(1.0),
             last_playback,
             last_position,
             ayah_marks: None,
@@ -221,8 +235,10 @@ impl App {
             .playback
             .as_ref()
             .map(|playback| (playback.surah, playback.reciter.clone()));
+        let current = self.current.filter(|_| self.playback.is_some());
         if let Page::Listen(browser) = self.page_mut() {
             browser.now_playing = playing;
+            browser.playing_queued = current;
         }
         let focus = self.requested_focus();
         let preferred = self.preferred_focus();

@@ -239,6 +239,19 @@ impl Session {
         Ok(())
     }
 
+    /// Set the playback speed; mpv keeps the pitch.
+    pub fn set_speed(&mut self, speed: f64) -> Result<()> {
+        self.request(json!(["set_property", "speed", speed]))?;
+        Ok(())
+    }
+
+    /// Play the current file again from the start each time it ends.
+    pub fn set_loop(&mut self, repeat: bool) -> Result<()> {
+        let value = if repeat { "inf" } else { "no" };
+        self.request(json!(["set_property", "loop-file", value]))?;
+        Ok(())
+    }
+
     pub fn seek(&mut self, position: Duration) -> Result<()> {
         self.restarted = false;
         self.request(json!(["seek", position.as_secs_f64(), "absolute+exact"]))?;

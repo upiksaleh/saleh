@@ -7,6 +7,7 @@ use crate::editions::Library;
 use crate::playback::{Playback, SeekInfo};
 use crate::profile::StoreResult;
 use crate::tui::player::{self, PlayerView};
+use crate::tui::queue::{Repeat, Track};
 use crate::tui::sections::Page;
 use crate::tui::surahs;
 use crate::tui::ui::dialog::{Dialog, InputDialog, InputKind};
@@ -31,6 +32,10 @@ impl App {
                 .as_deref()
                 .zip(self.seek_info.duration)
                 .and_then(|(marks, duration)| estimated_ayah(marks, p.position, duration)),
+            queue: self.queue.len(),
+            tracks: self.track_moves(),
+            repeat: self.repeat,
+            speed: self.speed,
         })
     }
 
@@ -42,14 +47,28 @@ impl App {
         if let Some(player) = &mut self.playback {
             match player.poll() {
                 Ok(false) => self.seek_info = player.seek_info().unwrap_or_default(),
-                Ok(true) => self.finish_playback(self.messages.text("audio-finished").into_owned()),
+                Ok(true) => match self.next_queued() {
+                    Some(next) => {
+                        self.playback = None;
+                        if let Err(error) = self.play_queued(next) {
+                            self.finish_playback(error.to_string());
+                        }
+                    }
+                    None => self.finish_playback(self.messages.text("audio-finished").into_owned()),
+                },
                 Err(error) => self.finish_playback(error.to_string()),
             }
         }
     }
 
-    pub(super) fn start_playback(&mut self, mut player: Box<Playback>) {
+    pub(super) fn start_playback(&mut self, mut player: Box<Playback>, track: Track) {
         self.session = self.session.wrapping_add(1);
+        self.current = self.queued_position(&track);
+        let applied = (self.speed - 1.0).abs() < 1e-9 || player.set_speed(self.speed).is_ok();
+        let looped = self.repeat == Repeat::Off || player.set_loop(true).is_ok();
+        if !(applied && looped) {
+            self.notify(self.messages.text("audio-settings-failed").into_owned());
+        }
         self.seek_info = player.seek_info().unwrap_or_default();
         if !player.resumable {
             self.notify(self.messages.text("audio-no-revision").into_owned());
@@ -77,6 +96,7 @@ impl App {
 
     fn finish_playback(&mut self, notice: String) {
         self.playback = None;
+        self.current = None;
         self.ayah_marks = None;
         if let Ok(record) = AudioLibrary::last_playback(&self.profile) {
             self.last_position = super::last_position(&self.profile, record.as_ref());

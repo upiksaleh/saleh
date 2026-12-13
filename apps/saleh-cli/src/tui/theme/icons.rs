@@ -19,6 +19,8 @@ pub(in crate::tui) struct Icons {
     pub cursor: &'static str,
     pub track: &'static str,
     pub thumb: &'static str,
+    pub repeat: &'static str,
+    pub times: &'static str,
 }
 
 pub(in crate::tui) const UNICODE: Icons = Icons {
@@ -36,6 +38,8 @@ pub(in crate::tui) const UNICODE: Icons = Icons {
     cursor: "▌",
     track: "━",
     thumb: "●",
+    repeat: "↻",
+    times: "×",
 };
 
 pub(in crate::tui) const ASCII: Icons = Icons {
@@ -53,6 +57,8 @@ pub(in crate::tui) const ASCII: Icons = Icons {
     cursor: "|",
     track: "=",
     thumb: "o",
+    repeat: "@",
+    times: "x",
 };
 
 /// Chooses ASCII when the locale names a character set other than UTF-8.

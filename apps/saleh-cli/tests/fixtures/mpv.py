@@ -34,11 +34,19 @@ for line in reader:
             if "--demuxer-lavf-format=mp3" in sys.argv:
                 audio, = profile.glob("recordings/assets/*.mp3")
             else:
-                audio = profile / "recordings/1/audio.wav"
+                audio = next(
+                    path
+                    for path in profile.glob("recordings/*/audio.wav")
+                    if os.path.samestat(os.fstat(0), path.stat())
+                )
             assert os.path.samestat(os.fstat(0), audio.stat())
+            with (profile / "loaded").open("a") as log:
+                print(audio.parent.name, file=log)
         else:
             assert target == "https://server13.mp3quran.net/husr/001.mp3"
             assert "--demuxer-lavf-format=mp3" in sys.argv
+            with (profile / "loaded").open("a") as log:
+                print(target, file=log)
         send(reply)
         # No commands should arrive until the media is ready.
         assert not select.select([ipc], [], [], 0.20)[0]
@@ -58,7 +66,18 @@ for line in reader:
         send({"request_id": 0, "error": "success", "data": 99})
         reply["data"] = 3.125
     elif cmd == ["get_property", "idle-active"]:
+        # The test ends the current track by creating this file.
+        end = profile / "end-track"
+        if end.exists():
+            end.unlink()
+            send({"event": "end-file", "reason": "eof"})
         reply["data"] = False
+    elif cmd[:2] == ["set_property", "loop-file"]:
+        with (profile / "loop-events").open("a") as log:
+            print(cmd[2], file=log)
+    elif cmd[:2] == ["set_property", "speed"]:
+        with (profile / "speed-events").open("a") as log:
+            print(cmd[2], file=log)
     elif cmd == ["get_property", "seekable"]:
         reply["data"] = not os.getenv("NOT_SEEKABLE")
     elif cmd == ["get_property", "duration"]:

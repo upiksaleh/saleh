@@ -80,8 +80,8 @@ impl App {
 
     fn background_outcome(&mut self, outcome: Outcome) {
         match outcome {
-            Outcome::Playing(player) => {
-                self.start_playback(player);
+            Outcome::Playing(player, track) => {
+                self.start_playback(player, *track);
                 self.invalidate_frame();
             }
             Outcome::Notify(message) => self.notify(message),
@@ -115,9 +115,9 @@ impl App {
                 self.pages.pop();
                 self.invalidate_frame();
             }
-            Outcome::Playing(player) => {
+            Outcome::Playing(player, track) => {
                 self.pages.pop();
-                self.start_playback(player);
+                self.start_playback(player, *track);
                 self.invalidate_frame();
             }
             Outcome::Notify(message) => self.notify(message),
@@ -131,6 +131,9 @@ impl App {
             ..
         }) = self.pages.last_mut()
         {
+            if matches!(action, CommandId::OpenSelection | CommandId::Restart) {
+                self.queue_target = browser.selected_queued();
+            }
             let outcome = browser.activate(action, &self.messages, &mut self.playback)?;
             self.invalidate_frame();
             self.listen_outcome(outcome);
@@ -163,12 +166,9 @@ impl App {
             Page::Reading(reading) => Some(reading.surah),
             _ => None,
         });
-        self.pages.push(Layer::new(Page::Listen(Browser::new(
-            &self.profile,
-            self.language,
-            self.offline,
-            preferred,
-        )?)));
+        let mut browser = Browser::new(&self.profile, self.language, self.offline, preferred)?;
+        browser.set_queue(&self.queue);
+        self.pages.push(Layer::new(Page::Listen(browser)));
         self.invalidate_frame();
         Ok(())
     }

@@ -3,7 +3,7 @@ source: apps/saleh-cli/src/tui/tests/screens.rs
 expression: terminal.backend()
 ---
 "  ◆ Saleh Quran · Listen · Saved  › Catalog                    Ctrl+P Search ?  "
-"   Local    Catalog                                                             "
+"   Local    Catalog    Queue · 0                                                "
 "                                                                                "
 "  > Catalog · Sample catalog            │ Mahmoud Khalil Al-Hussary             "
 "  ▌  Mahmoud Khalil Al-Hussary          │ Recitation · 1–114                    "

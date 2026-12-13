@@ -385,3 +385,37 @@ fn catalog_tab_lists_catalogs_with_trust_and_opens_their_entries() {
     assert!(output.contains("Perlu koneksi"), "{output}");
     assert!(output.contains("Belum diverifikasi"), "{output}");
 }
+
+#[test]
+fn queue_tab_lists_enqueued_recordings_in_order() {
+    let temp = tempdir().unwrap();
+    let profile = temp.path();
+    recording_profile(profile);
+    let recording = profile.join("recordings/2");
+    std::fs::create_dir_all(&recording).unwrap();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recording");
+    std::fs::copy(source.join("audio.wav"), recording.join("audio.wav")).unwrap();
+    let manifest = std::fs::read_to_string(source.join("manifest.json"))
+        .unwrap()
+        .replace("\"surah\": 1", "\"surah\": 2")
+        .replace("tone-1", "tone-2");
+    std::fs::write(recording.join("manifest.json"), manifest).unwrap();
+
+    let layout = VerseLayout::new(false);
+    for (width, height) in [(120, 30), (80, 24), (28, 12)] {
+        let mut app = App::new(profile.to_owned(), Language::Id, true).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        screen(&mut terminal, &mut app, &layout);
+        press(&mut app, KeyCode::Char('l'));
+        screen(&mut terminal, &mut app, &layout);
+        press(&mut app, KeyCode::Char('+'));
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Char('+'));
+        app.show_queue().unwrap();
+        let later = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        assert!(app.expire_toast(later));
+        let output = screen(&mut terminal, &mut app, &layout);
+        assert!(output.contains("Al-Baqarah"), "{output}");
+        insta::assert_snapshot!(format!("queue_{width}x{height}"), terminal.backend());
+    }
+}

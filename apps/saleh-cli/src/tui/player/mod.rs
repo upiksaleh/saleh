@@ -5,7 +5,8 @@ use ratatui::layout::Rect;
 use crate::playback::{Playback, SeekInfo};
 use crate::profile::StoreResult;
 
-use super::commands::CommandId;
+use super::commands::{CommandId, TrackMoves};
+use super::queue::Repeat;
 use super::theme::BOLD;
 use super::ui::{
     Button, Ui, button_columns, button_rows,
@@ -25,6 +26,11 @@ pub(super) struct PlayerView {
     pub title: String,
     pub surah: String,
     pub ayah: Option<u16>,
+    /// How many tracks the queue holds.
+    pub queue: usize,
+    pub tracks: TrackMoves,
+    pub repeat: Repeat,
+    pub speed: f64,
 }
 
 pub(super) fn source(player: &PlayerView) -> &'static str {

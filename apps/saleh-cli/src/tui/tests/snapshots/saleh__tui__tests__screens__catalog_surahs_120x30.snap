@@ -3,13 +3,13 @@ source: apps/saleh-cli/src/tui/tests/screens.rs
 expression: terminal.backend()
 ---
 "  ◆ Saleh Quran · Listen · Saved  › Surahs                                                             Ctrl+P Search ?  "
-"   Local    Catalog                                                                                                     "
+"   Local    Catalog    Queue · 0                                                                                        "
 "                                                                                                                        "
 "  > Surahs · mahmoud-husary/r1                              │ 1 · Al-Fatihah                                            "
-"  ▌  001  Al-Fatihah                                      ┃ │ mahmoud-husary/r1                                         "
-"     002  Al-Baqarah                                      ┃ │                                                           "
-"     003  Ali 'Imran                                      ┃ │  Stream ⏎   Download   Back                               "
-"     004  An-Nisa                                         ┃ │                                                           "
+"  ▌  001  Al-Fatihah                                      ┃ │ Mahmoud Khalil Al-Hussary                                 "
+"     002  Al-Baqarah                                      ┃ │ mahmoud-husary/r1                                         "
+"     003  Ali 'Imran                                      ┃ │                                                           "
+"     004  An-Nisa                                         ┃ │  Stream ⏎   Download   Add to queue   Back                "
 "     005  Al-Ma'idah                                      ┃ │                                                           "
 "     006  Al-An'am                                          │                                                           "
 "     007  Al-A'raf                                          │                                                           "

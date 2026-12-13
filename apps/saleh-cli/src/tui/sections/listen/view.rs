@@ -141,6 +141,7 @@ impl Section for Browser {
 
         let offline = self.offline;
         let playing = self.now_playing.clone();
+        let playing_queued = self.playing_queued;
         match self.screen_mut() {
             Screen::Search(query) => {
                 ui.paragraph(top(list, 2), &m.text("audio-search"), ui.styles.muted);
@@ -210,6 +211,46 @@ impl Section for Browser {
                             state_style,
                         );
                         Some(RowId::Recording(r.surah, r.installation, r.digest.clone()))
+                    },
+                );
+            }
+            Screen::Queue(rows) if rows.rows.is_empty() => {
+                ui.paragraph(list, &m.text("queue-empty"), ui.styles.muted);
+            }
+            Screen::Queue(rows) => {
+                let len = rows.rows.len();
+                ui.list_with(
+                    list,
+                    &mut rows.cursor,
+                    len,
+                    !busy,
+                    |ui, row, index, selected| {
+                        let track = &rows.rows[index];
+                        let number = format!("{}.", index + 1);
+                        let (marker, marker_style) = if playing_queued == Some(index) {
+                            (ui.styles.icons.play, ui.styles.ok)
+                        } else {
+                            (number.as_str(), ui.styles.muted)
+                        };
+                        let (state, state_style) = if track.streaming() {
+                            ("audio-stream", ui.styles.warn)
+                        } else {
+                            ("audio-local", ui.styles.ok)
+                        };
+                        let (label_style, state_style, marker_style) = if selected {
+                            (ui.styles.selected, ui.styles.selected, ui.styles.selected)
+                        } else {
+                            (Style::new(), state_style, marker_style)
+                        };
+                        ui.label(top(row, 1), marker, marker_style);
+                        ui.paired(
+                            after(row, QUEUE_NUMBER_COLS),
+                            &track.label(),
+                            &m.text(state),
+                            label_style,
+                            state_style,
+                        );
+                        Some(RowId::Queued(index))
                     },
                 );
             }
@@ -283,20 +324,36 @@ impl Section for Browser {
     }
 }
 
+/// Room for the play marker or a two-digit queue number.
+const QUEUE_NUMBER_COLS: u16 = 4;
+
 /// The side panel appears from an 80-column terminal, as in the library.
 const PANEL_MIN_COLS: u16 = 76;
 
 impl Browser {
-    /// Draws the Lokal and Katalog tabs and returns the area under them.
+    /// Draws the Lokal, Katalog and Antrean tabs and returns the area under them.
     fn tabs(&self, ui: &mut Ui<'_, '_, '_>, area: Rect) -> Rect {
         let m = ui.messages;
         let local = matches!(self.screen(), Screen::Installed(_));
+        let queue = matches!(self.screen(), Screen::Queue(_));
+        let queue_label = m
+            .format("tab-queue", &[("count", &self.queue_len().to_string())])
+            .into_owned();
         let mut row = top(area, 1);
-        for (id, key, chosen) in [
-            (CommandId::LocalRecordings, "tab-local", local),
-            (CommandId::Catalog, "tab-catalog", !local),
+        for (id, text, chosen) in [
+            (
+                CommandId::LocalRecordings,
+                m.text("tab-local").into_owned(),
+                local,
+            ),
+            (
+                CommandId::Catalog,
+                m.text("tab-catalog").into_owned(),
+                !local && !queue,
+            ),
+            (CommandId::Queue, queue_label, queue),
         ] {
-            let label = format!(" {} ", m.text(key));
+            let label = format!(" {text} ");
             let cols = width(&label);
             let cell = top(left_of(row, cols), 1);
             if chosen {
@@ -325,11 +382,23 @@ impl Browser {
                 Screen::Surahs { .. } => actions.push(Button::with_title(CommandId::Download, m)),
                 _ => (),
             }
-            if !panel && !matches!(screen, Screen::Search(_) | Screen::Installed(_)) {
+            if matches!(screen, Screen::Queue(_)) {
+                actions.push(Button::with_title(CommandId::Dequeue, m));
+            } else if self.playable() {
+                actions.push(Button::with_title(CommandId::Enqueue, m));
+            }
+            if !panel
+                && !matches!(
+                    screen,
+                    Screen::Search(_) | Screen::Installed(_) | Screen::Queue(_)
+                )
+            {
                 actions.push(Button::with_title(CommandId::Details, m));
             }
         }
-        if !matches!(screen, Screen::Installed(_)) && (!busy || self.downloading()) {
+        if !matches!(screen, Screen::Installed(_) | Screen::Queue(_))
+            && (!busy || self.downloading())
+        {
             actions.push(Button::with_title(CommandId::Back, m));
         }
         actions

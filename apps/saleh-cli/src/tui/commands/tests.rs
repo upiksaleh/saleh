@@ -121,6 +121,7 @@ fn menus_preserve_registry_order_and_filter_only_selection_actions() {
             panel: super::ListenPanel::Local,
             selected: true,
             busy: false,
+            playable: true,
         }),
         ..library
     };
@@ -129,6 +130,7 @@ fn menus_preserve_registry_order_and_filter_only_selection_actions() {
         [
             CommandId::OpenSelection,
             CommandId::Details,
+            CommandId::Enqueue,
             CommandId::Restart
         ]
     );
@@ -198,6 +200,7 @@ fn library() -> CommandContext {
         playing: true,
         seekable: true,
         supported: true,
+        tracks: Default::default(),
     }
 }
 

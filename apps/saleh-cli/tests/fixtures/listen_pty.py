@@ -794,6 +794,84 @@ def check_catalog(binary, profile, runner):
         term.quit()
 
 
+def add_recording(profile, surah):
+    folder = profile / f"recordings/{surah}"
+    shutil.copytree(FIXTURES / "recording", folder)
+    manifest = json.loads((folder / "manifest.json").read_text())
+    manifest.update(surah=surah, id=f"tone-{surah}")
+    (folder / "manifest.json").write_text(json.dumps(manifest))
+
+
+def check_queue(binary, profile):
+    env = prepare_local(binary, profile)
+    install_long_list(binary, env, profile)
+    add_recording(profile, 2)
+    loaded = profile / "loaded"
+
+    def loads(*names):
+        term.wait(lambda: loaded.exists() and loaded.read_text().splitlines() == list(names),
+                  ("loaded", names))
+
+    def lines(name):
+        path = profile / name
+        return path.read_text().splitlines() if path.exists() else []
+
+    with Terminal(binary, env) as term:
+        term.expect("› Library")
+        term.send(b"2")
+        term.expect("› Local recordings")
+        term.expect("Al-Baqarah")
+        term.send(b"+")
+        term.expect("to the queue")
+        term.send(b"\x1b[B+")
+        term.expect("Queue · 2")
+        term.click("Queue · 2")
+        term.expect("1.")
+        term.send(b"\r")
+        term.expect_dock("playing", "Al-Fatihah")
+        loads("1")
+        # The dock offers only the moves the queue allows.
+        term.expect("▶▶")
+        term.send(b">")
+        term.expect_dock("playing", "Al-Baqarah")
+        loads("1", "2")
+        term.send(b"<")
+        term.expect_dock("playing", "Al-Fatihah")
+        loads("1", "2", "1")
+        # The queue moves on by itself when a track ends, and stops after the last one.
+        (profile / "end-track").touch()
+        term.expect_dock("playing", "Al-Baqarah")
+        loads("1", "2", "1", "2")
+        # In the library r refreshes, so repeat goes through the dock chip there.
+        term.click("↻ off")
+        term.wait(lambda: lines("loop-events") == ["inf"], "repeat surah")
+        term.click("↻ surah")
+        term.wait(lambda: lines("loop-events") == ["inf", "no"], "repeat off")
+        term.send(b"]]")
+        term.wait(lambda: lines("speed-events") == ["1.25", "1.5"], "faster")
+        term.expect("1.5×")
+        term.send(b"[")
+        term.wait(lambda: lines("speed-events") == ["1.25", "1.5", "1.25"], "slower")
+        term.click("↻ off")
+        term.wait(lambda: lines("loop-events") == ["inf", "no", "inf"], "repeat again")
+        (profile / "end-track").touch()
+        term.wait(lambda: term.dock()[0] is None, "queue finished")
+        term.quit()
+    # Speed and repeat stay in the profile for the next recording.
+    with Terminal(binary, env, mouse=False) as term:
+        term.expect("› Library")
+        term.send(b" ")
+        term.expect_dock("playing")
+        term.wait(lambda: lines("speed-events")[-1] == "1.25", "saved speed")
+        term.wait(lambda: lines("loop-events")[-1] == "inf", "saved repeat")
+        term.send(b"\r")
+        term.expect("› Al-Fatihah 1:1")
+        term.send(b"r")
+        term.wait(lambda: lines("loop-events")[-1] == "no", "repeat key while reading")
+        term.expect("↻ off")
+        term.quit()
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         binary = sys.argv[1]
@@ -809,6 +887,8 @@ if __name__ == "__main__":
             check_keys_after_playback(binary, profile)
         elif mode == "keyboard":
             check_keyboard(binary, profile)
+        elif mode == "queue":
+            check_queue(binary, profile)
         elif mode == "mouse":
             check_pointer(binary, profile)
         else:

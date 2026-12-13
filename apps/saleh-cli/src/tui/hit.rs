@@ -28,6 +28,8 @@ pub(super) enum RowId {
     Catalog(Option<String>),
     CatalogSection(Option<String>),
     Entry(String),
+    /// A track in the play queue, by position.
+    Queued(usize),
     Palette(usize),
     Setting(SettingId),
 }

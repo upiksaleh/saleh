@@ -5,6 +5,7 @@ use ratatui::layout::Rect;
 use crate::audio_library::PlaybackRecord;
 use crate::tui::commands::{CommandContext, CommandId, Keymap};
 use crate::tui::player::{PlayerView, source, time_label};
+use crate::tui::queue::speed_label;
 use crate::tui::surahs;
 use crate::tui::theme::BOLD;
 use crate::tui::ui::{
@@ -17,6 +18,8 @@ use super::hints;
 
 /// Columns from which the one-row dock has room for a seek bar.
 const ONE_ROW_BAR_COLS: u16 = 46;
+/// Columns from which the controls row also shows repeat and speed.
+const SETTINGS_COLS: u16 = 70;
 const GAP: u16 = 3;
 const MIN_TITLE_COLS: u16 = 12;
 
@@ -151,6 +154,10 @@ fn two_rows(ui: &mut Ui<'_, '_, '_>, area: Rect, player: &PlayerView) {
     // The title and the source stay when the row is short; the ayah estimate goes first.
     let lead = width(icon) + 1;
     let mut right = vec![(source, source_style)];
+    if player.queue > 0 {
+        let queue = format!("{} {}", ui.styles.icons.menu, player.queue);
+        right.push((queue, ui.styles.muted));
+    }
     let reserved =
         |items: &[(String, _)]| -> u16 { items.iter().map(|(text, _)| width(text) + GAP).sum() };
     if let Some(ayah) = ayah {
@@ -189,6 +196,7 @@ fn two_rows(ui: &mut Ui<'_, '_, '_>, area: Rect, player: &PlayerView) {
 }
 
 fn controls(ui: &mut Ui<'_, '_, '_>, mut row: Rect, player: &PlayerView) {
+    let full_width = row.width;
     let seekable = player.info.seekable && player.info.duration.is_some();
     let icons = ui.styles.icons;
     let toggle = format!(
@@ -201,10 +209,26 @@ fn controls(ui: &mut Ui<'_, '_, '_>, mut row: Rect, player: &PlayerView) {
     );
     let back = format!(" {} ", icons.back);
     let forward = format!(" {} ", icons.forward);
+    // With a queue the arrows change track; without one they seek.
+    let (back_id, forward_id, back_shown, forward_shown) = if player.queue > 0 {
+        (
+            CommandId::PreviousTrack,
+            CommandId::NextTrack,
+            player.tracks.previous,
+            player.tracks.next,
+        )
+    } else {
+        (
+            CommandId::SeekBackward,
+            CommandId::SeekForward,
+            seekable,
+            seekable,
+        )
+    };
     let buttons = [
-        (CommandId::SeekBackward, back.as_str(), seekable),
+        (back_id, back.as_str(), back_shown),
         (CommandId::Toggle, toggle.as_str(), true),
-        (CommandId::SeekForward, forward.as_str(), seekable),
+        (forward_id, forward.as_str(), forward_shown),
     ];
     for (id, label, shown) in buttons {
         if !shown {
@@ -218,7 +242,22 @@ fn controls(ui: &mut Ui<'_, '_, '_>, mut row: Rect, player: &PlayerView) {
         ui.chip(row, id, label, style.patch(BOLD));
         row = after(row, width(label) + 1);
     }
-    ui.ruler(after(row, 1), player);
+    let mut ruler = after(row, 1);
+    if full_width >= SETTINGS_COLS {
+        let repeat = format!("{} {}", icons.repeat, ui.messages.text(player.repeat.key()));
+        let speed = speed_label(player.speed, icons.times);
+        let cols = width(&repeat) + 2 + width(&speed);
+        let tail = right_of(ruler, cols);
+        ui.chip(
+            tail,
+            CommandId::Repeat,
+            &repeat,
+            ui.styles.raised.patch(ui.styles.muted),
+        );
+        ui.label(right_of(tail, width(&speed)), &speed, ui.styles.muted);
+        ruler = left_of(ruler, ruler.width.saturating_sub(cols + GAP));
+    }
+    ui.ruler(ruler, player);
 }
 
 fn one_row(ui: &mut Ui<'_, '_, '_>, area: Rect, player: &PlayerView) {
@@ -274,9 +313,10 @@ mod tests {
     use crate::audio_library::PlaybackRecord;
     use crate::editions::Library;
     use crate::playback::SeekInfo;
-    use crate::tui::commands::{CommandContext, Keymap};
+    use crate::tui::commands::{CommandContext, Keymap, TrackMoves};
     use crate::tui::messages::{Language, Messages};
     use crate::tui::player::PlayerView;
+    use crate::tui::queue::Repeat;
     use crate::tui::sections::{Page, quran::Home};
     use crate::tui::theme::{ColorLevel, Theme};
     use crate::tui::ui::{Ui, VerseLayout};
@@ -327,6 +367,10 @@ mod tests {
             title: "Al-Fatihah · Husary".into(),
             surah: "Al-Fatihah".into(),
             ayah: Some(4),
+            queue: 0,
+            tracks: TrackMoves::default(),
+            repeat: Repeat::Off,
+            speed: 1.0,
         }
     }
 
@@ -366,5 +410,29 @@ mod tests {
             "dock_paused_stream_80x2",
             render(80, 2, Some(&player(true, true)), &idle)
         );
+    }
+
+    #[test]
+    fn playing_dock_with_a_queue_moves_tracks_and_shows_repeat_and_speed() {
+        let idle = Idle {
+            record: None,
+            position: None,
+        };
+        let queued = PlayerView {
+            queue: 3,
+            tracks: TrackMoves {
+                previous: true,
+                next: true,
+            },
+            repeat: Repeat::Surah,
+            speed: 1.25,
+            ..player(false, false)
+        };
+        for (width, rows) in [(120, 2), (80, 2), (28, 1)] {
+            insta::assert_snapshot!(
+                format!("dock_queue_{width}x{rows}"),
+                render(width, rows, Some(&queued), &idle)
+            );
+        }
     }
 }

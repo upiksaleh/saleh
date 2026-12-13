@@ -61,6 +61,7 @@ pub(crate) struct RecordingEntry {
     pub available: bool,
 }
 
+#[derive(Clone)]
 pub(crate) struct PlaybackRecord {
     pub provider: String,
     pub item: String,

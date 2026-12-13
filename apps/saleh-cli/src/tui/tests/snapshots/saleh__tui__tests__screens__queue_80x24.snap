@@ -1,0 +1,28 @@
+---
+source: apps/saleh-cli/src/tui/tests/screens.rs
+expression: terminal.backend()
+---
+"  ◆ Saleh Quran · Dengar · Tersimpan  › Antrean           Luring Ctrl+P Cari ?  "
+"   Lokal    Katalog    Antrean · 2                                              "
+"                                                                                "
+"  > Antrean                             │ Al-Fatihah                            "
+"  1.  Al-Fatihah · Synthetic to…  Lokal │ Synthetic tone                        "
+"  2.  Al-Baqarah · Synthetic to…  Lokal │                                       "
+"                                        │ Lokal                                 "
+"                                        │                                       "
+"                                        │  Putar ⏎   Hapus dari antrean         "
+"                                        │                                       "
+"                                        │                                       "
+"                                        │                                       "
+"                                        │                                       "
+"                                        │                                       "
+"                                        │                                       "
+"                                        │                                       "
+"                                        │                                       "
+"                                        │                                       "
+"                                        │                                       "
+"                                        │                                       "
+"                                        │                                       "
+"                                        │                                       "
+"  ○ Tidak ada tilawah   c Lanjutkan                                             "
+"  Enter buka pilihan   ␣ putar / jeda   a aksi   Ctrl+P cari         ? bantuan  "

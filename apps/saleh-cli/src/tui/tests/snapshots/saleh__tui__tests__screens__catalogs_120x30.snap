@@ -3,7 +3,7 @@ source: apps/saleh-cli/src/tui/tests/screens.rs
 expression: terminal.backend()
 ---
 "  ◆ Saleh Quran · Listen · Saved  › Catalogs                                                           Ctrl+P Search ?  "
-"   Local    Catalog                                                                                                     "
+"   Local    Catalog    Queue · 0                                                                                        "
 "                                                                                                                        "
 "  > Catalogs                                                │ Saleh catalog                                             "
 "  ▌  Saleh catalog                                 Built in │ built in                                                  "

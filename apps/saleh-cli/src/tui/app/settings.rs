@@ -7,6 +7,7 @@ use crate::tui::hit::Layer;
 use crate::tui::messages::{Language, Messages};
 use crate::tui::palette::Mode;
 use crate::tui::preferences::Preferences;
+use crate::tui::queue::speed_label;
 use crate::tui::sections::{
     Page,
     quran::edition_label,
@@ -67,6 +68,8 @@ impl App {
             SettingId::ArabicEdition => self.choose_edition_dialog(false)?,
             SettingId::Translation => self.choose_edition_dialog(true)?,
             SettingId::TextMode => self.cycle_text_mode(),
+            SettingId::Speed => self.cycle_speed(),
+            SettingId::Repeat => self.cycle_repeat(),
             SettingId::Listening
             | SettingId::Keys
             | SettingId::Profile
@@ -211,6 +214,18 @@ impl App {
                 "setting-reciter",
                 reciter,
                 "setting-reciter-help",
+            ),
+            setting(
+                SettingId::Speed,
+                "setting-speed",
+                speed_label(self.speed, "×"),
+                "setting-speed-help",
+            ),
+            setting(
+                SettingId::Repeat,
+                "setting-repeat",
+                m.text(self.repeat.key()).into_owned(),
+                "setting-repeat-help",
             ),
             group("setting-group-keys"),
             file(

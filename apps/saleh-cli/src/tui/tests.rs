@@ -156,6 +156,10 @@ fn no_color_preserves_text_selection_focus_errors_and_audio_origin() {
             title: "Sample recording".into(),
             surah: "Al-Fatihah".into(),
             ayah: None,
+            queue: 0,
+            tracks: Default::default(),
+            repeat: Default::default(),
+            speed: 1.0,
         };
         terminal
             .draw(|frame| {

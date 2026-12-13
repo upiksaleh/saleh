@@ -7,6 +7,7 @@ use toml_edit::{Document, Item};
 use crate::profile::{create_directory, sync_directory};
 
 use super::messages::Language;
+use super::queue::{Repeat, parse_speed};
 use super::sections::quran::TextMode;
 use super::theme::Builtin;
 
@@ -20,6 +21,8 @@ pub(super) struct Preferences {
     pub language: Option<Language>,
     pub navigator: Option<bool>,
     pub text_mode: Option<TextMode>,
+    pub speed: Option<f64>,
+    pub repeat: Option<Repeat>,
 }
 
 /// Where the preferences live and whether Saleh may rewrite them.
@@ -111,6 +114,20 @@ fn parse(source: &str) -> Result<Preferences, String> {
                     TextMode::from_id(name).ok_or_else(|| format!("unknown text view {name:?}"))?,
                 );
             }
+            "speed" => {
+                let value = item
+                    .as_float()
+                    .map(|speed| speed.to_string())
+                    .or_else(|| item.as_integer().map(|speed| speed.to_string()))
+                    .ok_or_else(|| format!("{key:?} must be a number"))?;
+                preferences.speed =
+                    Some(parse_speed(&value).ok_or_else(|| format!("unknown speed {value}"))?);
+            }
+            "repeat" => {
+                let name = text(key, item)?;
+                preferences.repeat =
+                    Some(Repeat::parse(name).ok_or_else(|| format!("unknown repeat {name:?}"))?);
+            }
             // Keys from newer versions are kept readable by older ones.
             _ => (),
         }
@@ -145,6 +162,12 @@ fn render(preferences: &Preferences) -> String {
     if let Some(ascii) = preferences.ascii_icons {
         text.push_str(&format!("ascii_icons = {ascii}\n"));
     }
+    if let Some(speed) = preferences.speed {
+        text.push_str(&format!("speed = {speed:?}\n"));
+    }
+    if let Some(repeat) = preferences.repeat {
+        text.push_str(&format!("repeat = \"{}\"\n", repeat.name()));
+    }
     text
 }
 
@@ -165,6 +188,8 @@ mod tests {
             language: Some(Language::Id),
             navigator: Some(false),
             text_mode: Some(TextMode::Translation),
+            speed: Some(1.25),
+            repeat: Some(Repeat::Surah),
         };
         file.save(&preferences).unwrap();
         let (file, loaded) = PreferenceFile::load(temp.path());

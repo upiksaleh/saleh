@@ -10,6 +10,7 @@ pub(in crate::tui) enum ListenPanel {
     Search,
     Catalog,
     CatalogSurahs,
+    Queue,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -17,6 +18,15 @@ pub(in crate::tui) struct ListenContext {
     pub panel: ListenPanel,
     pub selected: bool,
     pub busy: bool,
+    /// The selection is a recording that can be played or queued.
+    pub playable: bool,
+}
+
+/// Which neighbours of the playing track the queue holds.
+#[derive(Clone, Copy, Debug, Default)]
+pub(in crate::tui) struct TrackMoves {
+    pub previous: bool,
+    pub next: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -67,6 +77,7 @@ pub(in crate::tui) struct CommandContext {
     pub(super) playing: bool,
     pub(super) seekable: bool,
     pub(super) supported: bool,
+    pub(super) tracks: TrackMoves,
 }
 
 impl CommandContext {
@@ -120,7 +131,13 @@ impl CommandContext {
             playing,
             seekable,
             supported,
+            tracks: TrackMoves::default(),
         }
+    }
+
+    pub fn with_tracks(mut self, tracks: TrackMoves) -> Self {
+        self.tracks = tracks;
+        self
     }
 
     pub fn active_commands(&self) -> impl Iterator<Item = &'static Command> + '_ {
@@ -178,14 +195,18 @@ impl CommandContext {
                 ListenPanel::Search,
                 ListenPanel::Catalog,
                 ListenPanel::CatalogSurahs,
+                ListenPanel::Queue,
             ] {
-                screens.extend([false, true].map(|busy| {
-                    Screen::Listen(ListenContext {
-                        panel,
-                        selected,
-                        busy,
-                    })
-                }));
+                for playable in [false, true] {
+                    screens.extend([false, true].map(|busy| {
+                        Screen::Listen(ListenContext {
+                            panel,
+                            selected,
+                            busy,
+                            playable: playable && selected,
+                        })
+                    }));
+                }
             }
         }
         let overlays = [
@@ -229,14 +250,20 @@ impl CommandContext {
                 for focus in focuses {
                     for (playing, seekable) in [(false, false), (true, false), (true, true)] {
                         for supported in [false, true] {
-                            check(&Self {
-                                screen,
-                                overlay,
-                                focus,
-                                playing,
-                                seekable,
-                                supported,
-                            })?;
+                            for (previous, next) in [(false, false), (true, true)] {
+                                check(&Self {
+                                    screen,
+                                    overlay,
+                                    focus,
+                                    playing,
+                                    seekable,
+                                    supported,
+                                    tracks: TrackMoves {
+                                        previous: previous && playing,
+                                        next: next && playing,
+                                    },
+                                })?;
+                            }
                         }
                     }
                 }
@@ -354,11 +381,63 @@ impl CommandContext {
             && matches!(
                 self.screen,
                 Screen::Listen(ListenContext {
-                    panel: ListenPanel::Local,
+                    panel: ListenPanel::Local | ListenPanel::Queue,
                     busy: false,
                     ..
                 })
             )
+    }
+
+    pub(super) fn queue_tab(&self) -> bool {
+        self.page()
+            && !self.busy()
+            && !matches!(
+                self.screen,
+                Screen::Listen(ListenContext {
+                    panel: ListenPanel::Queue,
+                    ..
+                })
+            )
+    }
+
+    pub(super) fn enqueue(&self) -> bool {
+        self.page()
+            && matches!(
+                self.screen,
+                Screen::Listen(ListenContext {
+                    panel: ListenPanel::Local | ListenPanel::Catalog | ListenPanel::CatalogSurahs,
+                    playable: true,
+                    busy: false,
+                    ..
+                })
+            )
+    }
+
+    pub(super) fn dequeue(&self) -> bool {
+        self.page()
+            && matches!(
+                self.screen,
+                Screen::Listen(ListenContext {
+                    panel: ListenPanel::Queue,
+                    selected: true,
+                    busy: false,
+                    ..
+                })
+            )
+    }
+
+    pub(super) fn previous_track(&self) -> bool {
+        self.player_controls() && self.tracks.previous
+    }
+
+    pub(super) fn next_track(&self) -> bool {
+        self.player_controls() && self.tracks.next
+    }
+
+    /// `r` refreshes the library, so repeat takes it everywhere else.
+    /// In the library r refreshes, so repeat is left to the dock and the palette there.
+    pub(super) fn repeat_key(&self) -> bool {
+        !self.library()
     }
 
     pub(super) fn local_recordings(&self) -> bool {
@@ -366,7 +445,10 @@ impl CommandContext {
             && matches!(
                 self.screen,
                 Screen::Listen(ListenContext {
-                    panel: ListenPanel::Search | ListenPanel::Catalog | ListenPanel::CatalogSurahs,
+                    panel: ListenPanel::Search
+                        | ListenPanel::Catalog
+                        | ListenPanel::CatalogSurahs
+                        | ListenPanel::Queue,
                     busy: false,
                     ..
                 })
@@ -379,9 +461,10 @@ impl CommandContext {
                 && matches!(
                     self.screen,
                     Screen::Listen(ListenContext {
-                        panel: ListenPanel::Local | ListenPanel::CatalogSurahs,
+                        panel: ListenPanel::Local | ListenPanel::CatalogSurahs | ListenPanel::Queue,
                         selected: true,
                         busy: false,
+                        ..
                     })
                 )
     }
@@ -395,6 +478,7 @@ impl CommandContext {
                         panel: ListenPanel::CatalogSurahs,
                         selected: true,
                         busy: false,
+                        ..
                     })
                 )
     }

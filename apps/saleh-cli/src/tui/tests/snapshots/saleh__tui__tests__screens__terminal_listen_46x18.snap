@@ -3,7 +3,7 @@ source: apps/saleh-cli/src/tui/tests/screens.rs
 expression: text
 ---
  ◆ Saleh ≡ Listen  › Local recor… Offline ⌕ ? 
-  Local    Catalog                            
+  Local    Catalog    Queue · 0               
                                               
  ▌  Al-Fatihah · Synthetic tone         Local 
                                               

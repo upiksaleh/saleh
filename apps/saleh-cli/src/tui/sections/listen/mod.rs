@@ -17,6 +17,7 @@ use crate::tui::commands::{CommandId, ListenContext, ListenPanel};
 use crate::tui::hit::{Focus, Layer, RowId};
 use crate::tui::messages::{Language, Messages};
 use crate::tui::player::stop;
+use crate::tui::queue::{Source, Track};
 use crate::tui::surahs;
 use crate::tui::ui::list::Choices;
 use crate::{catalog, download};
@@ -36,6 +37,10 @@ pub(in crate::tui) struct Browser {
     pub status: Option<String>,
     /// The surah and reciter that the player holds, to mark their row.
     pub now_playing: Option<(SurahId, String)>,
+    /// The play queue, which the application keeps.
+    queue: Vec<Track>,
+    /// The queue position of the playing track.
+    pub playing_queued: Option<usize>,
 }
 
 struct Pending {
@@ -48,7 +53,7 @@ enum Response {
     Reciters(Vec<Reciter>),
     Sets(Vec<Recitation>),
     Installed(i64),
-    Playing(Box<Playback>),
+    Playing(Box<Playback>, Box<Track>),
     Catalog(Box<Opened>),
 }
 
@@ -66,7 +71,7 @@ enum Failure {
 pub(in crate::tui) enum Outcome {
     Stay,
     Close,
-    Playing(Box<Playback>),
+    Playing(Box<Playback>, Box<Track>),
     Notify(String),
     Failed(String, Option<CommandId>),
 }
@@ -92,6 +97,8 @@ impl Browser {
             pending: None,
             status: None,
             now_playing: None,
+            queue: Vec::new(),
+            playing_queued: None,
         })
     }
 
@@ -137,6 +144,41 @@ impl Browser {
         }
     }
 
+    /// Shows the play queue in place of the catalog.
+    pub fn show_queue(&mut self, current: Option<usize>) {
+        if !self.busy() {
+            self.screens.truncate(1);
+            self.push(Screen::Queue(Choices::new(self.queue.clone(), current)));
+        }
+    }
+
+    pub fn queue_len(&self) -> usize {
+        self.queue.len()
+    }
+
+    /// Takes the queue after it changed, keeping the cursor near where it was.
+    pub fn set_queue(&mut self, tracks: &[Track]) {
+        self.queue = tracks.to_vec();
+        for layer in &mut self.screens {
+            if let Screen::Queue(choices) = &mut layer.content {
+                let index = choices
+                    .cursor
+                    .selected()
+                    .map(|i| i.min(tracks.len().saturating_sub(1)))
+                    .filter(|_| !tracks.is_empty());
+                *choices = Choices::new(tracks.to_vec(), index);
+            }
+        }
+    }
+
+    /// The position in the queue of the selected track on the queue tab.
+    pub fn selected_queued(&self) -> Option<usize> {
+        match self.screen() {
+            Screen::Queue(choices) => choices.cursor.selected(),
+            _ => None,
+        }
+    }
+
     pub fn command_context(&self) -> ListenContext {
         let screen = self.screen();
         let panel = match screen {
@@ -149,11 +191,13 @@ impl Browser {
             | Screen::Entries { .. }
             | Screen::Tracks { .. } => ListenPanel::Catalog,
             Screen::Surahs { .. } => ListenPanel::CatalogSurahs,
+            Screen::Queue(_) => ListenPanel::Queue,
         };
         ListenContext {
             panel,
             selected: screen.has_selection(),
             busy: self.busy(),
+            playable: self.playable(),
         }
     }
 
@@ -181,6 +225,7 @@ impl Browser {
                     self.screen(),
                     Screen::Installed(_)
                         | Screen::Surahs { .. }
+                        | Screen::Queue(_)
                         | Screen::Entries { .. }
                         | Screen::Tracks { .. }
                 )
@@ -199,6 +244,11 @@ impl Browser {
         let offline = self.offline;
         let label = format!("{} · {}", surahs::name(saved.surah), saved.reciter);
         let unavailable = messages.text("audio-saved-unavailable").into_owned();
+        let track = Track {
+            surah: saved.surah,
+            reciter: saved.reciter.clone(),
+            source: Source::Saved(saved.clone()),
+        };
         self.start(
             CommandId::Resume,
             label,
@@ -216,7 +266,7 @@ impl Browser {
                 } else {
                     return Err(unavailable.into());
                 };
-                Ok(Response::Playing(Box::new(player)))
+                Ok(Response::Playing(Box::new(player), Box::new(track)))
             },
         );
     }
@@ -281,7 +331,7 @@ impl Browser {
         match result {
             Ok(Response::Reciters(rows)) => self.push(Screen::Reciters(Choices::new(rows, None))),
             Ok(Response::Sets(rows)) => self.push(Screen::Sets(Choices::new(rows, None))),
-            Ok(Response::Playing(player)) => return Ok(Outcome::Playing(player)),
+            Ok(Response::Playing(player, track)) => return Ok(Outcome::Playing(player, track)),
             Ok(Response::Catalog(opened)) => return Ok(self.open_shelf(*opened, messages)),
             Ok(Response::Installed(id)) => {
                 let rows = AudioLibrary::local_entries(&self.profile)?;
@@ -468,7 +518,8 @@ impl Browser {
         let loading = || messages.text("audio-loading").into_owned();
         let label = self.screen().selection().unwrap_or_default();
         match (self.screen(), action) {
-            (Screen::Installed(_), CommandId::Catalog) => {
+            (Screen::Installed(_) | Screen::Queue(_), CommandId::Catalog) => {
+                self.screens.truncate(1);
                 let rows = catalog_rows(&profile, offline)?;
                 self.push(Screen::Catalogs(Choices::new(rows, None)));
             }
@@ -508,7 +559,7 @@ impl Browser {
                 if let Some(row) = choices.selected() {
                     let shelf = Rc::clone(shelf);
                     let id = row.id.clone();
-                    return self.open_entry(&shelf, &id, label, messages, playback);
+                    return self.open_entry(&shelf, &id, messages, playback);
                 }
             }
             (
@@ -522,24 +573,22 @@ impl Browser {
                 if let Some(&surah) = choices.selected() {
                     let shelf = Rc::clone(shelf);
                     let entry = entry.clone();
-                    self.play_entry(&shelf, &entry, Some(surah), label, messages, playback)?;
+                    let track = self.entry_track(&shelf, &entry, Some(surah), messages)?;
+                    self.play(track, action, false, messages, playback)?;
                 }
             }
-            (Screen::Installed(choices), CommandId::OpenSelection | CommandId::Restart) => {
-                if let Some(row) = choices.selected() {
-                    let surah = row.surah;
-                    let id = row.installation;
-                    let digest = row.digest.clone();
-                    stop(playback)?;
-                    self.start(action, label, loading(), move |_| {
-                        Ok(Response::Playing(Box::new(Playback::local_revision(
-                            &profile,
-                            surah,
-                            id,
-                            &digest,
-                            action == CommandId::Restart,
-                        )?)))
-                    });
+            (
+                Screen::Installed(_) | Screen::Queue(_),
+                CommandId::OpenSelection | CommandId::Restart,
+            ) => {
+                if let Some(track) = self.selected_track(messages)? {
+                    self.play(
+                        track,
+                        action,
+                        action == CommandId::Restart,
+                        messages,
+                        playback,
+                    )?;
                 }
             }
             (Screen::Search(query), CommandId::OpenSelection) => {
@@ -563,12 +612,13 @@ impl Browser {
                     let index = set.surahs.iter().position(|id| Some(*id) == preferred);
                     self.push(Screen::Surahs {
                         code: set.code.clone(),
+                        reciter: set.reciter.name.clone(),
                         choices: Choices::new(set.surahs.clone(), index),
                     });
                 }
             }
             (
-                Screen::Surahs { code, choices },
+                Screen::Surahs { code, choices, .. },
                 CommandId::OpenSelection | CommandId::Restart | CommandId::Download,
             ) => {
                 if let Some(&surah) = choices.selected() {
@@ -592,17 +642,9 @@ impl Browser {
                                 Ok(Response::Installed(id))
                             },
                         );
-                    } else {
-                        stop(playback)?;
-                        self.start(action, label, loading(), move |_| {
-                            let record = network()?.resolve(&code, surah)?;
-                            Ok(Response::Playing(Box::new(Playback::stream(
-                                &profile,
-                                record,
-                                action == CommandId::Restart,
-                                None,
-                            )?)))
-                        });
+                    } else if let Some(track) = self.selected_track(messages)? {
+                        let from_start = action == CommandId::Restart;
+                        self.play(track, action, from_start, messages, playback)?;
                     }
                 }
             }
@@ -617,7 +659,6 @@ impl Browser {
         &mut self,
         shelf: &Rc<Shelf>,
         id: &str,
-        label: String,
         messages: &Messages,
         playback: &mut Option<Box<Playback>>,
     ) -> StoreResult<Outcome> {
@@ -633,6 +674,7 @@ impl Browser {
                     Some(source) if source.provider == "mp3quran" => {
                         self.push(Screen::Surahs {
                             code: source.code.clone(),
+                            reciter: recitation.reciter.name.get(shelf.language).to_owned(),
                             choices: Choices::new(surahs, index),
                         });
                     }
@@ -651,7 +693,10 @@ impl Browser {
                     }),
                 }
             }
-            Entry::Recording(_) => self.play_entry(shelf, id, None, label, messages, playback)?,
+            Entry::Recording(_) => {
+                let track = self.entry_track(shelf, id, None, messages)?;
+                self.play(track, CommandId::OpenSelection, false, messages, playback)?;
+            }
             Entry::Collection(_) => {
                 let root = &shelf.opened.loaded.catalog.root;
                 let target = format!("{}/{id}", root.id);
@@ -679,16 +724,14 @@ impl Browser {
         Ok(Outcome::Stay)
     }
 
-    /// Stream a direct media file from a catalog entry.
-    fn play_entry(
-        &mut self,
+    /// The track for a direct media file of a catalog entry.
+    fn entry_track(
+        &self,
         shelf: &Shelf,
         id: &str,
         surah: Option<SurahId>,
-        label: String,
         messages: &Messages,
-        playback: &mut Option<Box<Playback>>,
-    ) -> StoreResult<()> {
+    ) -> StoreResult<Track> {
         if self.offline {
             return Err(messages.text("catalog-needs-network").into_owned().into());
         }
@@ -705,18 +748,95 @@ impl Browser {
                     .into());
             }
         };
-        let hosts = catalog.root.media_hosts.clone();
+        let reciter = if track.reciter.is_empty() {
+            entry.title(shelf.language).to_owned()
+        } else {
+            track.reciter.clone()
+        };
+        Ok(Track {
+            surah: track.surah,
+            reciter,
+            source: Source::Media {
+                track,
+                hosts: catalog.root.media_hosts.clone(),
+            },
+        })
+    }
+
+    /// Whether the selection is a recording that can be played or added to the queue.
+    pub(super) fn playable(&self) -> bool {
+        match self.screen() {
+            Screen::Installed(rows) => rows.selected().is_some_and(|r| r.available),
+            Screen::Surahs { choices, .. } | Screen::Tracks { choices, .. } => {
+                choices.selected().is_some()
+            }
+            Screen::Entries { choices, .. } => choices
+                .selected()
+                .is_some_and(|r| r.kind == "entry-recording"),
+            Screen::Queue(choices) => choices.selected().is_some(),
+            _ => false,
+        }
+    }
+
+    /// The selected recording as a track for the queue.
+    pub fn selected_track(&self, messages: &Messages) -> StoreResult<Option<Track>> {
+        Ok(match self.screen() {
+            Screen::Installed(rows) => rows.selected().map(|r| Track {
+                surah: r.surah,
+                reciter: r.reciter.clone(),
+                source: Source::Local {
+                    installation: r.installation,
+                    digest: r.digest.clone(),
+                },
+            }),
+            Screen::Surahs {
+                code,
+                reciter,
+                choices,
+            } => choices.selected().map(|&surah| Track {
+                surah,
+                reciter: reciter.clone(),
+                source: Source::Mp3Quran(code.clone()),
+            }),
+            Screen::Tracks {
+                shelf,
+                entry,
+                choices,
+            } => match choices.selected() {
+                Some(&surah) => Some(self.entry_track(shelf, entry, Some(surah), messages)?),
+                None => None,
+            },
+            Screen::Entries { shelf, choices } => match choices.selected() {
+                Some(row) if row.kind == "entry-recording" => {
+                    Some(self.entry_track(shelf, &row.id, None, messages)?)
+                }
+                _ => None,
+            },
+            Screen::Queue(choices) => choices.selected().cloned(),
+            _ => None,
+        })
+    }
+
+    /// Opens `track` in the background; the outcome carries the player and the track.
+    pub fn play(
+        &mut self,
+        track: Track,
+        action: CommandId,
+        from_start: bool,
+        messages: &Messages,
+        playback: &mut Option<Box<Playback>>,
+    ) -> StoreResult<()> {
         let profile = self.profile.clone();
+        let offline = self.offline;
+        let language = self.language;
         stop(playback)?;
         self.start(
-            CommandId::OpenSelection,
-            label,
+            action,
+            track.label(),
             messages.text("audio-loading").into_owned(),
             move |_| {
-                let track = catalogs::play::follow_redirects(track, &hosts)?;
-                Ok(Response::Playing(Box::new(Playback::stream_track(
-                    &profile, track, false, None,
-                )?)))
+                let player = track.open(&profile, offline, language, from_start)?;
+                Ok(Response::Playing(Box::new(player), Box::new(track)))
             },
         );
         Ok(())

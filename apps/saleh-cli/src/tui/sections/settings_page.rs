@@ -28,6 +28,8 @@ pub(in crate::tui) enum SettingId {
     Translation,
     TextMode,
     Listening,
+    Speed,
+    Repeat,
     Keys,
     Profile,
     Offline,

@@ -75,6 +75,12 @@ fn moves_and_opens_library_selection_while_and_after_playback_starts() {
 }
 
 #[cfg(unix)]
+#[test]
+fn plays_a_queue_and_keeps_repeat_and_speed_for_the_next_recording() {
+    run_listening_test(&["queue"]);
+}
+
+#[cfg(unix)]
 fn run_listening_test(args: &[&str]) {
     let output = Command::new("python3")
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/listen_pty.py"))

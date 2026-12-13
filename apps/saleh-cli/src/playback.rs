@@ -55,6 +55,7 @@ pub(crate) struct Playback {
 }
 
 /// An HTTPS stream from a catalog entry that is not resolved by a provider.
+#[derive(Clone)]
 pub(crate) struct StreamTrack {
     pub url: ureq::http::Uri,
     pub surah: SurahId,
@@ -160,6 +161,12 @@ impl Playback {
         unreachable!()
     }
     pub fn seek(&mut self, _: Duration) -> StoreResult<bool> {
+        unreachable!()
+    }
+    pub fn set_speed(&mut self, _: f64) -> StoreResult<()> {
+        unreachable!()
+    }
+    pub fn set_loop(&mut self, _: bool) -> StoreResult<()> {
         unreachable!()
     }
 }
@@ -424,6 +431,14 @@ mod local {
 
         pub fn seek_info(&mut self) -> StoreResult<SeekInfo> {
             Ok(self.session.seek_info()?)
+        }
+
+        pub fn set_speed(&mut self, speed: f64) -> StoreResult<()> {
+            Ok(self.session.set_speed(speed)?)
+        }
+
+        pub fn set_loop(&mut self, repeat: bool) -> StoreResult<()> {
+            Ok(self.session.set_loop(repeat)?)
         }
 
         pub fn seek(&mut self, offset: Duration) -> StoreResult<bool> {
