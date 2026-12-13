@@ -1,0 +1,16 @@
+---
+source: apps/saleh-cli/src/tui/tests/screens.rs
+expression: terminal.backend()
+---
+" ◆ Saleh ≡ Listen        ⌕? "
+"  Local    Catalog          "
+"                            "
+" > Catalog · Sample catalog "
+" Mahmoud Khalil Al-Hussary  "
+" ▌  Mahmoud Kh…  Recitation "
+"    Juz Amma     Collection "
+"                            "
+"                            "
+"                            "
+"  Select   Details   Back   "
+" ○ No recitation   c Resume "

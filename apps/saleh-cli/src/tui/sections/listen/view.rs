@@ -19,6 +19,7 @@ use ratatui::style::Style;
 use super::{
     Browser,
     screen::{Screen, recording_status},
+    shelf::CatalogRow,
 };
 
 impl Section for Browser {
@@ -106,6 +107,17 @@ impl Section for Browser {
         } else {
             let title = match screen {
                 Screen::Surahs { code, .. } => format!("{} · {code}", m.text(screen.title())),
+                Screen::Sections { shelf, .. } | Screen::Entries { shelf, .. } => {
+                    format!("{} · {}", m.text(screen.title()), shelf.title())
+                }
+                Screen::Tracks { shelf, entry, .. } => format!(
+                    "{} · {}",
+                    m.text(screen.title()),
+                    shelf
+                        .entry(entry)
+                        .map(|e| e.title(shelf.language))
+                        .unwrap_or_default()
+                ),
                 _ => m.text(screen.title()).into_owned(),
             };
             if search {
@@ -211,11 +223,34 @@ impl Section for Browser {
                     r.riwayahs.join(", ")
                 ))
             }),
-            Screen::Surahs { choices, .. } => draw_choices(ui, list, choices, !busy, |&id| {
-                ListRow::new(
-                    RowId::Surah(id),
-                    format!("{:03}  {}", id.number(), surahs::name(id)),
-                )
+            Screen::Surahs { choices, .. } | Screen::Tracks { choices, .. } => {
+                draw_choices(ui, list, choices, !busy, |&id| {
+                    ListRow::new(
+                        RowId::Surah(id),
+                        format!("{:03}  {}", id.number(), surahs::name(id)),
+                    )
+                });
+            }
+            Screen::Catalogs(rows) => draw_choices(ui, list, rows, !busy, |row| match row {
+                CatalogRow::Catalog(item) => {
+                    ListRow::new(RowId::Catalog(Some(item.id.clone())), &item.title)
+                        .hint(item.hint(m))
+                }
+                CatalogRow::Search => {
+                    let row = ListRow::new(RowId::Catalog(None), m.text("catalog-search"));
+                    if offline {
+                        row.hint(m.text("catalog-online-only"))
+                    } else {
+                        row
+                    }
+                }
+            }),
+            Screen::Sections { choices, .. } => draw_choices(ui, list, choices, !busy, |r| {
+                ListRow::new(RowId::CatalogSection(r.id.clone()), &r.title)
+                    .hint(r.count.to_string())
+            }),
+            Screen::Entries { choices, .. } => draw_choices(ui, list, choices, !busy, |r| {
+                ListRow::new(RowId::Entry(r.id.clone()), &r.title).hint(m.text(r.kind))
             }),
         }
     }

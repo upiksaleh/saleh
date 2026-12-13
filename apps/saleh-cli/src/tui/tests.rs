@@ -135,6 +135,8 @@ fn no_color_preserves_text_selection_focus_errors_and_audio_origin() {
     press(&mut app, KeyCode::Char('l'));
     draw_with_styles(&mut terminal, &mut app, &layout, &styles);
     press(&mut app, KeyCode::Char('/'));
+    press(&mut app, KeyCode::End);
+    press(&mut app, KeyCode::Enter);
     draw_with_styles(&mut terminal, &mut app, &layout, &styles);
     let buffer = terminal.backend().buffer();
     let text = buffer_text(buffer);
@@ -666,16 +668,23 @@ fn finds_the_reciter_prompt_and_blocks_catalog_access_offline() {
     press(&mut app, KeyCode::Char('l'));
     assert!(screen(&mut terminal, &mut app, &layout).contains("Belum ada rekaman lokal."));
     press(&mut app, KeyCode::Char('/'));
+    let output = screen(&mut terminal, &mut app, &layout);
+    assert!(output.contains("Cari di MP3Quran"), "{output}");
+    press(&mut app, KeyCode::End);
+    press(&mut app, KeyCode::Enter);
     for c in "qari contoh".chars() {
         assert!(matches!(press(&mut app, KeyCode::Char(c)), Effect::None));
     }
     assert!(screen(&mut terminal, &mut app, &layout).contains("qari contoh"));
+    press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Esc);
     assert!(screen(&mut terminal, &mut app, &layout).contains("Rekaman lokal"));
 
     let mut app = App::new(profile.clone(), Language::Id, true).unwrap();
     press(&mut app, KeyCode::Char('l'));
     press(&mut app, KeyCode::Char('/'));
+    press(&mut app, KeyCode::End);
+    press(&mut app, KeyCode::Enter);
     let output = screen(&mut terminal, &mut app, &layout);
     assert!(
         output.contains("Tindakan gagal") && output.contains("--offline"),

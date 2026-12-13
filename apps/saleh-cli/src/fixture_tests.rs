@@ -217,3 +217,16 @@ fn streams_downloads_and_resumes_from_the_reciter_picker() {
             .unwrap(),
     );
 }
+
+#[test]
+fn opens_a_catalog_and_streams_its_entry_from_the_listen_screen() {
+    text(
+        Command::new("python3")
+            .arg(fixture("listen_pty.py"))
+            .arg(std::env::current_exe().unwrap())
+            .arg("catalog")
+            .args(RUNNER)
+            .output()
+            .unwrap(),
+    );
+}

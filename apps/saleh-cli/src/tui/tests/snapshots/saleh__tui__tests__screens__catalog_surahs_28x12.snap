@@ -1,0 +1,16 @@
+---
+source: apps/saleh-cli/src/tui/tests/screens.rs
+expression: terminal.backend()
+---
+" ◆ Saleh ≡ Listen        ⌕? "
+"  Local    Catalog          "
+"                            "
+" > Surahs · mahmoud-husary… "
+" Al-Fatihah                 "
+" ▌  001  Al-Fatihah       ┃ "
+"    002  Al-Baqarah         "
+"    003  Ali 'Imran         "
+"                            "
+"  Stream   Download         "
+"  Details   Back            "
+" ○ No recitation   c Resume "

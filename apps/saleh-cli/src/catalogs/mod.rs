@@ -1,6 +1,7 @@
 //! Catalogs the user added: download, cache, pinned keys and fallbacks.
 
 pub(crate) mod cli;
+pub(crate) mod play;
 pub(crate) mod store;
 
 use std::path::{Path, PathBuf};
@@ -46,10 +47,64 @@ impl Builtin {
     }
 }
 
+impl Builtin {
+    /// The record of the built-in catalog before its first download.
+    pub(crate) fn record(&self) -> Record {
+        Record {
+            id: self.id.clone(),
+            source: "built in".into(),
+            kind: Kind::Builtin,
+            locations: self.locations.clone(),
+            title: "Saleh catalog".into(),
+            trust: Trust::Builtin,
+            public_key: Some(self.key.clone()),
+            sequence: 0,
+            etag: None,
+            cached_url: None,
+            added_at: now(),
+            fetched_at: None,
+        }
+    }
+}
+
+/// Whether the profile has a catalog list yet, without creating one.
+pub(crate) fn has_store(profile: &Path) -> bool {
+    profile.join(store::FILE).exists()
+}
+
 pub(crate) fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+/// How current the saved copy of a catalog is.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Freshness {
+    /// Read from a file on this computer each time.
+    Local,
+    /// Downloaded recently enough to use without asking again.
+    Fresh,
+    /// A copy is saved, but Saleh will ask for a newer one when it opens.
+    Saved,
+    /// Never downloaded.
+    Missing,
+}
+
+impl Freshness {
+    pub(crate) fn of(record: &Record, now: i64) -> Self {
+        let interval = if record.kind == Kind::Builtin {
+            BUILTIN_FRESH_SECONDS
+        } else {
+            OTHER_FRESH_SECONDS
+        };
+        match (record.kind, record.fetched_at) {
+            (Kind::File, _) => Self::Local,
+            (_, None) => Self::Missing,
+            (_, Some(at)) if now - at < interval => Self::Fresh,
+            (_, Some(_)) => Self::Saved,
+        }
+    }
 }
 
 /// A catalog ready to use.
@@ -80,17 +135,16 @@ pub(crate) struct Catalogs {
 
 impl Catalogs {
     pub(crate) fn for_current_profile(offline: bool) -> StoreResult<Self> {
+        Self::for_profile(&data_directory()?, offline)
+    }
+
+    pub(crate) fn for_profile(profile: &Path, offline: bool) -> StoreResult<Self> {
         let fetcher = if offline {
             Fetcher::offline()
         } else {
             Fetcher::new()
         };
-        Self::open(
-            &data_directory()?,
-            cache_directory()?,
-            fetcher,
-            Builtin::published(),
-        )
+        Self::open(profile, cache_directory()?, fetcher, Builtin::published())
     }
 
     pub(crate) fn open(
@@ -130,20 +184,7 @@ impl Catalogs {
                 locations: builtin.locations.clone(),
                 ..r
             },
-            None => Record {
-                id: builtin.id.clone(),
-                source: "built in".into(),
-                kind: Kind::Builtin,
-                locations: builtin.locations.clone(),
-                title: "Saleh catalog".into(),
-                trust: Trust::Builtin,
-                public_key: Some(builtin.key.clone()),
-                sequence: 0,
-                etag: None,
-                cached_url: None,
-                added_at: now(),
-                fetched_at: None,
-            },
+            None => builtin.record(),
         };
         self.store.put(&record)?;
         Ok(())

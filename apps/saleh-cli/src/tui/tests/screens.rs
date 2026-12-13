@@ -310,3 +310,78 @@ fn a_settings_file_that_cannot_be_read_is_reported_and_left_as_written() {
     let output = screen(&mut terminal, &mut app, &layout);
     assert!(output.contains("theme"), "{output}");
 }
+
+/// A profile with one unsigned catalog read from a folder.
+fn catalog_profile(profile: &Path) {
+    use crate::catalogs::Catalogs;
+    let site = profile.join("site");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../crates/saleh-catalog/tests/fixtures/sharded");
+    for file in ["catalog.json", "mp3quran/id.json"] {
+        std::fs::create_dir_all(site.join(file).parent().unwrap()).unwrap();
+        std::fs::copy(fixture.join(file), site.join(file)).unwrap();
+    }
+    let catalogs = Catalogs::for_profile(profile, true).unwrap();
+    let preview = catalogs
+        .preview(site.to_str().unwrap(), None, 1_797_130_800)
+        .unwrap();
+    catalogs.add(&preview).unwrap();
+}
+
+fn settle(app: &mut App) {
+    for _ in 0..500 {
+        app.tick();
+        if !app.ticking() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("the listen page stayed busy");
+}
+
+#[test]
+fn catalog_tab_lists_catalogs_with_trust_and_opens_their_entries() {
+    let temp = tempdir().unwrap();
+    catalog_profile(temp.path());
+    let layout = VerseLayout::new(false);
+    for (width, height) in [(120, 30), (80, 24), (28, 12)] {
+        let mut app = App::new(temp.path().to_owned(), Language::En, false).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        screen(&mut terminal, &mut app, &layout);
+        press(&mut app, KeyCode::Char('l'));
+        screen(&mut terminal, &mut app, &layout);
+        press(&mut app, KeyCode::Char('/'));
+        let output = screen(&mut terminal, &mut app, &layout);
+        assert!(output.contains("Saleh catalog"), "{output}");
+        assert!(output.contains("Sample cat"), "{output}");
+        insta::assert_snapshot!(format!("catalogs_{width}x{height}"), terminal.backend());
+
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Enter);
+        settle(&mut app);
+        let output = screen(&mut terminal, &mut app, &layout);
+        assert!(output.contains("Juz Am"), "{output}");
+        insta::assert_snapshot!(
+            format!("catalog_entries_{width}x{height}"),
+            terminal.backend()
+        );
+
+        press(&mut app, KeyCode::Enter);
+        let output = screen(&mut terminal, &mut app, &layout);
+        assert!(output.contains("Al-Fatihah"), "{output}");
+        insta::assert_snapshot!(
+            format!("catalog_surahs_{width}x{height}"),
+            terminal.backend()
+        );
+    }
+
+    // Offline, the saved catalogs still open and MP3Quran search explains why it waits.
+    let mut app = App::new(temp.path().to_owned(), Language::Id, true).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    screen(&mut terminal, &mut app, &layout);
+    press(&mut app, KeyCode::Char('l'));
+    press(&mut app, KeyCode::Char('/'));
+    let output = screen(&mut terminal, &mut app, &layout);
+    assert!(output.contains("Perlu koneksi"), "{output}");
+    assert!(output.contains("Belum terverifikasi"), "{output}");
+}

@@ -245,6 +245,7 @@ class Terminal:
 
 FIXTURES = Path(__file__).resolve().parent
 EDITIONS = FIXTURES.parents[3] / "crates/saleh-reader/tests/fixtures"
+CATALOGS = FIXTURES.parents[3] / "crates/saleh-catalog/tests/fixtures"
 
 
 def install(binary, env, edition):
@@ -725,6 +726,8 @@ def check_download(binary, profile, runner):
         term.expect("Stream")
         term.click("Listen")
         term.click(" Catalog ")
+        term.expect("Search MP3Quran")
+        term.send(b"\x1b[F\r")
         term.expect("Reciter name")
         term.send(b"hussary\r")
         term.expect("> MP3Quran reciters")
@@ -763,6 +766,34 @@ def check_download(binary, profile, runner):
     assert hashlib.sha256(asset.read_bytes()).hexdigest() == saved[0]
 
 
+def check_catalog(binary, profile, runner):
+    assert runner, "The catalog check requires the fixture CLI runner"
+    env = fixture_env(profile)
+    site = profile / "site"
+    shutil.copytree(CATALOGS / "sharded", site)
+    added = subprocess.run([binary, *runner], capture_output=True, text=True, env=dict(
+        env, SALEH_TEST_CLI_ARGS=json.dumps(["--offline", "catalog", "add", str(site), "--yes"])))
+    assert added.returncode == 0, added.stderr + added.stdout
+
+    with Terminal(binary, env, offline=False, runner=runner) as term:
+        term.send("l")
+        term.click(" Catalog ")
+        term.expect("Sample catalog")
+        term.expect("Unverified")
+        term.expect("Search MP3Quran")
+        term.click("Sample catalog")
+        term.send(b"\r")
+        term.expect("Catalog · Sample catalog")
+        term.expect("Mahmoud Khalil Al-Hussary")
+        term.expect("Juz Amma")
+        term.send(b"\r")
+        term.expect("mahmoud-husary/r1")
+        term.expect("001  Al-Fatihah")
+        term.click_button("Stream")
+        term.expect_dock("playing")
+        term.quit()
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         binary = sys.argv[1]
@@ -770,6 +801,8 @@ if __name__ == "__main__":
         mode = sys.argv[2] if len(sys.argv) > 2 else ""
         if mode == "download":
             check_download(binary, profile, sys.argv[3:])
+        elif mode == "catalog":
+            check_catalog(binary, profile, sys.argv[3:])
         elif mode == "keys":
             check_global_keys(binary, profile)
         elif mode == "after-playback":

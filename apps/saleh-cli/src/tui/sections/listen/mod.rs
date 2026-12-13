@@ -1,13 +1,16 @@
 mod screen;
+mod shelf;
 mod view;
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 
 use saleh_reader::SurahId;
 use saleh_recitation::{Recitation, Reciter};
 
 use crate::audio_library::{AudioLibrary, PlaybackRecord, RevisionChanged};
+use crate::catalogs::{self, Catalogs, Opened};
 use crate::playback::{BackendUnavailable, Playback};
 use crate::profile::StoreResult;
 use crate::tui::commands::{CommandId, ListenContext, ListenPanel};
@@ -18,7 +21,10 @@ use crate::tui::surahs;
 use crate::tui::ui::list::Choices;
 use crate::{catalog, download};
 
+use saleh_catalog::source::{Play, resolve};
+
 use screen::Screen;
+use shelf::{CatalogItem, CatalogRow, Shelf, catalog_rows, surah_rows};
 
 pub(in crate::tui) struct Browser {
     profile: PathBuf,
@@ -43,6 +49,7 @@ enum Response {
     Sets(Vec<Recitation>),
     Installed(i64),
     Playing(Box<Playback>),
+    Catalog(Box<Opened>),
 }
 
 enum Event {
@@ -135,7 +142,12 @@ impl Browser {
         let panel = match screen {
             Screen::Installed(_) => ListenPanel::Local,
             Screen::Search(_) => ListenPanel::Search,
-            Screen::Reciters(_) | Screen::Sets(_) => ListenPanel::Catalog,
+            Screen::Reciters(_)
+            | Screen::Sets(_)
+            | Screen::Catalogs(_)
+            | Screen::Sections { .. }
+            | Screen::Entries { .. }
+            | Screen::Tracks { .. } => ListenPanel::Catalog,
             Screen::Surahs { .. } => ListenPanel::CatalogSurahs,
         };
         ListenContext {
@@ -165,7 +177,13 @@ impl Browser {
         let audio = match pending.action {
             CommandId::Download | CommandId::Restart | CommandId::Resume => true,
             CommandId::OpenSelection => {
-                matches!(self.screen(), Screen::Installed(_) | Screen::Surahs { .. })
+                matches!(
+                    self.screen(),
+                    Screen::Installed(_)
+                        | Screen::Surahs { .. }
+                        | Screen::Entries { .. }
+                        | Screen::Tracks { .. }
+                )
             }
             _ => false,
         };
@@ -264,6 +282,7 @@ impl Browser {
             Ok(Response::Reciters(rows)) => self.push(Screen::Reciters(Choices::new(rows, None))),
             Ok(Response::Sets(rows)) => self.push(Screen::Sets(Choices::new(rows, None))),
             Ok(Response::Playing(player)) => return Ok(Outcome::Playing(player)),
+            Ok(Response::Catalog(opened)) => return Ok(self.open_shelf(*opened, messages)),
             Ok(Response::Installed(id)) => {
                 let rows = AudioLibrary::local_entries(&self.profile)?;
                 let selected = rows.iter().position(|r| r.installation == Some(id));
@@ -292,6 +311,7 @@ impl Browser {
                 ));
             }
             Err(Failure::Other(message)) => {
+                self.mark_failed();
                 let retry = (action == CommandId::Download).then_some(CommandId::Download);
                 return Ok(Outcome::Failed(message, retry));
             }
@@ -343,8 +363,62 @@ impl Browser {
             return false;
         }
         self.screens.truncate(1);
+        if let Ok(rows) = catalog_rows(&self.profile, self.offline) {
+            let search = rows.len() - 1;
+            self.push(Screen::Catalogs(Choices::new(rows, Some(search))));
+        }
         self.push(Screen::Search(query));
         true
+    }
+
+    /// Show what is inside a catalog that finished opening.
+    fn open_shelf(&mut self, opened: Opened, messages: &Messages) -> Outcome {
+        let warning = opened.warning.is_some();
+        if let Screen::Catalogs(rows) = self.screen_mut() {
+            if let Some(CatalogRow::Catalog(item)) = rows
+                .cursor
+                .selected()
+                .and_then(|index| rows.rows.get_mut(index))
+            {
+                *item = CatalogItem::new(&opened.record, catalogs::now());
+                item.failed = warning;
+            }
+        }
+        let shelf = Rc::new(Shelf {
+            opened,
+            language: self.language.code(),
+        });
+        match shelf.sections() {
+            Some(sections) => self.push(Screen::Sections {
+                shelf,
+                choices: Choices::new(sections, None),
+            }),
+            None => {
+                let entries = shelf.entries(None);
+                self.push(Screen::Entries {
+                    shelf,
+                    choices: Choices::new(entries, None),
+                });
+            }
+        }
+        if warning {
+            Outcome::Notify(messages.text("catalog-saved-copy").into_owned())
+        } else {
+            Outcome::Stay
+        }
+    }
+
+    /// Mark the selected catalog when opening it failed.
+    fn mark_failed(&mut self) {
+        if let Screen::Catalogs(rows) = self.screen_mut() {
+            if let Some(CatalogRow::Catalog(item)) = rows
+                .cursor
+                .selected()
+                .and_then(|index| rows.rows.get_mut(index))
+            {
+                item.failed = true;
+            }
+        }
     }
 
     fn reload_changed_recording(&mut self) -> StoreResult<()> {
@@ -395,10 +469,61 @@ impl Browser {
         let label = self.screen().selection().unwrap_or_default();
         match (self.screen(), action) {
             (Screen::Installed(_), CommandId::Catalog) => {
-                if offline {
-                    return Err(messages.text("audio-offline").into_owned().into());
+                let rows = catalog_rows(&profile, offline)?;
+                self.push(Screen::Catalogs(Choices::new(rows, None)));
+            }
+            (Screen::Catalogs(rows), CommandId::OpenSelection) => match rows.selected() {
+                Some(CatalogRow::Search) => {
+                    if offline {
+                        return Err(messages.text("audio-offline").into_owned().into());
+                    }
+                    self.push(Screen::Search(String::new()));
                 }
-                self.push(Screen::Search(String::new()));
+                Some(CatalogRow::Catalog(item)) => {
+                    let id = item.id.clone();
+                    self.start(
+                        action,
+                        label,
+                        messages.text("catalog-opening").into_owned(),
+                        move |_| {
+                            let catalogs = Catalogs::for_profile(&profile, offline)?;
+                            let opened = catalogs.open_catalog(&id, false, catalogs::now())?;
+                            Ok(Response::Catalog(Box::new(opened)))
+                        },
+                    );
+                }
+                None => (),
+            },
+            (Screen::Sections { shelf, choices }, CommandId::OpenSelection) => {
+                if let Some(section) = choices.selected() {
+                    let shelf = Rc::clone(shelf);
+                    let entries = shelf.entries(Some(section.id.as_deref()));
+                    self.push(Screen::Entries {
+                        shelf,
+                        choices: Choices::new(entries, None),
+                    });
+                }
+            }
+            (Screen::Entries { shelf, choices }, CommandId::OpenSelection) => {
+                if let Some(row) = choices.selected() {
+                    let shelf = Rc::clone(shelf);
+                    let id = row.id.clone();
+                    return self.open_entry(&shelf, &id, label, messages, playback);
+                }
+            }
+            (
+                Screen::Tracks {
+                    shelf,
+                    entry,
+                    choices,
+                },
+                CommandId::OpenSelection,
+            ) => {
+                if let Some(&surah) = choices.selected() {
+                    let shelf = Rc::clone(shelf);
+                    let entry = entry.clone();
+                    self.play_entry(&shelf, &entry, Some(surah), label, messages, playback)?;
+                }
             }
             (Screen::Installed(choices), CommandId::OpenSelection | CommandId::Restart) => {
                 if let Some(row) = choices.selected() {
@@ -484,6 +609,108 @@ impl Browser {
             _ => (),
         }
         Ok(Outcome::Stay)
+    }
+
+    /// Open an entry: its surahs, its single recording, or a note for the
+    /// kinds that have nothing to play here.
+    fn open_entry(
+        &mut self,
+        shelf: &Rc<Shelf>,
+        id: &str,
+        label: String,
+        messages: &Messages,
+        playback: &mut Option<Box<Playback>>,
+    ) -> StoreResult<Outcome> {
+        use saleh_catalog::Entry;
+        let Some(entry) = shelf.entry(id) else {
+            return Ok(Outcome::Stay);
+        };
+        match entry {
+            Entry::Recitation(recitation) => {
+                let surahs = surah_rows(entry);
+                let index = surahs.iter().position(|id| Some(*id) == self.preferred);
+                match &recitation.source {
+                    Some(source) if source.provider == "mp3quran" => {
+                        self.push(Screen::Surahs {
+                            code: source.code.clone(),
+                            choices: Choices::new(surahs, index),
+                        });
+                    }
+                    Some(source) => {
+                        return Ok(Outcome::Failed(
+                            messages
+                                .format("catalog-provider", &[("provider", &source.provider)])
+                                .into_owned(),
+                            None,
+                        ));
+                    }
+                    None => self.push(Screen::Tracks {
+                        shelf: Rc::clone(shelf),
+                        entry: id.to_owned(),
+                        choices: Choices::new(surahs, index),
+                    }),
+                }
+            }
+            Entry::Recording(_) => self.play_entry(shelf, id, None, label, messages, playback)?,
+            Entry::Collection(_) => {
+                let root = &shelf.opened.loaded.catalog.root;
+                let target = format!("{}/{id}", root.id);
+                return Ok(Outcome::Notify(
+                    messages
+                        .format("catalog-collection", &[("target", &target)])
+                        .into_owned(),
+                ));
+            }
+            Entry::Verses(_) | Entry::Edition(_) | Entry::Link(_) => {
+                return Ok(Outcome::Notify(
+                    messages.text("catalog-no-audio").into_owned(),
+                ));
+            }
+        }
+        Ok(Outcome::Stay)
+    }
+
+    /// Stream a direct media file from a catalog entry.
+    fn play_entry(
+        &mut self,
+        shelf: &Shelf,
+        id: &str,
+        surah: Option<SurahId>,
+        label: String,
+        messages: &Messages,
+        playback: &mut Option<Box<Playback>>,
+    ) -> StoreResult<()> {
+        if self.offline {
+            return Err(messages.text("catalog-needs-network").into_owned().into());
+        }
+        let catalog = &shelf.opened.loaded.catalog;
+        let entry = catalog
+            .entry(id)
+            .ok_or("the entry is no longer in the catalog")?;
+        let track = match resolve(catalog, id, surah)? {
+            Play::Media(file) => catalogs::play::media_track(catalog, entry, file, shelf.language)?,
+            Play::Provider { provider, .. } => {
+                return Err(messages
+                    .format("catalog-provider", &[("provider", &provider)])
+                    .into_owned()
+                    .into());
+            }
+        };
+        let hosts = catalog.root.media_hosts.clone();
+        let profile = self.profile.clone();
+        stop(playback)?;
+        self.start(
+            CommandId::OpenSelection,
+            label,
+            messages.text("audio-loading").into_owned(),
+            move |_| {
+                let track = catalogs::play::follow_redirects(track, &hosts)?;
+                Ok(Response::Playing(Box::new(Playback::stream_track(
+                    &profile, track, false, None,
+                )?)))
+            },
+        );
+        Ok(())
     }
 
     pub fn details(&self, messages: &Messages) -> Option<String> {

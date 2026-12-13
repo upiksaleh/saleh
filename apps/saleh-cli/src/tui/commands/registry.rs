@@ -340,7 +340,7 @@ commands! {
     CommandContext::local_recordings; &[];
     Control(effect!(app => app.show_local_recordings())),
 
-    Catalog: "listen.catalog", "catalog-search", Playback, 0;
+    Catalog: "listen.catalog", "catalogs-open", Playback, 0;
     CommandContext::catalog; &[plain(Char('/'))];
     Command(effect!(app => app.browser_action(CommandId::Catalog)?)),
 

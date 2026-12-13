@@ -66,11 +66,12 @@ pub(crate) struct Store {
 }
 
 const VERSION: i32 = 1;
+pub(crate) const FILE: &str = "catalogs.sqlite3";
 
 impl Store {
     pub(crate) fn open(profile: &Path) -> StoreResult<Self> {
         create_directory(profile)?;
-        let mut db = Connection::open(profile.join("catalogs.sqlite3"))?;
+        let mut db = Connection::open(profile.join(FILE))?;
         db.pragma_update(None, "synchronous", "FULL")?;
         db.busy_timeout(std::time::Duration::from_secs(5))?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;

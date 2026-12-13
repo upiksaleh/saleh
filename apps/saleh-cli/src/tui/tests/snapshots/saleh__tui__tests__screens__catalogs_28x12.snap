@@ -1,0 +1,16 @@
+---
+source: apps/saleh-cli/src/tui/tests/screens.rs
+expression: terminal.backend()
+---
+" ◆ Saleh ≡ Listen        ⌕? "
+"  Local    Catalog          "
+"                            "
+" > Catalogs                 "
+" Saleh catalog              "
+" ▌  Saleh catalog  Built in "
+"    Sample cat…  Unverified "
+"    Search MP3Quran         "
+"                            "
+"                            "
+"  Open   Details   Back     "
+" ○ No recitation   c Resume "

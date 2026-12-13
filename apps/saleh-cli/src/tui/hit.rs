@@ -24,6 +24,10 @@ pub(super) enum RowId {
     Recording(SurahId, Option<i64>, String),
     Reciter(String),
     Set(String),
+    /// A catalog the user added, or `None` for MP3Quran search.
+    Catalog(Option<String>),
+    CatalogSection(Option<String>),
+    Entry(String),
     Palette(usize),
     Setting(SettingId),
 }

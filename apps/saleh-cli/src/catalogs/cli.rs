@@ -4,11 +4,9 @@ use std::fmt::Write as _;
 use std::fs;
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use clap::Subcommand;
 use saleh_catalog::source::{Play, SourceError, playlist, resolve};
-use saleh_catalog::url::host_allowed;
 use saleh_catalog::verify::{sha256_hex, signature_key_id};
 use saleh_catalog::{
     Catalog, Entry, Expect, Loaded, Permission, PublicKey, Trust, load_file, parse_root,
@@ -18,8 +16,7 @@ use serde_json::{Value, json};
 
 use super::store::{Kind, Record};
 use super::{Catalogs, Opened, Preview, now};
-use crate::audio_library::PlaybackRecord;
-use crate::playback::{self, StreamTrack};
+use crate::playback;
 use crate::tui::Language;
 
 type Outcome = Result<Vec<u8>, (u8, String)>;
@@ -847,93 +844,10 @@ fn play_one(
             playback::stream(recording, output, from_start).map_err(fail)
         }
         Play::Media(file) => {
-            let url = final_url(file.url.as_str(), &catalog.root.media_hosts)?;
-            let surah = file.surah.ok_or_else(|| {
-                fail(format!(
-                    "{entry_id} names no surah, so it cannot be played yet"
-                ))
-            })?;
-            let reciter = match entry {
-                Entry::Recitation(e) => e.reciter.name.get(lang).to_owned(),
-                Entry::Recording(e) => e
-                    .reciter
-                    .as_ref()
-                    .map(|r| r.name.get(lang).to_owned())
-                    .unwrap_or_default(),
-                _ => String::new(),
-            };
-            let record = file.sha256.as_ref().map(|digest| PlaybackRecord {
-                provider: "catalog".into(),
-                item: file.item.clone(),
-                surah,
-                digest: digest.clone(),
-                reciter: reciter.clone(),
-                streaming: true,
-            });
-            let attribution = format!("{} · {}", entry.title(lang), catalog.root.publisher.name);
-            playback::stream_track(
-                StreamTrack {
-                    url: url.parse().map_err(fail)?,
-                    surah,
-                    reciter,
-                    source: file.item,
-                    attribution,
-                    record,
-                },
-                output,
-                from_start,
-            )
-            .map_err(fail)
+            let track = super::play::media_track(catalog, entry, file, lang).map_err(fail)?;
+            let track =
+                super::play::follow_redirects(track, &catalog.root.media_hosts).map_err(fail)?;
+            playback::stream_track(track, output, from_start).map_err(fail)
         }
     }
-}
-
-/// Follow redirects with HEAD requests so every hop is checked against the
-/// catalog's media hosts before the player opens the stream.
-fn final_url(url: &str, media_hosts: &[String]) -> Result<String, (u8, String)> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .max_redirects(0)
-        .http_status_as_error(false)
-        .timeout_global(Some(Duration::from_secs(20)))
-        .build()
-        .into();
-    let mut current = url.to_owned();
-    for _ in 0..6 {
-        saleh_catalog::source::media_uri(&current, media_hosts).map_err(fail)?;
-        let response = match agent.head(&current).call() {
-            Ok(response) => response,
-            Err(_) => return Ok(current),
-        };
-        if !response.status().is_redirection() {
-            return Ok(current);
-        }
-        let Some(location) = response
-            .headers()
-            .get("location")
-            .and_then(|v| v.to_str().ok())
-        else {
-            return Ok(current);
-        };
-        current = if location.starts_with('/') {
-            let host = saleh_catalog::url::HttpsUrl::parse(&current)
-                .map_err(fail)?
-                .host()
-                .to_owned();
-            format!("https://{host}{location}")
-        } else {
-            location.to_owned()
-        };
-        if !host_allowed(
-            saleh_catalog::url::HttpsUrl::parse(&current)
-                .map(|u| u.host().to_owned())
-                .unwrap_or_default()
-                .as_str(),
-            media_hosts,
-        ) {
-            return Err(fail(format!(
-                "{url} redirects to {current}, which is not one of the catalog's media hosts"
-            )));
-        }
-    }
-    Err(fail(format!("{url} redirects too many times")))
 }
