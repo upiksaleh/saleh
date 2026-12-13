@@ -407,3 +407,72 @@ fn installs_a_text_edition_listed_in_a_catalog() {
     let editions = success(cli(&data, &["quran", "editions"]));
     assert!(editions.contains("translation-a"), "{editions}");
 }
+
+#[test]
+fn imports_an_rss_feed_as_an_unverified_catalog() {
+    let temp = tempdir().unwrap();
+    let data = temp.path().join("data");
+    let feed = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/feed.xml");
+
+    let result = cli(&data, &["catalog", "import-rss", path(&feed), "--json"]);
+    let stderr = String::from_utf8_lossy(&result.stderr).into_owned();
+    let added = json(result);
+    assert_eq!(added["added"]["id"], "daily-recitation");
+    assert_eq!(added["added"]["trust"], "unverified");
+    assert_eq!(added["added"]["entries"], 2);
+    let skipped = added["skipped"].as_array().unwrap();
+    assert_eq!(skipped.len(), 2, "{skipped:?}");
+    assert!(
+        skipped[0]
+            .as_str()
+            .unwrap()
+            .contains("http://insecure.example.org/001.mp3 refused")
+    );
+    assert!(skipped[1].as_str().unwrap().contains("needs a connection"));
+    assert!(
+        stderr.contains("Skipped Surah 1 over plain HTTP"),
+        "{stderr}"
+    );
+
+    let catalog: Value = serde_json::from_slice(
+        &fs::read(data.join("imported/daily-recitation/catalog.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        catalog["media_hosts"],
+        serde_json::json!(["media.example.org"])
+    );
+    assert_eq!(catalog["items"][0]["surah"], 112);
+    assert!(catalog["items"][1].get("surah").is_none());
+
+    let shown = json(cli(
+        &data,
+        &["catalog", "show", "daily-recitation", "--json"],
+    ));
+    assert_eq!(shown["catalog"]["trust"], "unverified");
+    assert_eq!(shown["catalog"]["entries"][0]["kind"], "recording");
+
+    // Importing again updates the same catalog.
+    success(cli(&data, &["catalog", "import-rss", path(&feed)]));
+    let listed = json(cli(&data, &["catalog", "list", "--json"]));
+    assert_eq!(user_catalogs(&listed), ["daily-recitation"]);
+
+    let taken = cli(
+        &data,
+        &[
+            "catalog",
+            "import-rss",
+            path(&feed),
+            "--limit",
+            "1",
+            "--id",
+            "daily-recitation",
+        ],
+    );
+    assert!(taken.status.success());
+    let shown = json(cli(
+        &data,
+        &["catalog", "show", "daily-recitation", "--json"],
+    ));
+    assert_eq!(shown["catalog"]["entries"].as_array().unwrap().len(), 1);
+}

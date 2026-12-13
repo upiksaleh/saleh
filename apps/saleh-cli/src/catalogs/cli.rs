@@ -108,6 +108,24 @@ pub(crate) enum CatalogCommand {
         #[arg(long, value_name = "FILE")]
         package: Option<PathBuf>,
     },
+    /// Make a local catalog of recordings from an RSS feed (HTTPS URL or file).
+    ///
+    /// Each item with an HTTPS audio enclosure becomes a recording; other
+    /// enclosures are refused. The digest comes from the item's
+    /// podcast:integrity tag, or from downloading the audio once. The catalog
+    /// is not signed, so it is added as unverified.
+    ImportRss {
+        source: String,
+        /// Catalog ID (default: from the feed title).
+        #[arg(long)]
+        id: Option<String>,
+        /// Import at most this many items, newest first as the feed lists them.
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
+        /// Print {"schema_version":1,"added":{...},"skipped":[...]}.
+        #[arg(long)]
+        json: bool,
+    },
     /// Play an entry: CATALOG/ENTRY. Collections play their entries in order.
     Play {
         target: String,
@@ -173,6 +191,12 @@ pub(crate) fn run(command: CatalogCommand, offline: bool, language: Language) ->
         CatalogCommand::Install { target, package } => {
             install(&open()?, &target, package.as_deref(), offline)
         }
+        CatalogCommand::ImportRss {
+            source,
+            id,
+            limit,
+            json,
+        } => import_rss(&open()?, &source, id.as_deref(), limit, json, lang),
         CatalogCommand::Play {
             target,
             surah,
@@ -801,6 +825,78 @@ fn install(catalogs: &Catalogs, target: &str, package: Option<&Path>, offline: b
     let installed = super::edition::install(&library, edition, &bytes)
         .map_err(|e| fail(format!("cannot install {target}: {e}")))?;
     Ok(format!("Available offline\n{installed}\n").into_bytes())
+}
+
+fn import_rss(
+    catalogs: &Catalogs,
+    source: &str,
+    id: Option<&str>,
+    limit: usize,
+    json: bool,
+    lang: &str,
+) -> Outcome {
+    let offline = catalogs.is_offline();
+    let xml = super::rss::read_feed(source, offline).map_err(fail)?;
+    let feed = super::rss::parse(&xml).map_err(|e| fail(format!("{source}: {e}")))?;
+    let id = match id {
+        Some(id) => id.to_owned(),
+        None => super::rss::slug(&feed.title),
+    };
+    if id.is_empty() {
+        return Err(usage("the feed title gives no catalog ID; pass --id"));
+    }
+    let path = crate::profile::data_directory()
+        .map_err(fail)?
+        .join("imported")
+        .join(&id)
+        .join("catalog.json");
+    let path_text = path.to_string_lossy().into_owned();
+    if let Some(old) = catalogs.store.get(&id).map_err(fail)? {
+        let ours = fs::canonicalize(&path)
+            .ok()
+            .and_then(|p| p.to_str().map(str::to_owned));
+        if old.locations != [path_text.clone()]
+            && old.locations != ours.into_iter().collect::<Vec<_>>()
+        {
+            return Err(fail(format!(
+                "catalog {id} is already added from {}; pass --id to choose another ID",
+                old.source
+            )));
+        }
+    }
+    let sequence = u64::try_from(now()).unwrap_or(1).max(1);
+    let imported = super::rss::catalog(&feed, &id, source, limit, sequence, |url| {
+        if offline {
+            Err(
+                "the feed gives no digest for its audio, and computing it needs a connection"
+                    .into(),
+            )
+        } else {
+            eprintln!("Reading {url} to compute its digest");
+            super::rss::download_digest(url)
+        }
+    });
+    let count = imported.catalog["items"].as_array().map_or(0, Vec::len);
+    for reason in &imported.skipped {
+        eprintln!("Skipped {reason}");
+    }
+    if count == 0 {
+        return Err(fail(format!(
+            "{source} has no item Saleh can play; nothing was imported"
+        )));
+    }
+    let parent = path.parent().expect("catalog path has a folder");
+    fs::create_dir_all(parent).map_err(|e| fail(format!("{}: {e}", parent.display())))?;
+    let mut text = serde_json::to_vec_pretty(&imported.catalog).expect("JSON value");
+    text.push(b'\n');
+    fs::write(&path, text).map_err(|e| fail(format!("{}: {e}", path.display())))?;
+    let added = add(catalogs, &path_text, None, true, true, json, lang)?;
+    if json {
+        let mut value: Value = serde_json::from_slice(&added).map_err(fail)?;
+        value["skipped"] = imported.skipped.clone().into();
+        return Ok(json_doc(value));
+    }
+    Ok(added)
 }
 
 fn play(

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:podcast="https://podcastindex.org/namespace/1.0">
+  <channel>
+    <title>Daily Recitation</title>
+    <link>https://example.org/daily</link>
+    <language>en</language>
+    <itunes:author>Example Reciter</itunes:author>
+    <item>
+      <title>Surah 112 Al-Ikhlas</title>
+      <guid isPermaLink="false">ikhlas</guid>
+      <enclosure url="https://media.example.org/112.mp3" length="245760" type="audio/mpeg"/>
+      <itunes:duration>0:45</itunes:duration>
+      <podcast:integrity type="sri" value="sha256-mSNRuCRRwJmdRKVf0Fo9ZbUr8NfD4cvwCCxSaKNfthM="/>
+    </item>
+    <item>
+      <title>Weekly reflection</title>
+      <guid isPermaLink="false">reflection-1</guid>
+      <enclosure url="https://media.example.org/reflection-1.mp3" type="audio/mpeg"/>
+      <podcast:integrity type="sri" value="sha256-mSNRuCRRwJmdRKVf0Fo9ZbUr8NfD4cvwCCxSaKNfthM="/>
+    </item>
+    <item>
+      <title>Surah 1 over plain HTTP</title>
+      <guid isPermaLink="false">fatihah-http</guid>
+      <enclosure url="http://insecure.example.org/001.mp3" type="audio/mpeg"/>
+    </item>
+    <item>
+      <title>Surah 2 without a digest</title>
+      <guid isPermaLink="false">baqarah</guid>
+      <enclosure url="https://cdn.example.net/002.mp3" type="audio/mpeg"/>
+    </item>
+  </channel>
+</rss>

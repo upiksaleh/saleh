@@ -3,6 +3,7 @@
 pub(crate) mod cli;
 pub(crate) mod edition;
 pub(crate) mod play;
+pub(crate) mod rss;
 pub(crate) mod store;
 
 use std::path::{Path, PathBuf};

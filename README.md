@@ -155,6 +155,7 @@ saleh catalog list
 saleh catalog show CATALOG
 saleh catalog play CATALOG/ENTRY --surah 1
 saleh catalog install CATALOG/ENTRY
+saleh catalog import-rss https://example.org/podcast.xml
 saleh catalog refresh
 saleh catalog remove CATALOG
 ```
@@ -166,6 +167,8 @@ A signed catalog is verified with minisign. Pass the publisher's public key with
 Saleh keeps the last valid copy of each catalog. Without a connection, or with `--offline`, it uses that copy. Entries stream from the domains in the catalog's `media_hosts`, and MP3Quran entries play as `quran play --stream` does. Collections play their entries in order.
 
 `catalog install` installs a text edition entry. Its package is an uncompressed tar archive holding `manifest.json` and `verses.json`, the same files `quran install` reads from a folder. Saleh downloads it from the catalog's `media_hosts`, checks it against the catalog's `sha256`, `bytes` and `manifest_sha256`, then installs it as the active revision. A damaged package leaves the current revision active. Pass `--package FILE` to install a package you already downloaded.
+
+`catalog import-rss` turns a podcast feed into a local catalog of recordings and adds it as unverified. Each item with an HTTPS audio enclosure becomes an entry; enclosures over plain HTTP are skipped. Saleh takes each file's SHA-256 from the feed's `podcast:integrity` tag, or downloads the file once to compute it. The enclosure hosts become the catalog's `media_hosts`. A title such as `Surah 18` or a leading `018` marks the entry's surah. Run it again to update the catalog; `--limit` sets how many items to read (50 by default) and `--id` names the catalog.
 
 To publish a catalog:
 
