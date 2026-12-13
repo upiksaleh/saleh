@@ -126,16 +126,14 @@ impl App {
                             *focus = home.finish_search(surah);
                         }
                     }
-                    self.pages
-                        .push(Layer::new(Page::Reading(Box::new(reading))));
+                    self.push_reading(reading);
                     self.invalidate_frame();
                 }
             }
             Page::Bookmarks(rows) => {
                 if let Some((name, _)) = rows.selected() {
                     let reading = Reading::open_bookmark(&self.bookmarks, name)?;
-                    self.pages
-                        .push(Layer::new(Page::Reading(Box::new(reading))));
+                    self.push_reading(reading);
                     self.invalidate_frame();
                 }
             }
@@ -215,8 +213,7 @@ impl App {
             return Ok(());
         };
         let reading = Reading::open_last(&last, &self.library)?;
-        self.pages
-            .push(Layer::new(Page::Reading(Box::new(reading))));
+        self.push_reading(reading);
         self.invalidate_frame();
         Ok(())
     }

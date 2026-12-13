@@ -104,10 +104,12 @@ fn right_click_selects_the_ayah_and_invokes_the_same_copy_command_as_y() {
     press(&mut app, KeyCode::Enter);
     draw_screen(&mut terminal, &mut app, &layout);
 
-    let ayah = position(&terminal, "     3");
+    // The third ayah in the reading column, right of the navigator.
+    let mut ayah = position(&terminal, "│         3");
+    ayah.x += 10;
     click(&mut app, ayah, MouseButton::Right);
     let output = screen(&mut terminal, &mut app, &layout);
-    assert!(output.contains("Ayah 3 / 7"), "{output}");
+    assert!(output.contains("Ayah 3/7"), "{output}");
     assert!(output.contains("┌ Actions"), "{output}");
     let copy = position(&terminal, "Copy Arabic");
     let Effect::Copy(clicked) = click(&mut app, copy, MouseButton::Left) else {

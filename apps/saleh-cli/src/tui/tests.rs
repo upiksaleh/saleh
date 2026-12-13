@@ -453,7 +453,7 @@ fn library_resume_card_reopens_the_last_verse_read() {
     }
     press(&mut app, KeyCode::Enter);
     let output = screen(&mut terminal, &mut app, &layout);
-    assert!(output.contains("Ayat 255 / 286"), "{output}");
+    assert!(output.contains("Ayat 255/286"), "{output}");
     assert!(app.save_reading_position(std::time::Instant::now(), true));
     press(&mut app, KeyCode::Esc);
     let output = screen(&mut terminal, &mut app, &layout);
@@ -487,7 +487,10 @@ fn library_resume_card_reopens_the_last_verse_read() {
     press(&mut app, KeyCode::BackTab);
     press(&mut app, KeyCode::Enter);
     let output = screen(&mut terminal, &mut app, &layout);
-    assert!(output.contains("Al-Baqarah  ·  Ayat 255 / 286"), "{output}");
+    assert!(
+        output.contains("Al-Baqarah · Sapi Betina") && output.contains("Ayat 255/286"),
+        "{output}"
+    );
 }
 
 #[test]
@@ -699,10 +702,8 @@ fn changes_translation_without_moving_the_ayah_and_reopens_the_bookmarked_editio
     press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Down);
     let output = screen(&mut terminal, &mut app, &layout);
-    assert!(output.contains("Ayah 2 / 7"), "{output}");
+    assert!(output.contains("Ayah 2/7"), "{output}");
     assert!(output.contains("Contoh A ayat 2"), "{output}");
-    assert!(output.contains("Reading sources"), "{output}");
-    assert!(output.contains("Example translator A"), "{output}");
 
     press(&mut app, KeyCode::Char('m'));
     assert!(screen(&mut terminal, &mut app, &layout).contains("Bookmark name"));
@@ -719,7 +720,7 @@ fn changes_translation_without_moving_the_ayah_and_reopens_the_bookmarked_editio
     press(&mut app, KeyCode::Up);
     press(&mut app, KeyCode::Enter);
     let output = screen(&mut terminal, &mut app, &layout);
-    assert!(output.contains("Ayah 2 / 7"), "{output}");
+    assert!(output.contains("Ayah 2/7"), "{output}");
     assert!(output.contains("Contoh B ayat 2"), "{output}");
     press(&mut app, KeyCode::Down);
     let annotated = screen(&mut terminal, &mut app, &layout);
@@ -744,12 +745,17 @@ fn changes_translation_without_moving_the_ayah_and_reopens_the_bookmarked_editio
     press(&mut app, KeyCode::Esc);
     terminal.backend_mut().resize(31, 12);
     let narrow = screen(&mut terminal, &mut app, &layout);
-    assert!(narrow.contains("1:2 Al-Fatihah"), "{narrow}");
-    assert!(!narrow.contains("Reading sources"), "{narrow}");
+    assert!(
+        narrow.contains("Al-Fatihah") && narrow.contains("2/7"),
+        "{narrow}"
+    );
     assert!(narrow.lines().next().unwrap().ends_with("? "), "{narrow}");
     press(&mut app, KeyCode::PageDown);
     let scrolled = screen(&mut terminal, &mut app, &layout);
-    assert!(scrolled.contains("Contoh B ayat 2"), "{scrolled}");
+    assert!(
+        !scrolled.contains("2/7") && scrolled.contains("Contoh B ayat"),
+        "{scrolled}"
+    );
 
     press(&mut app, KeyCode::Esc);
     press(&mut app, KeyCode::Char('b'));
@@ -757,7 +763,7 @@ fn changes_translation_without_moving_the_ayah_and_reopens_the_bookmarked_editio
     terminal.backend_mut().resize(65, 16);
     let reopened = screen(&mut terminal, &mut app, &layout);
     assert!(reopened.contains("Bookmark · morning"), "{reopened}");
-    assert!(reopened.contains("Ayah 2 / 7"), "{reopened}");
+    assert!(reopened.contains("Ayah 2/7"), "{reopened}");
     assert!(reopened.contains("Contoh A ayat 2"), "{reopened}");
 
     let saved = Bookmarks::new(temp.path()).open("morning").unwrap();
@@ -816,7 +822,7 @@ fn finds_surahs_by_name_and_number_and_jumps_to_an_ayah() {
         }
         press(&mut app, KeyCode::Enter);
         let output = screen(&mut terminal, &mut app, &layout);
-        assert!(output.contains("Ayah 1 / 7"), "{output}");
+        assert!(output.contains("Ayah 1/7"), "{output}");
         press(&mut app, KeyCode::Esc);
     }
     press(&mut app, KeyCode::Enter);
@@ -826,13 +832,13 @@ fn finds_surahs_by_name_and_number_and_jumps_to_an_ayah() {
     press(&mut app, KeyCode::Enter);
     let output = screen(&mut terminal, &mut app, &layout);
     assert!(output.contains("Enter a number from 1 to 7."), "{output}");
-    assert!(output.contains("Ayah 1 / 7"), "{output}");
+    assert!(output.contains("Ayah 1/7"), "{output}");
 
     press(&mut app, KeyCode::Backspace);
     press(&mut app, KeyCode::Char('7'));
     press(&mut app, KeyCode::Enter);
     let output = screen(&mut terminal, &mut app, &layout);
-    assert!(output.contains("Ayah 7 / 7"), "{output}");
+    assert!(output.contains("Ayah 7/7"), "{output}");
 }
 
 #[test]
@@ -857,7 +863,7 @@ fn opens_palette_results_and_runs_localized_commands() {
     }
     press(&mut app, KeyCode::Enter);
     let output = screen(&mut terminal, &mut app, &layout);
-    assert!(output.contains("Ayat 2 / 7"), "{output}");
+    assert!(output.contains("Ayat 2/7"), "{output}");
 
     press(&mut app, KeyCode::Char(':'));
     draw_screen(&mut terminal, &mut app, &layout);
@@ -879,14 +885,20 @@ fn opens_palette_results_and_runs_localized_commands() {
     insta::assert_snapshot!("quick_open_ayah_28x12", terminal.backend());
     press(&mut app, KeyCode::Enter);
     let output = screen(&mut terminal, &mut app, &layout);
-    assert!(output.contains("1:3 Al-Fatihah"), "{output}");
+    assert!(
+        output.contains("3/7") && output.contains("▌  3"),
+        "{output}"
+    );
 
     press(&mut app, KeyCode::Esc);
     draw_screen(&mut terminal, &mut app, &layout);
     app.on_key(quick_open);
     press(&mut app, KeyCode::Enter);
     let output = screen(&mut terminal, &mut app, &layout);
-    assert!(output.contains("1:3 Al-Fatihah"), "{output}");
+    assert!(
+        output.contains("3/7") && output.contains("▌  3"),
+        "{output}"
+    );
 }
 
 #[test]
@@ -1070,8 +1082,8 @@ fn presents_affordances_at_size_breakpoints_in_both_languages() {
     let layout = VerseLayout::new(false);
     for language in [Language::En, Language::Id] {
         let (read, listen, actions, ayahs, reader_position) = match language {
-            Language::En => (" Read ", " Listen ", " Actions ", "Ayahs", "Ayah 1 / 7"),
-            Language::Id => (" Baca ", " Dengar ", " Aksi ", "Daftar ayat", "Ayat 1 / 7"),
+            Language::En => (" Read ", " Listen ", " Actions ", "Ayahs", "Ayah 1/7"),
+            Language::Id => (" Baca ", " Dengar ", " Aksi ", "Daftar ayat", "Ayat 1/7"),
         };
         let mut app = App::new(temp.path().to_owned(), language, true).unwrap();
         let mut terminal = Terminal::new(TestBackend::new(28, 12)).unwrap();
@@ -1115,17 +1127,12 @@ fn presents_affordances_at_size_breakpoints_in_both_languages() {
             assert!(home.contains("/ ") && home.contains("▌  1"), "{home}");
             press(&mut app, KeyCode::Enter);
             let reading = screen(&mut terminal, &mut app, &layout);
-            if width >= 96 && height >= 18 {
-                assert!(
-                    reading.contains(ayahs) && reading.contains("▌    1"),
-                    "{reading}"
-                );
-                assert!(!reading.contains(actions), "{reading}");
-            } else {
-                assert!(reading.contains(actions), "{reading}");
-            }
-            if width < 44 {
-                assert!(reading.contains("1:1 Al-Fatihah"), "{reading}");
+            let navigator = format!("{ayahs} · Al-Fatihah");
+            assert_eq!(reading.contains(&navigator), width >= 120, "{reading}");
+            assert!(reading.contains("▌  1"), "{reading}");
+            assert!(!reading.contains(actions), "{reading}");
+            if width < 46 {
+                assert!(reading.contains("1/7"), "{reading}");
             } else {
                 assert!(reading.contains(reader_position), "{reading}");
             }
@@ -1136,7 +1143,10 @@ fn presents_affordances_at_size_breakpoints_in_both_languages() {
                 assert!(minimum.contains("28×12"), "{minimum}");
                 terminal.backend_mut().resize(28, 12);
                 let restored = screen(&mut terminal, &mut app, &layout);
-                assert!(restored.contains("1:2 Al-Fatihah"), "{restored}");
+                assert!(
+                    restored.contains("2/7") && restored.contains("▌  2"),
+                    "{restored}"
+                );
             }
             press(&mut app, KeyCode::Esc);
         }
@@ -1199,4 +1209,126 @@ fn rewraps_a_scrolled_text_using_its_current_paragraph_and_offset() {
     let visible = scroll.visible(wide.clone(), 2);
     assert!(wide[visible.start] <= expected && expected < wide[visible.start + 1]);
     assert_eq!(scroll.visible(narrow, 2).start, 4);
+}
+
+fn open_ayah(app: &mut App, reference: &str) {
+    app.on_key(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL));
+    for ch in reference.chars() {
+        press(app, KeyCode::Char(ch));
+    }
+    press(app, KeyCode::Enter);
+}
+
+#[test]
+fn reading_flows_several_ayahs_and_switches_the_text_view() {
+    let temp = tempdir().unwrap();
+    let profile = full_library_profile(temp.path());
+    let mut app = App::new(profile, Language::Id, true).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
+    let layout = VerseLayout::new(false);
+    screen(&mut terminal, &mut app, &layout);
+    open_ayah(&mut app, "2:255");
+    let output = screen(&mut terminal, &mut app, &layout);
+    let shown = (250..=260)
+        .filter(|ayah| output.contains(&format!("Contoh terjemahan ayat 2:{ayah}")))
+        .count();
+    assert!(shown >= 3, "{output}");
+    // The active ayah sits in the upper third, with the ones before it above.
+    let row = output
+        .lines()
+        .position(|line| line.contains("▌255●"))
+        .unwrap();
+    assert!((4..=12).contains(&row), "{output}");
+    assert!(output.contains("Daftar ayat · Al-Baqarah"), "{output}");
+    assert!(output.contains("Arab + ID"), "{output}");
+
+    for (mode, arabic, translation) in
+        [("Arab saja", true, false), ("Terjemahan saja", false, true)]
+    {
+        press(&mut app, KeyCode::Char('v'));
+        let output = screen(&mut terminal, &mut app, &layout);
+        assert!(output.contains(mode), "{output}");
+        assert_eq!(output.contains("255 ﻲٌّﺒِﻳﺮِﺠْﺗَ"), arabic, "{output}");
+        assert_eq!(
+            output.contains("Contoh terjemahan ayat 2:255"),
+            translation,
+            "{output}"
+        );
+        assert!(output.contains("Al-Baqarah 2:255"), "{output}");
+    }
+    press(&mut app, KeyCode::Char('v'));
+    press(&mut app, KeyCode::Char('}'));
+    let output = screen(&mut terminal, &mut app, &layout);
+    assert!(output.contains("Ali 'Imran 3:1"), "{output}");
+    app.on_key(KeyEvent::new(KeyCode::Char('b'), KeyModifiers::CONTROL));
+    let output = screen(&mut terminal, &mut app, &layout);
+    assert!(!output.contains("Daftar ayat ·"), "{output}");
+}
+
+#[test]
+fn reading_keeps_the_active_ayah_through_resizes() {
+    let temp = tempdir().unwrap();
+    let profile = full_library_profile(temp.path());
+    let mut app = App::new(profile, Language::En, true).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
+    let layout = VerseLayout::new(false);
+    screen(&mut terminal, &mut app, &layout);
+    open_ayah(&mut app, "2:200");
+    for (width, height) in [(120, 30), (80, 24), (46, 18), (28, 12), (160, 40), (80, 24)] {
+        terminal.backend_mut().resize(width, height);
+        let output = screen(&mut terminal, &mut app, &layout);
+        assert!(output.contains("▌200"), "{width}x{height}\n{output}");
+        assert!(output.contains("200/286"), "{width}x{height}\n{output}");
+        if height >= 18 {
+            assert!(
+                output.contains("Contoh terjemahan ayat 2:200"),
+                "{width}x{height}\n{output}"
+            );
+        }
+    }
+}
+
+#[test]
+fn follow_moves_the_active_ayah_with_the_recitation_after_a_manual_move_settles() {
+    use std::time::Instant;
+
+    let temp = tempdir().unwrap();
+    let profile = temp.path().to_owned();
+    let library = Library::new(profile.clone());
+    for name in ["edition", "translation-a"] {
+        library.install(&fixtures().join(name)).unwrap();
+    }
+    let mut app = App::new(profile, Language::En, true).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    let layout = VerseLayout::new(false);
+    screen(&mut terminal, &mut app, &layout);
+    press(&mut app, KeyCode::Enter);
+    let fatihah = saleh_reader::SurahId::try_from(1).unwrap();
+    let minute = Duration::from_secs(60);
+    let later = || Instant::now() + Duration::from_secs(5);
+
+    // Without Follow the recitation only marks its ayah.
+    assert!(!app.recite_at(fatihah, Duration::from_secs(40), minute, later()));
+    let output = screen(&mut terminal, &mut app, &layout);
+    assert!(
+        output.contains("Ayah 1/7") && output.contains(" ♪  5"),
+        "{output}"
+    );
+
+    app.toggle_follow();
+    let output = screen(&mut terminal, &mut app, &layout);
+    assert!(
+        output.contains("Al-Fatihah 1:5") && output.contains("▌  5"),
+        "{output}"
+    );
+    assert!(app.recite_at(fatihah, Duration::from_secs(59), minute, later()));
+    assert!(screen(&mut terminal, &mut app, &layout).contains("Al-Fatihah 1:7"));
+
+    // A manual move holds Follow for a moment, then the recitation leads again.
+    press(&mut app, KeyCode::Up);
+    press(&mut app, KeyCode::Up);
+    assert!(!app.recite_at(fatihah, Duration::from_secs(59), minute, Instant::now()));
+    assert!(screen(&mut terminal, &mut app, &layout).contains("Al-Fatihah 1:5"));
+    assert!(app.recite_at(fatihah, Duration::from_secs(59), minute, later()));
+    assert!(screen(&mut terminal, &mut app, &layout).contains("Al-Fatihah 1:7"));
 }

@@ -103,6 +103,7 @@ fn run_terminal(
         let now = Instant::now();
         redraw |= app.expire_toast(now);
         redraw |= app.save_reading_position(now, false);
+        redraw |= app.follow_recitation(now);
         if app.ticking() && now.duration_since(last_tick) >= TICK {
             app.tick();
             last_tick = now;

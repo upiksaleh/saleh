@@ -134,6 +134,23 @@ impl App {
 }
 
 /// Cumulative letter counts per ayah, used to estimate the ayah being recited.
+#[cfg(test)]
+impl App {
+    /// Stands in for a recitation of `surah` at `position`, estimated as playback does.
+    pub(in crate::tui) fn recite_at(
+        &mut self,
+        surah: SurahId,
+        position: Duration,
+        duration: Duration,
+        now: std::time::Instant,
+    ) -> bool {
+        let ayah = ayah_marks(&self.library, surah)
+            .and_then(|marks| estimated_ayah(&marks, position, duration));
+        self.test_recitation = ayah.map(|ayah| (surah, ayah));
+        self.follow_recitation(now)
+    }
+}
+
 fn ayah_marks(library: &Library, surah: SurahId) -> Option<Vec<u32>> {
     let (arabic, _) = library.active_sources(false).ok()?;
     let reader = arabic.open(EditionKind::ArabicText).ok()?;

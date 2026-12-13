@@ -224,10 +224,14 @@ commands! {
     |_| true; &[plain(BackTab)]; Control(effect!(app => app.move_focus(true))),
 
     NavigateUp: "navigation.up", "command-move-up", View, 0;
-    CommandContext::navigate; &[plain(Up), plain(Char('k'))]; Control(effect!(app => app.navigate(Up))),
+    CommandContext::navigate;
+    &[plain(Up).when(CommandContext::lines_move), plain(Char('k')).when(CommandContext::lines_move)];
+    Control(effect!(app => app.navigate(Up))),
 
     NavigateDown: "navigation.down", "command-move-down", View, 0;
-    CommandContext::navigate; &[plain(Down), plain(Char('j'))]; Control(effect!(app => app.navigate(Down))),
+    CommandContext::navigate;
+    &[plain(Down).when(CommandContext::lines_move), plain(Char('j')).when(CommandContext::lines_move)];
+    Control(effect!(app => app.navigate(Down))),
 
     NavigatePageUp: "navigation.page-up", "command-page-up", View, 0;
     CommandContext::navigate; &[plain(PageUp)]; Control(effect!(app => app.navigate(PageUp))),
@@ -266,14 +270,38 @@ commands! {
     |context| context.free_reading() && (context.reader() || context.overlay == Some(Overlay::Ayahs));
     &[plain(Char('g'))]; Command(effect!(app => app.jump_palette())),
 
+    TextMode: "reader.text-mode", "command-text-mode", Read, 20;
+    CommandContext::reader; &[plain(Char('v'))];
+    Command(effect!(app => app.cycle_text_mode())),
+
+    NextSurah: "reader.next-surah", "command-next-surah", Read, 0;
+    |context| context.reader() && context.free_reading(); &[plain(Char('}'))];
+    Command(effect!(app => app.change_surah(true)?)),
+
+    PreviousSurah: "reader.previous-surah", "command-previous-surah", Read, 0;
+    |context| context.reader() && context.free_reading(); &[plain(Char('{'))];
+    Command(effect!(app => app.change_surah(false)?)),
+
+    Navigator: "reader.navigator", "command-navigator", Read, 0;
+    |context| context.reader() && context.free_reading(); &[control(Char('b'))];
+    Command(effect!(app => app.toggle_navigator())),
+
     PreviousAyah: "reader.previous-ayah", "command-previous-ayah", Read, 0;
     |context| context.reader() && context.free_reading();
-    &[plain(Left).when(CommandContext::reader_arrows)];
+    &[
+        plain(Up).when(CommandContext::reader_arrows),
+        plain(Char('k')).when(CommandContext::reader_arrows),
+        plain(Left).when(CommandContext::reader_arrows),
+    ];
     Command(effect!(app => app.move_ayah(Up))),
 
     NextAyah: "reader.next-ayah", "command-next-ayah", Read, 90;
     |context| context.reader() && context.free_reading();
-    &[plain(Right).when(CommandContext::reader_arrows)];
+    &[
+        plain(Down).when(CommandContext::reader_arrows),
+        plain(Char('j')).when(CommandContext::reader_arrows),
+        plain(Right).when(CommandContext::reader_arrows),
+    ];
     Command(effect!(app => app.move_ayah(Down))),
 
     SelectionActions: "reader.actions", "actions", View, 50;
@@ -316,6 +344,10 @@ commands! {
     Player: "playback.controls", "player", Playback, 0;
     |context| context.page() && context.playing; &[plain(Char('p'))];
     Command(effect!(app => app.open_dialog(Dialog::Player))),
+
+    Follow: "playback.follow", "command-follow", Playback, 0;
+    |context| context.reader() && context.free_reading() && context.playing; &[plain(Char('f'))];
+    Command(effect!(app => app.toggle_follow())),
 
     Toggle: "playback.toggle", "command-toggle-playback", Playback, 80;
     CommandContext::toggle; &[plain(Char(' '))];

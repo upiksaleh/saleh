@@ -187,6 +187,20 @@ impl<'f, 'b, 'a> Ui<'f, 'b, 'a> {
         }
     }
 
+    /// One line that is already laid out, such as a wrapped ayah.
+    pub fn line(&mut self, area: Rect, line: Line<'static>, style: Style) {
+        if !area.is_empty() {
+            self.frame.render_widget(line.style(style), top(area, 1));
+        }
+    }
+
+    /// Lets a click choose the row, as a list row does.
+    pub fn verse_row(&mut self, area: Rect, id: super::hit::RowId) {
+        if !area.is_empty() {
+            self.map.row(area, id);
+        }
+    }
+
     pub fn rule(&mut self, area: Rect) {
         self.label(area, &"─".repeat(usize::from(area.width)), self.styles.line);
     }

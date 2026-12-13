@@ -181,8 +181,7 @@ impl App {
             }
             Action::Bookmark(name) => {
                 let reading = Reading::open_bookmark(&self.bookmarks, &name)?;
-                self.pages
-                    .push(Layer::new(Page::Reading(Box::new(reading))));
+                self.push_reading(reading);
             }
             Action::Resume => self.resume_playback()?,
             Action::LocalReciter(name) => {
@@ -233,8 +232,7 @@ impl App {
         }
         let mut reading = Reading::open(&self.library, surah)?;
         reading.set_ayah(ayah);
-        self.pages
-            .push(Layer::new(Page::Reading(Box::new(reading))));
+        self.push_reading(reading);
         Ok(())
     }
 }

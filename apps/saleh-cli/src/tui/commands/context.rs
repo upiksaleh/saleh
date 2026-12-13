@@ -279,7 +279,14 @@ impl CommandContext {
     }
 
     pub(super) fn reader_arrows(&self) -> bool {
-        matches!(self.focus, Some(Focus::List | Focus::Text))
+        self.reader()
+            && self.free_reading()
+            && matches!(self.focus, Some(Focus::List | Focus::Text))
+    }
+
+    /// Up and Down move a list or a text, except where they move the reader's ayah.
+    pub(super) fn lines_move(&self) -> bool {
+        !self.reader_arrows()
     }
 
     pub fn typing(&self) -> bool {

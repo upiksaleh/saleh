@@ -5,6 +5,7 @@ mod listen;
 mod menus;
 mod palette;
 mod playback;
+mod reading;
 mod terminal;
 
 use std::path::PathBuf;
@@ -25,7 +26,7 @@ use super::player::PlayerView;
 use super::sections::{
     Page,
     listen::Browser,
-    quran::{Home, Resume},
+    quran::{Home, Resume, TextMode},
 };
 use super::theme::Theme;
 use super::ui::{dialog::Dialog, menu::Menu, toast::Toast};
@@ -79,6 +80,11 @@ pub(super) struct App {
     /// The open verse, saved as the last reading position once it settles.
     pending_read: Option<PendingRead>,
     saved_read: Option<(u8, u16)>,
+    /// The text view and navigator the next reading page opens with.
+    text_mode: TextMode,
+    navigator: bool,
+    #[cfg(test)]
+    test_recitation: Option<(SurahId, u16)>,
     session: u64,
     seek_info: SeekInfo,
     map: FrameMap,
@@ -118,6 +124,10 @@ impl App {
             last_reading: None,
             pending_read: None,
             saved_read: None,
+            text_mode: TextMode::default(),
+            navigator: true,
+            #[cfg(test)]
+            test_recitation: None,
             session: 0,
             seek_info: SeekInfo::default(),
             map: FrameMap::default(),
@@ -182,6 +192,12 @@ impl App {
     }
 
     pub(super) fn view(&mut self, supported: bool) -> View<'_> {
+        let recited = self.recited_ayah();
+        if let Page::Reading(reading) = self.page_mut() {
+            reading.recited = recited
+                .filter(|(surah, _)| *surah == reading.surah)
+                .map(|(_, ayah)| ayah);
+        }
         let focus = self.requested_focus();
         let preferred = self.preferred_focus();
         let player = self.player_view();

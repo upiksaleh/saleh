@@ -384,7 +384,7 @@ def check_local(binary, profile):
         term.send("i")
         term.expect("Generated test signal")
         term.send(b"\x1b")
-        term.expect("Ayah 2 / 7")
+        term.expect("Ayah 2/7")
         term.expect("0:03")
         term.send("p")
         term.expect("Playback controls")
@@ -396,7 +396,7 @@ def check_local(binary, profile):
         term.expect("Playback controls")
         term.send(b"\x1b")
         term.wait(lambda: not any(term.screen.points("Playback controls")), "closed playback controls")
-        term.expect("Ayah 2 / 7")
+        term.expect("Ayah 2/7")
         term.send("g")
         term.expect("┌ Quick open")
         term.send("7")
@@ -419,9 +419,9 @@ def check_local(binary, profile):
         term.send(b"\x1b")
         term.expect("/ Search name")
         term.send(b"/al fatihah\r")
-        term.expect("1:1 Al-Fatihah")
+        term.expect("1/7")
         term.resize(100, 25)
-        term.expect("Ayah 1 / 7")
+        term.expect("Ayah 1/7")
         offset = len(term.trace)
         term.send(b" g2\ry")
         term.expect_bytes(clipboard(2), after=offset)
@@ -484,7 +484,7 @@ def check_local(binary, profile):
         term.expect("Pasang mpv")
         term.click_button("Tutup")
         term.click_button("Kembali")
-        term.expect("Ayat 2 / 7")
+        term.expect("Ayat 2/7")
         term.send("y")
         term.expect_bytes(clipboard(2))
         term.quit()
@@ -516,6 +516,18 @@ def install_long_list(binary, env, profile):
     install(binary, env, package)
 
 
+def back(term):
+    """Return to the previous page through the Saleh menu, without the keyboard."""
+    term.click("◆")
+    term.expect("Kembali ")
+    term.click("Kembali ")
+
+
+def unmarked(lines):
+    """Drop the recitation marker, which moves while the recording plays."""
+    return [line.replace("♪", " ") for line in lines]
+
+
 def check_pointer(binary, profile):
     env = prepare_local(binary, profile)
     install_long_list(binary, env, profile)
@@ -535,8 +547,8 @@ def check_pointer(binary, profile):
         term.send("2:255")
         term.expect(" 2:255▏")
         term.click("▌  Al-Baqarah", count=2)
-        term.expect("2:255 Al-Baqarah")
-        term.click_button("Kembali")
+        term.expect("255/286")
+        back(term)
         term.expect("▌  1  Al-Fatihah")
         header = term.screen.lines()[0]
         other_row = term.point("2  Al-Baqarah")
@@ -551,20 +563,16 @@ def check_pointer(binary, profile):
         term.expect("12  Yusuf")
         assert not any(term.screen.points("▌ 12  Yusuf"))
         term.click("7  Al-A'raf", count=2)
-        term.expect("7:1 Al-A'raf")
-        term.click_button("Kembali")
+        term.expect("1/206")
+        back(term)
         term.wheel("7  Al-A'raf", 64, count=3)
         term.click("1  Al-Fatihah", count=2)
-        term.expect("1:1 Al-Fatihah")
+        term.expect("1/7")
         assert term.screen.lines()[0] == header, term.screen.lines()
-        term.click_button("Ayat")
-        term.expect("│ ▌  1")
-        term.click("   3")
-        term.click_button("Pilih")
-        term.expect("1:3 Al-Fatihah")
-        term.wheel("Terjemahan", 65)
+        term.wheel("▌  1", 65, count=2)
+        term.expect("3/7")
         term.expect("Second line.")
-        text_lines = term.screen.lines()[2:10]
+        text_lines = unmarked(term.screen.lines()[2:10])
         term.click("◆")
         term.click("Lihat")
         term.click_button("Dengar")
@@ -572,9 +580,9 @@ def check_pointer(binary, profile):
         term.click_button("Putar")
         term.expect_dock("playing", "0:03/0:12 Al-Fatihah")
         term.expect("0:03")
-        term.expect("1:3 Al-Fatihah")
+        term.expect("3/7")
         # The dock has the same height while idle and playing on this terminal.
-        assert text_lines == term.screen.lines()[2:10], term.screen.lines()
+        assert text_lines == unmarked(term.screen.lines()[2:10]), term.screen.lines()
         term.click_dock()
         term.click_button("Jeda")
         term.expect(" Lanjut ")
@@ -588,7 +596,7 @@ def check_pointer(binary, profile):
         term.wait(seek_log.exists, "seek request")
         assert seek_log.read_text().splitlines() == ["12.0"]
         term.click_button("Tutup")
-        term.expect("1:3 Al-Fatihah")
+        term.expect("3/7")
         term.expect_dock("paused")
         term.expect("Example note.")
 
@@ -601,14 +609,14 @@ def check_pointer(binary, profile):
         assert term.screen.lines()[-3].strip().startswith("❚❚")
 
         term.resize(120, 30)
-        term.expect("Ayat 3 / 7")
+        term.expect("Ayat 3/7")
         term.expect("◀◀   ▶   ▶▶")
         start, end = term.track()
         term.mouse_event(0, start)
         term.mouse_event(32, end)
         term.expect("→ 0:12")
         term.resize(80, 24)
-        term.expect("Ayat 3 / 7")
+        term.expect("Ayat 3/7")
         term.mouse_event(0, (80, 22), "m")
         term.expect("Example note.")
         assert seek_log.read_text().splitlines() == ["12.0"]
@@ -619,7 +627,7 @@ def check_pointer(binary, profile):
         term.send(b"\x1b")
         term.wait(lambda: not any(term.screen.points("→ 0:12")), "cancelled drag")
         term.mouse_event(0, start, "m")
-        term.expect("Ayat 3 / 7")
+        term.expect("Ayat 3/7")
         assert seek_log.read_text().splitlines() == ["12.0"]
 
         # The rendered dock and keyboard bindings control the same playback session.
@@ -633,7 +641,7 @@ def check_pointer(binary, profile):
         term.wait(lambda: seek_log.read_text().splitlines() == ["12.0", "8.125", "8.125"], "keyboard seek")
 
         # Click a filtered result after a resize. Heading and modal targets are exclusive.
-        term.click_button("Kembali")
+        back(term)
         term.expect("/ Cari")
         term.click("/ Cari")
         term.expect("/ ▏")
@@ -643,15 +651,15 @@ def check_pointer(binary, profile):
         term.resize(46, 18)
         term.expect("12  Yusuf")
         term.click("12  Yusuf", count=2)
-        term.expect("Yusuf  ·  Ayat 1 / 111")
-        term.mouse_event(2, term.point("Yusuf  ·  Ayat 1 / 111"))
+        term.expect("Ayat 1/111")
+        term.mouse_event(2, term.point("▌  1"))
         term.expect("┌ Aksi")
         term.click("Sumber")
         term.expect("Saleh test data")
         term.click("◆")
         term.expect("Saleh test data")
         term.click_button("Tutup")
-        term.expect("Yusuf  ·  Ayat 1 / 111")
+        term.expect("Ayat 1/111")
         term.click("◆")
         term.click_button("Keluar")
         term.restored()
@@ -682,7 +690,7 @@ def check_pointer(binary, profile):
         term.send(b"0:07\r")
         term.expect("command failed")
         term.click_button("Close")
-        term.expect("Ayah 2 / 7")
+        term.expect("Ayah 2/7")
         term.quit()
 
 
