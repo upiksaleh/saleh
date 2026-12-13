@@ -38,3 +38,21 @@ pub(crate) fn sync_directory(path: &Path) -> io::Result<()> {
     let _ = path;
     Ok(())
 }
+
+/// Where downloaded copies may be kept and cleared: `SALEH_CACHE_DIR`, else
+/// `cache/` inside `SALEH_DATA_DIR`, else the user's cache directory.
+pub(crate) fn cache_directory() -> StoreResult<PathBuf> {
+    if let Some(path) = std::env::var_os("SALEH_CACHE_DIR") {
+        let path = PathBuf::from(path);
+        if !path.is_absolute() {
+            return Err("SALEH_CACHE_DIR must be an absolute path".into());
+        }
+        return Ok(path);
+    }
+    if std::env::var_os("SALEH_DATA_DIR").is_some() {
+        return Ok(data_directory()?.join("cache"));
+    }
+    let dirs =
+        ProjectDirs::from("", "", "Saleh").ok_or("cannot locate the user's cache directory")?;
+    Ok(dirs.cache_dir().to_owned())
+}

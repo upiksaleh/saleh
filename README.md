@@ -2,6 +2,16 @@
 
 Saleh installs and reads local Quran editions from the terminal. The `saleh-reader` library exposes the reader to Rust applications, and `saleh-quran` provides verse references without loading an edition.
 
+## Install
+
+Install Rust 1.85 or later, then build the `saleh` command from the main branch:
+
+```sh
+cargo install --locked --git https://github.com/upiksaleh/saleh saleh-cli
+```
+
+Audio playback needs mpv on PATH. Run `saleh doctor` to check it.
+
 ## Read interactively
 
 Run `saleh` in an interactive terminal of at least 28 × 12 cells. Use `saleh --lang id` for the Indonesian interface. Install local packages with `saleh quran install DIR` and press `r` in the library to refresh the list.
@@ -133,6 +143,37 @@ During playback, enter `seek 5000`, `pause`, then `quit`. Run the same play comm
 Repeat an interrupted download with the same command. Saleh resumes a partial transfer when it can verify the revision. It checks the final size or publisher checksum, verifies the MP3 format, and computes SHA-256 before selecting the download for its surah. Previously installed recordings stay available during a transfer.
 
 `saleh quran recordings` lists downloaded revisions and their installation IDs. To open an older installation, use `saleh --offline quran play 1 --installation ID`. If the recording has changed since you saved a position, use `--from-start` to play the replacement from the beginning. The earlier revision keeps its own position.
+
+## Use catalogs
+
+A catalog is a collection that someone publishes as static JSON: recitations, recordings, playlists and verse lists. Saleh downloads it without a server of its own, from an HTTPS URL, a GitHub repository or a local folder.
+
+```sh
+saleh catalog add gh:OWNER/REPO
+saleh catalog add https://example.org/quran/catalog.json --key RWQ...
+saleh catalog list
+saleh catalog show CATALOG
+saleh catalog play CATALOG/ENTRY --surah 1
+saleh catalog refresh
+saleh catalog remove CATALOG
+```
+
+`gh:OWNER/REPO[@REF][/PATH]` reads `catalog.json` from the repository through raw.githubusercontent.com, with jsDelivr as a mirror. `catalog add` shows the publisher, the media domains, the number of entries and the trust level, then asks before adding. Add `--yes` in scripts.
+
+A signed catalog is verified with minisign. Pass the publisher's public key with `--key`, or let Saleh read `catalog.pub` beside the catalog. Compare that key with the one the publisher shares. Saleh pins the key, refuses a different key on refresh and refuses an older catalog than the one it has seen. An unsigned catalog is shown as unverified. Use `--replace` to accept a new key for the same catalog ID.
+
+Saleh keeps the last valid copy of each catalog. Without a connection, or with `--offline`, it uses that copy. Entries stream from the domains in the catalog's `media_hosts`, and MP3Quran entries play as `quran play --stream` does. Collections play their entries in order.
+
+To publish a catalog:
+
+```sh
+saleh catalog new site --id family --title "Family picks" --publisher "Your name"
+saleh catalog keygen site
+saleh catalog check site
+saleh catalog sign site --secret-key site/catalog.key
+```
+
+`keygen` writes `catalog.pub` to publish and `catalog.key` to keep secret. Set `SALEH_CATALOG_KEY_PASSWORD` to encrypt the secret key; `sign` reads the same variable. Never commit `catalog.key`. Sign `catalog.json` again after every change, and raise its `sequence`. The [catalog schema](crates/saleh-catalog/schema/saleh.catalog-1.schema.json) describes every field.
 
 ## Read from a local edition
 

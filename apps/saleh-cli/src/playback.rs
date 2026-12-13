@@ -54,6 +54,29 @@ pub(crate) struct Playback {
     pub paused: bool,
 }
 
+/// An HTTPS stream from a catalog entry that is not resolved by a provider.
+pub(crate) struct StreamTrack {
+    pub url: ureq::http::Uri,
+    pub surah: SurahId,
+    pub reciter: String,
+    pub source: String,
+    pub attribution: String,
+    /// Where to save the listening position; only for files with a SHA-256.
+    pub record: Option<PlaybackRecord>,
+}
+
+pub(crate) fn stream_track(
+    track: StreamTrack,
+    output: Option<&str>,
+    from_start: bool,
+) -> StoreResult<()> {
+    eprintln!("Opening catalog stream: {}", track.url);
+    if track.record.is_none() {
+        eprintln!("Stream revision unavailable. Your listening position is not saved.");
+    }
+    Playback::stream_track(&data_directory()?, track, from_start, output)?.control()
+}
+
 #[cfg(unix)]
 pub(crate) use saleh_player::SeekInfo;
 
@@ -114,6 +137,9 @@ impl Playback {
         _: bool,
     ) -> StoreResult<Self> {
         Err("local playback requires Unix".into())
+    }
+    pub fn stream_track(_: &Path, _: StreamTrack, _: bool, _: Option<&str>) -> StoreResult<Self> {
+        Err("stream playback requires Unix".into())
     }
     pub fn resume_local(_: &Path, _: &PlaybackRecord) -> StoreResult<Option<Self>> {
         Err("local playback requires Unix".into())
@@ -312,6 +338,40 @@ mod local {
                 source,
                 attribution,
                 surah: record.surah,
+                streaming: true,
+                position,
+                paused: false,
+            })
+        }
+
+        pub fn stream_track(
+            profile: &Path,
+            track: StreamTrack,
+            from_start: bool,
+            output: Option<&str>,
+        ) -> StoreResult<Self> {
+            let progress = match track.record {
+                Some(record) => Some(Progress {
+                    library: AudioLibrary::open(profile)?,
+                    record,
+                }),
+                None => None,
+            };
+            let position = progress
+                .as_ref()
+                .map(|p| p.start(from_start))
+                .transpose()?
+                .unwrap_or_default();
+            let session =
+                Session::stream_from(&track.url, output, position).map_err(player_error)?;
+            Ok(Self {
+                session,
+                resumable: progress.is_some(),
+                progress,
+                reciter: track.reciter,
+                source: track.source,
+                attribution: track.attribution,
+                surah: track.surah,
                 streaming: true,
                 position,
                 paused: false,

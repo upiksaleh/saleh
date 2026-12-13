@@ -1,6 +1,7 @@
 mod audio_library;
 mod bookmarks;
 mod catalog;
+mod catalogs;
 mod download;
 mod editions;
 mod playback;
@@ -52,6 +53,11 @@ enum Command {
     Bookmark {
         #[command(subcommand)]
         command: bookmarks::BookmarkCommand,
+    },
+    /// Add, browse and play catalogs: shared collections of recitations, recordings and verse lists.
+    Catalog {
+        #[command(subcommand)]
+        command: catalogs::cli::CatalogCommand,
     },
     /// Read or listen to a surah.
     Quran {
@@ -169,6 +175,11 @@ fn run(options: Options) -> ExitCode {
             options.lang.unwrap_or(tui::Language::En),
         ),
         Some(Command::Bookmark { command }) => bookmarks::run(command),
+        Some(Command::Catalog { command }) => catalogs::cli::run(
+            command,
+            options.offline,
+            options.lang.unwrap_or(tui::Language::En),
+        ),
         None if io::stdin().is_terminal() && io::stdout().is_terminal() => {
             return match tui::run(
                 options.lang,

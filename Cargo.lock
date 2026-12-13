@@ -1517,6 +1517,7 @@ dependencies = [
  "nucleo-matcher",
  "ratatui",
  "rusqlite",
+ "saleh-catalog",
  "saleh-player",
  "saleh-reader",
  "saleh-recitation",
