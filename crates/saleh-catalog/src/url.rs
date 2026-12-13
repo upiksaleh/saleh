@@ -108,6 +108,55 @@ pub fn host_allowed(host: &str, allowed: &[String]) -> bool {
     })
 }
 
+/// Expand `gh:owner/repo[@ref][/path]` into the raw GitHub URL followed by a
+/// jsDelivr mirror. `path` defaults to `catalog.json`; a path that does not end
+/// in `.json` is a directory holding `catalog.json`. Returns `None` when
+/// `value` does not start with `gh:`.
+pub fn github(value: &str) -> Option<Result<Vec<HttpsUrl>, &'static str>> {
+    let spec = value.strip_prefix("gh:")?;
+    Some(github_urls(spec))
+}
+
+fn github_urls(spec: &str) -> Result<Vec<HttpsUrl>, &'static str> {
+    const USAGE: &str = "use gh:owner/repo, gh:owner/repo@ref or gh:owner/repo@ref/path";
+    let mut parts = spec.splitn(3, '/');
+    let owner = parts.next().unwrap_or_default();
+    let repo_ref = parts.next().ok_or(USAGE)?;
+    let path = parts.next().filter(|p| !p.is_empty());
+    let (repo, reference) = match repo_ref.split_once('@') {
+        Some((repo, reference)) => (repo, Some(reference)),
+        None => (repo_ref, None),
+    };
+    let name = |s: &str| {
+        !s.is_empty()
+            && s.len() <= 100
+            && s != "."
+            && s != ".."
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    };
+    if !name(owner) || !name(repo) || reference.is_some_and(|r| !name(r)) {
+        return Err(USAGE);
+    }
+    let path = match path {
+        None => "catalog.json".to_owned(),
+        Some(p) if p.ends_with(".json") => p.to_owned(),
+        Some(p) => format!("{}/catalog.json", p.trim_end_matches('/')),
+    };
+    if !relative_path(&path) {
+        return Err("the path after the repository must be relative and must not contain ..");
+    }
+    let raw = format!(
+        "https://raw.githubusercontent.com/{owner}/{repo}/{}/{path}",
+        reference.unwrap_or("HEAD")
+    );
+    let mirror = match reference {
+        Some(r) => format!("https://cdn.jsdelivr.net/gh/{owner}/{repo}@{r}/{path}"),
+        None => format!("https://cdn.jsdelivr.net/gh/{owner}/{repo}/{path}"),
+    };
+    Ok(vec![HttpsUrl::parse(&raw)?, HttpsUrl::parse(&mirror)?])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,6 +190,47 @@ mod tests {
         assert!(host_allowed("server8.mp3quran.net", &hosts));
         assert!(!host_allowed("evilmp3quran.net", &hosts));
         assert!(!host_allowed("mp3quran.net.evil.org", &hosts));
+    }
+
+    #[test]
+    fn expands_github_shorthand() {
+        let urls = |s| {
+            github(s)
+                .unwrap()
+                .unwrap()
+                .into_iter()
+                .map(|u| u.as_str().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            urls("gh:upiksaleh/saleh-catalog"),
+            [
+                "https://raw.githubusercontent.com/upiksaleh/saleh-catalog/HEAD/catalog.json",
+                "https://cdn.jsdelivr.net/gh/upiksaleh/saleh-catalog/catalog.json",
+            ]
+        );
+        assert_eq!(
+            urls("gh:a/b@v2/sub/dir"),
+            [
+                "https://raw.githubusercontent.com/a/b/v2/sub/dir/catalog.json",
+                "https://cdn.jsdelivr.net/gh/a/b@v2/sub/dir/catalog.json",
+            ]
+        );
+        assert_eq!(
+            urls("gh:a/b@main/x.json")[0],
+            "https://raw.githubusercontent.com/a/b/main/x.json"
+        );
+        for bad in [
+            "gh:a",
+            "gh:a/",
+            "gh:a/b@",
+            "gh:a/b/../x.json",
+            "gh:a b/c",
+            "gh:../b",
+        ] {
+            assert!(github(bad).unwrap().is_err(), "{bad}");
+        }
+        assert!(github("https://example.org/catalog.json").is_none());
     }
 
     #[test]

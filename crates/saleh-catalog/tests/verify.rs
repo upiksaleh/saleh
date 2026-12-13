@@ -234,3 +234,16 @@ fn reads_public_keys_from_a_line_or_a_pub_file() {
     assert!(PublicKey::decode("not a key").is_err());
     assert!(PublicKey::decode("").is_err());
 }
+
+#[test]
+fn loads_a_local_catalog_with_its_shards() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sharded/catalog.json");
+    let expect = Expect {
+        now: NOW,
+        ..Expect::default()
+    };
+    let loaded = saleh_catalog::load_file(&root, &expect).unwrap();
+    assert_eq!(loaded.trust, Trust::Unverified);
+    assert_eq!(loaded.files.shards.len(), 1);
+    assert!(loaded.catalog.entry_sections.iter().any(Option::is_some));
+}

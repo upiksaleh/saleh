@@ -45,6 +45,19 @@ pub enum Error {
     UnknownKey { id: String, key_id: String },
     #[error("expected catalog {expected}, found catalog {found}")]
     OtherCatalog { expected: String, found: String },
+    #[error("cannot reach {url}: {message}")]
+    Network { url: String, message: String },
+    #[error("{url} answered HTTP {status}")]
+    Http { url: String, status: u16 },
+    #[error("{url} was not found")]
+    NotFound { url: String },
+    #[error("catalogs cannot be downloaded in offline mode")]
+    Offline,
+    #[error("cannot read or write {what}: {source}")]
+    Io {
+        what: String,
+        source: std::io::Error,
+    },
     #[error("catalog {id} is signed by key {found}, not the pinned key {pinned}")]
     KeyChanged {
         id: String,
