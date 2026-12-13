@@ -323,6 +323,10 @@ commands! {
     CommandContext::reader; &[plain(Char('m'))];
     Command(effect!(app => app.input_dialog(InputKind::Bookmark))); selection,
 
+    ReadingList: "reader.reading-list", "command-add-reading-list", Read, 0;
+    CommandContext::reader; &[];
+    Command(effect!(app => app.add_to_reading_list()?)); selection,
+
     Sources: "reader.sources", "sources", Read, 0;
     CommandContext::reader; &[plain(Char('s'))];
     Command(effect!(app => app.reading_sources())); selection,
@@ -350,6 +354,18 @@ commands! {
     Dequeue: "listen.dequeue", "action-dequeue", Playback, 0;
     CommandContext::dequeue; &[plain(Delete)];
     Command(effect!(app => app.dequeue_selection())); selection,
+
+    SaveToMine: "listen.save-mine", "action-save-mine", Playback, 0;
+    CommandContext::save_mine; &[plain(Char('s'))];
+    Command(effect!(app => app.save_to_mine()?)); selection,
+
+    AddToPlaylist: "listen.add-to-playlist", "action-add-playlist", Playback, 0;
+    CommandContext::add_to_playlist; &[];
+    Command(effect!(app => app.add_to_playlist()?)); selection,
+
+    RemoveFromMine: "listen.remove-mine", "action-remove-mine", Playback, 0;
+    CommandContext::remove_mine; &[plain(Delete)];
+    Command(effect!(app => app.remove_from_mine()?)); selection,
 
     Catalog: "listen.catalog", "catalogs-open", Playback, 0;
     CommandContext::catalog; &[plain(Char('/'))];

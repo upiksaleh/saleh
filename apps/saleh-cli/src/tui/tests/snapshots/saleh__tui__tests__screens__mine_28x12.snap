@@ -1,0 +1,16 @@
+---
+source: apps/saleh-cli/src/tui/tests/screens.rs
+expression: terminal.backend()
+---
+" ◆ Saleh ≡ Dengar        ⌕? "
+"  Lokal    Katalog          "
+"                            "
+" > Katalog · Katalog saya   "
+" Daftar bacaan saya         "
+" ▌  Daftar bacaan saya    ┃ "
+"    Mahmoud Khalil Al-Hus…  "
+"                            "
+"  Detail                    "
+"  Hapus dari Katalog saya   "
+"  Kembali                   "
+" ○ Diam   c Lanjutkan       "

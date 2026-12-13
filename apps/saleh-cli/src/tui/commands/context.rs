@@ -20,6 +20,19 @@ pub(in crate::tui) struct ListenContext {
     pub busy: bool,
     /// The selection is a recording that can be played or queued.
     pub playable: bool,
+    /// What the selection can do with My catalog.
+    pub keep: Keep,
+    /// The selection can be added to a playlist of My catalog.
+    pub listable: bool,
+}
+
+/// Saving the selection to My catalog, or taking it out.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(in crate::tui) enum Keep {
+    #[default]
+    Nothing,
+    Save,
+    Remove,
 }
 
 /// Which neighbours of the playing track the queue holds.
@@ -204,8 +217,24 @@ impl CommandContext {
                             selected,
                             busy,
                             playable: playable && selected,
+                            keep: Keep::Nothing,
+                            listable: false,
                         })
                     }));
+                }
+                if selected && matches!(panel, ListenPanel::Catalog | ListenPanel::CatalogSurahs) {
+                    for keep in [Keep::Save, Keep::Remove] {
+                        for listable in [false, true] {
+                            screens.push(Screen::Listen(ListenContext {
+                                panel,
+                                selected,
+                                busy: false,
+                                playable: listable,
+                                keep,
+                                listable,
+                            }));
+                        }
+                    }
                 }
             }
         }
@@ -407,6 +436,46 @@ impl CommandContext {
                 Screen::Listen(ListenContext {
                     panel: ListenPanel::Local | ListenPanel::Catalog | ListenPanel::CatalogSurahs,
                     playable: true,
+                    busy: false,
+                    ..
+                })
+            )
+    }
+
+    pub(super) fn save_mine(&self) -> bool {
+        self.page()
+            && matches!(
+                self.screen,
+                Screen::Listen(ListenContext {
+                    keep: Keep::Save,
+                    selected: true,
+                    busy: false,
+                    ..
+                })
+            )
+    }
+
+    pub(super) fn remove_mine(&self) -> bool {
+        self.page()
+            && matches!(
+                self.screen,
+                Screen::Listen(ListenContext {
+                    panel: ListenPanel::Catalog,
+                    keep: Keep::Remove,
+                    selected: true,
+                    busy: false,
+                    ..
+                })
+            )
+    }
+
+    pub(super) fn add_to_playlist(&self) -> bool {
+        self.page()
+            && matches!(
+                self.screen,
+                Screen::Listen(ListenContext {
+                    listable: true,
+                    selected: true,
                     busy: false,
                     ..
                 })

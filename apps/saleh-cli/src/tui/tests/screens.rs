@@ -357,6 +357,7 @@ fn catalog_tab_lists_catalogs_with_trust_and_opens_their_entries() {
         insta::assert_snapshot!(format!("catalogs_{width}x{height}"), terminal.backend());
 
         press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Down);
         press(&mut app, KeyCode::Enter);
         settle(&mut app);
         let output = screen(&mut terminal, &mut app, &layout);
@@ -419,8 +420,9 @@ fn collection_lists_its_items_with_the_ones_not_available_yet() {
         press(&mut app, KeyCode::Char('l'));
         press(&mut app, KeyCode::Char('/'));
         screen(&mut terminal, &mut app, &layout);
-        press(&mut app, KeyCode::Down);
-        press(&mut app, KeyCode::Down);
+        for _ in 0..3 {
+            press(&mut app, KeyCode::Down);
+        }
         press(&mut app, KeyCode::Enter);
         settle(&mut app);
         screen(&mut terminal, &mut app, &layout);
@@ -473,5 +475,107 @@ fn queue_tab_lists_enqueued_recordings_in_order() {
         let output = screen(&mut terminal, &mut app, &layout);
         assert!(output.contains("Al-Baqarah"), "{output}");
         insta::assert_snapshot!(format!("queue_{width}x{height}"), terminal.backend());
+    }
+}
+
+#[test]
+fn my_catalog_keeps_saved_entries_playlists_and_reading_lists() {
+    use crate::catalogs::{mine, store::Store};
+    let temp = tempdir().unwrap();
+    catalog_profile(temp.path());
+    let mut store = Store::open(temp.path()).unwrap();
+    let span = saleh_catalog::VerseSpan::try_from("18:1-10".to_owned()).unwrap();
+    mine::add_to_reading_list(
+        &mut store,
+        None,
+        "Daftar bacaan saya",
+        span,
+        Some("Jumat"),
+        1_797_130_800,
+    )
+    .unwrap();
+    drop(store);
+
+    let layout = VerseLayout::new(false);
+    let later = || std::time::Instant::now() + std::time::Duration::from_secs(60);
+    for (width, height) in [(120, 30), (80, 24), (28, 12)] {
+        let profile = tempdir().unwrap();
+        copy_dir(temp.path(), profile.path());
+        let mut app = App::new(profile.path().to_owned(), Language::Id, false).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        screen(&mut terminal, &mut app, &layout);
+        press(&mut app, KeyCode::Char('l'));
+        press(&mut app, KeyCode::Char('/'));
+        screen(&mut terminal, &mut app, &layout);
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Enter);
+        settle(&mut app);
+
+        // s saves the reciter of another catalog; saving it again changes nothing.
+        press(&mut app, KeyCode::Char('s'));
+        let output = screen(&mut terminal, &mut app, &layout);
+        if width >= 80 {
+            assert!(output.contains("Disimpan di Katalog saya"), "{output}");
+        }
+        press(&mut app, KeyCode::Char('s'));
+        assert!(app.expire_toast(later()));
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Char('s'));
+        press(&mut app, KeyCode::Up);
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Down);
+        app.add_to_playlist().unwrap();
+        assert!(app.expire_toast(later()));
+
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Up);
+        press(&mut app, KeyCode::Up);
+        let output = screen(&mut terminal, &mut app, &layout);
+        assert!(output.contains("Katalog saya"), "{output}");
+        press(&mut app, KeyCode::Enter);
+        settle(&mut app);
+        let output = screen(&mut terminal, &mut app, &layout);
+        assert!(output.contains("Daftar bacaan saya"), "{output}");
+        insta::assert_snapshot!(format!("mine_{width}x{height}"), terminal.backend());
+
+        let saved = Store::open(profile.path()).unwrap().mine().unwrap();
+        assert_eq!(saved.len(), 4, "{saved:?}");
+
+        // Delete takes the selected entry, the reading list, out of the profile.
+        press(&mut app, KeyCode::Delete);
+        let output = screen(&mut terminal, &mut app, &layout);
+        if width >= 80 {
+            assert!(output.contains("Dihapus dari Katalog saya"), "{output}");
+        }
+        let saved = Store::open(profile.path()).unwrap().mine().unwrap();
+        assert_eq!(saved.len(), 3, "{saved:?}");
+    }
+
+    // An empty My catalog says how to fill it.
+    let empty = tempdir().unwrap();
+    catalog_profile(empty.path());
+    let mut app = App::new(empty.path().to_owned(), Language::Id, false).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    screen(&mut terminal, &mut app, &layout);
+    press(&mut app, KeyCode::Char('l'));
+    press(&mut app, KeyCode::Char('/'));
+    press(&mut app, KeyCode::Enter);
+    settle(&mut app);
+    let output = screen(&mut terminal, &mut app, &layout);
+    assert!(output.contains("masih kosong"), "{output}");
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            std::fs::create_dir_all(&target).unwrap();
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
     }
 }

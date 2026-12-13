@@ -170,6 +170,19 @@ Saleh keeps the last valid copy of each catalog. Without a connection, or with `
 
 `catalog import-rss` turns a podcast feed into a local catalog of recordings and adds it as unverified. Each item with an HTTPS audio enclosure becomes an entry; enclosures over plain HTTP are skipped. Saleh takes each file's SHA-256 from the feed's `podcast:integrity` tag, or downloads the file once to compute it. The enclosure hosts become the catalog's `media_hosts`. A title such as `Surah 18` or a leading `018` marks the entry's surah. Run it again to update the catalog; `--limit` sets how many items to read (50 by default) and `--id` names the catalog.
 
+My catalog keeps your favourite reciters, playlists and reading lists in your profile. Nothing in it leaves your computer until you export it.
+
+```sh
+saleh catalog mine save CATALOG/ENTRY
+saleh catalog mine add CATALOG/ENTRY --surahs 18 --title "Friday"
+saleh catalog mine read 18:1-10 --note "Friday"
+saleh catalog mine list
+saleh catalog export playlist reading-list -o friday.json --secret-key site/catalog.key
+saleh catalog mine import friday.json --key RWQ...
+```
+
+`mine save` copies an entry of another catalog, `mine add` puts a reciter or a recording on a playlist, and `mine read` adds verses to a reading list. `--to` picks another list and `--title` names a new one. `mine remove ID` removes an entry with the playlist items that play it, and `--item N` removes one item from a list. In the terminal UI, press `s` on a reciter, surah or catalog entry to save it, `Delete` on an entry of My catalog to remove it, and use the action menu to add the selection to a playlist or the open verse to a reading list. `catalog export` writes the chosen entries, and the entries their playlists play, to a `saleh.catalog/1` file; with `--secret-key` it also writes the minisign signature beside it. `mine import` merges such a file, skips entries you already have and changes nothing when an entry with the same ID differs.
+
 To publish a catalog:
 
 ```sh

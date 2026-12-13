@@ -6,7 +6,7 @@ use saleh_catalog::{Entry, Permission, Trust};
 use saleh_reader::SurahId;
 
 use crate::catalogs::store::{Kind, Record};
-use crate::catalogs::{Builtin, Catalogs, Freshness, Opened, has_store, now};
+use crate::catalogs::{Builtin, Catalogs, Freshness, Opened, has_store, mine, now};
 use crate::profile::StoreResult;
 use crate::tui::messages::Messages;
 use crate::tui::surahs;
@@ -26,6 +26,8 @@ pub(super) struct CatalogItem {
     pub fetched_at: Option<i64>,
     /// Set when the last attempt to open or refresh failed.
     pub failed: bool,
+    /// My catalog, with the number of entries saved in it.
+    pub mine: Option<usize>,
 }
 
 impl CatalogItem {
@@ -38,11 +40,30 @@ impl CatalogItem {
             freshness: Freshness::of(record, now),
             fetched_at: record.fetched_at,
             failed: false,
+            mine: None,
+        }
+    }
+
+    fn mine(count: usize, messages: &Messages) -> Self {
+        Self {
+            id: mine::ID.into(),
+            title: messages.text("my-catalog").into_owned(),
+            source: String::new(),
+            trust: Trust::Unverified,
+            freshness: Freshness::Local,
+            fetched_at: None,
+            failed: false,
+            mine: Some(count),
         }
     }
 
     /// The trust label, or the failed update, for the list. The panel beside it has the rest.
     pub fn hint(&self, messages: &Messages) -> String {
+        if let Some(count) = self.mine {
+            return messages
+                .format("mine-count", &[("count", &count.to_string())])
+                .into_owned();
+        }
         let key = if self.failed {
             "catalog-failed"
         } else {
@@ -52,17 +73,26 @@ impl CatalogItem {
     }
 }
 
-/// The catalogs in the profile, the built-in one first, then MP3Quran search.
-/// Reading the list creates nothing in a profile that has none yet.
-pub(super) fn catalog_rows(profile: &Path, offline: bool) -> StoreResult<Vec<CatalogRow>> {
+/// My catalog, then the catalogs in the profile with the built-in one first,
+/// then MP3Quran search. Reading the list creates nothing in a profile that
+/// has none yet.
+pub(super) fn catalog_rows(
+    profile: &Path,
+    offline: bool,
+    messages: &Messages,
+) -> StoreResult<Vec<CatalogRow>> {
     let now = now();
-    let mut records = if has_store(profile) {
-        Catalogs::for_profile(profile, offline)?.store.list()?
+    let (mut records, saved) = if has_store(profile) {
+        let catalogs = Catalogs::for_profile(profile, offline)?;
+        (catalogs.store.list()?, catalogs.store.mine()?.len())
     } else {
-        Builtin::published()
-            .map(|b| b.record())
-            .into_iter()
-            .collect()
+        (
+            Builtin::published()
+                .map(|b| b.record())
+                .into_iter()
+                .collect(),
+            0,
+        )
     };
     records.sort_by(|a, b| {
         (a.kind != Kind::Builtin, a.title.to_lowercase(), &a.id).cmp(&(
@@ -71,10 +101,12 @@ pub(super) fn catalog_rows(profile: &Path, offline: bool) -> StoreResult<Vec<Cat
             &b.id,
         ))
     });
-    let mut rows: Vec<_> = records
-        .iter()
-        .map(|record| CatalogRow::Catalog(CatalogItem::new(record, now)))
-        .collect();
+    let mut rows = vec![CatalogRow::Catalog(CatalogItem::mine(saved, messages))];
+    rows.extend(
+        records
+            .iter()
+            .map(|record| CatalogRow::Catalog(CatalogItem::new(record, now))),
+    );
     rows.push(CatalogRow::Search);
     Ok(rows)
 }
@@ -168,6 +200,9 @@ impl Shelf {
 
     /// Publisher, trust, permission and update time, for the Details panel.
     pub fn about(&self, entry: Option<&Entry>, messages: &Messages) -> String {
+        if self.opened.record.kind == Kind::Mine {
+            return messages.text("mine-about").into_owned();
+        }
         let loaded = &self.opened.loaded;
         let root = &loaded.catalog.root;
         let mut lines = vec![format!(

@@ -1,7 +1,7 @@
 use crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 
-use crate::tui::commands::CommandId;
+use crate::tui::commands::{CommandId, Keep};
 use crate::tui::hit::{Focus, RowId};
 use crate::tui::messages::Messages;
 use crate::tui::palette::Item;
@@ -300,6 +300,12 @@ impl Section for Browser {
                 ListRow::new(RowId::CatalogSection(r.id.clone()), &r.title)
                     .hint(r.count.to_string())
             }),
+            Screen::Entries { shelf, choices, .. }
+                if choices.rows.is_empty()
+                    && shelf.opened.record.kind == crate::catalogs::store::Kind::Mine =>
+            {
+                ui.paragraph(list, &m.text("mine-empty"), ui.styles.muted);
+            }
             Screen::Entries { choices, .. } => draw_choices(ui, list, choices, !busy, |r| {
                 ListRow::new(RowId::Entry(r.id.clone()), &r.title)
                     .hint(m.text(r.kind))
@@ -404,7 +410,13 @@ impl Browser {
             } else if self.playable() {
                 actions.push(Button::with_title(CommandId::Enqueue, m));
             }
+            match self.keep() {
+                Keep::Save => actions.push(Button::with_title(CommandId::SaveToMine, m)),
+                Keep::Remove => actions.push(Button::with_title(CommandId::RemoveFromMine, m)),
+                Keep::Nothing => (),
+            }
             if !panel
+                && screen.primary_label() != "action-details"
                 && !matches!(
                     screen,
                     Screen::Search(_) | Screen::Installed(_) | Screen::Queue(_)

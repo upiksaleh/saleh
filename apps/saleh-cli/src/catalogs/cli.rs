@@ -137,6 +137,91 @@ pub(crate) enum CatalogCommand {
         #[arg(long)]
         from_start: bool,
     },
+    /// My catalog: playlists, reading lists and favourite reciters kept in
+    /// this profile and never sent anywhere.
+    #[command(subcommand)]
+    Mine(MineCommand),
+    /// Write chosen entries of My catalog to a saleh.catalog/1 file to share.
+    ///
+    /// Only the chosen entries are written, with the reciters their playlists
+    /// play; no listening history or reading position. Others add the file
+    /// with saleh catalog add, or merge it with saleh catalog mine import.
+    Export {
+        /// Entry IDs from saleh catalog mine list.
+        #[arg(required = true)]
+        entries: Vec<String>,
+        #[arg(long, short)]
+        output: PathBuf,
+        /// ID of the new catalog.
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        title: String,
+        #[arg(long, default_value = "Saleh")]
+        publisher: String,
+        /// Sign it with this minisign secret key, writing FILE.minisig.
+        /// The password comes from SALEH_CATALOG_KEY_PASSWORD.
+        #[arg(long)]
+        secret_key: Option<PathBuf>,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum MineCommand {
+    /// List the entries of My catalog.
+    List {
+        /// Print {"schema_version":1,"entries":[{id, kind, title, detail, items}]}.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Save a reciter, recording, collection or reading list of a catalog: CATALOG/ENTRY.
+    Save { target: String },
+    /// Add a reciter or recording to a playlist: CATALOG/ENTRY.
+    ///
+    /// The playlist is made when it does not exist yet.
+    Add {
+        target: String,
+        /// Surahs of a reciter to play, such as 18 or 78-114 (default: all).
+        #[arg(long)]
+        surahs: Option<String>,
+        /// Playlist ID (default: playlist).
+        #[arg(long)]
+        to: Option<String>,
+        /// Title of a new playlist.
+        #[arg(long)]
+        title: Option<String>,
+    },
+    /// Add a verse range such as 2:255 or 18:1-10 to a reading list.
+    Read {
+        range: String,
+        /// Reading list ID (default: reading-list).
+        #[arg(long)]
+        to: Option<String>,
+        /// Title of a new reading list.
+        #[arg(long)]
+        title: Option<String>,
+        #[arg(long)]
+        note: Option<String>,
+    },
+    /// Remove an entry, or one item of a playlist or reading list.
+    Remove {
+        id: String,
+        /// The item number shown by saleh catalog mine list.
+        #[arg(long)]
+        item: Option<usize>,
+    },
+    /// Give an entry a new title.
+    Rename { id: String, title: String },
+    /// Merge the entries of a saleh.catalog/1 file into My catalog.
+    ///
+    /// Everything is checked first. Entries already saved with the same content
+    /// are skipped; an ID taken by different content stops the import.
+    Import {
+        path: PathBuf,
+        /// Check the signature with this minisign public key.
+        #[arg(long)]
+        key: Option<String>,
+    },
 }
 
 fn fail(error: impl std::fmt::Display) -> (u8, String) {
@@ -211,6 +296,23 @@ pub(crate) fn run(command: CatalogCommand, offline: bool, language: Language) ->
             offline,
             language,
         ),
+        CatalogCommand::Mine(command) => mine_command(&mut open()?, command, lang),
+        CatalogCommand::Export {
+            entries,
+            output,
+            id,
+            title,
+            publisher,
+            secret_key,
+        } => export(
+            &open()?,
+            &entries,
+            &output,
+            &id,
+            &title,
+            &publisher,
+            secret_key.as_deref(),
+        ),
     }
 }
 
@@ -248,6 +350,7 @@ fn kind_name(kind: Kind) -> &'static str {
         Kind::Builtin => "builtin",
         Kind::Url => "url",
         Kind::File => "file",
+        Kind::Mine => "mine",
     }
 }
 
@@ -998,4 +1101,300 @@ fn play_one(
             playback::stream_track(track, output, from_start).map_err(fail)
         }
     }
+}
+
+fn default_title(kind: &str, lang: &str) -> &'static str {
+    match (kind, lang) {
+        ("playlist", "id") => "Daftar putar saya",
+        ("playlist", _) => "My playlist",
+        (_, "id") => "Daftar bacaan saya",
+        _ => "My reading list",
+    }
+}
+
+/// `CATALOG/ENTRY` and the entry it names.
+fn find_entry(catalogs: &Catalogs, target: &str) -> Result<(String, Entry), (u8, String)> {
+    let (catalog_id, entry_id) = target
+        .split_once('/')
+        .ok_or_else(|| usage("use CATALOG/ENTRY, for example saleh/husary-murattal"))?;
+    let opened = catalogs
+        .open_catalog(catalog_id, false, now())
+        .map_err(fail)?;
+    warn(&opened);
+    let entry = opened
+        .loaded
+        .catalog
+        .entry(entry_id)
+        .cloned()
+        .ok_or_else(|| fail(format!("{catalog_id} has no entry {entry_id}")))?;
+    Ok((catalog_id.to_owned(), entry))
+}
+
+fn mine_command(catalogs: &mut Catalogs, command: MineCommand, lang: &str) -> Outcome {
+    use super::mine;
+    let time = now();
+    match command {
+        MineCommand::List { json } => mine_list(catalogs, json, lang),
+        MineCommand::Save { target } => {
+            let (catalog, entry) = find_entry(catalogs, &target)?;
+            match mine::copy(&mut catalogs.store, &catalog, &entry, time).map_err(fail)? {
+                mine::Saved::Added(id) => {
+                    Ok(format!("Saved {target} to My catalog as {id}\n").into_bytes())
+                }
+                mine::Saved::Already(id) => {
+                    Ok(format!("{target} is already in My catalog as {id}\n").into_bytes())
+                }
+            }
+        }
+        MineCommand::Add {
+            target,
+            surahs,
+            to,
+            title,
+        } => {
+            let (catalog, entry) = find_entry(catalogs, &target)?;
+            let surahs = surahs
+                .map(|s| s.parse::<saleh_catalog::SurahSet>())
+                .transpose()
+                .map_err(usage)?;
+            match (&entry, &surahs) {
+                (Entry::Recitation(r), Some(s)) if !s.is_subset(&r.surahs) => {
+                    return Err(fail(format!(
+                        "{target} has surahs {}, not all of {s}",
+                        r.surahs
+                    )));
+                }
+                (Entry::Recitation(_), _) | (Entry::Recording(_), None) => {}
+                (Entry::Recording(_), Some(_)) => {
+                    return Err(usage("--surahs applies only to reciters"));
+                }
+                _ => {
+                    return Err(fail(format!(
+                        "{target} is a {}; a playlist plays reciters and recordings",
+                        entry.kind()
+                    )));
+                }
+            }
+            let item = saleh_catalog::CollectionEntry {
+                catalog: Some(catalog),
+                reference: entry.id().to_owned(),
+                surahs,
+            };
+            let title = title.unwrap_or_else(|| default_title("playlist", lang).to_owned());
+            let added =
+                mine::add_to_playlist(&mut catalogs.store, to.as_deref(), &title, item, time)
+                    .map_err(fail)?;
+            Ok(added_text(&target, &added).into_bytes())
+        }
+        MineCommand::Read {
+            range,
+            to,
+            title,
+            note,
+        } => {
+            let span = saleh_catalog::VerseSpan::try_from(range.clone()).map_err(usage)?;
+            let title = title.unwrap_or_else(|| default_title("reading", lang).to_owned());
+            let added = mine::add_to_reading_list(
+                &mut catalogs.store,
+                to.as_deref(),
+                &title,
+                span,
+                note.as_deref(),
+                time,
+            )
+            .map_err(fail)?;
+            Ok(added_text(&range, &added).into_bytes())
+        }
+        MineCommand::Remove { id, item: Some(n) } => {
+            let index = n
+                .checked_sub(1)
+                .ok_or_else(|| usage("items are numbered from 1"))?;
+            let gone = mine::remove_item(&mut catalogs.store, &id, index, time).map_err(fail)?;
+            Ok(if gone {
+                format!("Removed item {n}; {id} was empty and is removed too\n")
+            } else {
+                format!("Removed item {n} of {id}\n")
+            }
+            .into_bytes())
+        }
+        MineCommand::Remove { id, item: None } => {
+            let removed = mine::remove(&mut catalogs.store, &id, time)
+                .map_err(fail)?
+                .ok_or_else(|| fail(format!("My catalog has no {id}")))?;
+            let mut text = format!("Removed {id}\n");
+            if removed.items > 0 {
+                let _ = writeln!(
+                    text,
+                    "Also removed {} playlist item(s) that played it",
+                    removed.items
+                );
+            }
+            for list in &removed.lists {
+                let _ = writeln!(text, "Removed {list}, which had no items left");
+            }
+            Ok(text.into_bytes())
+        }
+        MineCommand::Rename { id, title } => {
+            mine::rename(&mut catalogs.store, &id, &title, time).map_err(fail)?;
+            Ok(format!("Renamed {id} to {}\n", title.trim()).into_bytes())
+        }
+        MineCommand::Import { path, key } => {
+            let key = key
+                .as_deref()
+                .map(PublicKey::decode)
+                .transpose()
+                .map_err(usage)?;
+            let imported =
+                mine::import(&mut catalogs.store, &path, key.as_ref(), time).map_err(fail)?;
+            let mut text = format!(
+                "Imported {} entr{} into My catalog",
+                imported.added.len(),
+                if imported.added.len() == 1 {
+                    "y"
+                } else {
+                    "ies"
+                }
+            );
+            if !imported.added.is_empty() {
+                let _ = write!(text, ": {}", imported.added.join(", "));
+            }
+            text.push('\n');
+            if !imported.skipped.is_empty() {
+                let _ = writeln!(
+                    text,
+                    "Skipped, already saved: {}",
+                    imported.skipped.join(", ")
+                );
+            }
+            Ok(text.into_bytes())
+        }
+    }
+}
+
+fn added_text(what: &str, added: &super::mine::Added) -> String {
+    if added.already {
+        format!("{what} is already in {} ({})\n", added.title, added.list)
+    } else if added.created {
+        format!("Made {} ({}) and added {what}\n", added.title, added.list)
+    } else {
+        format!("Added {what} to {} ({})\n", added.title, added.list)
+    }
+}
+
+fn mine_list(catalogs: &Catalogs, json: bool, lang: &str) -> Outcome {
+    let entries = catalogs.store.mine().map_err(fail)?;
+    let items = |entry: &Entry| -> Vec<String> {
+        match entry {
+            Entry::Collection(c) => c
+                .entries
+                .iter()
+                .map(|i| {
+                    let target = match &i.catalog {
+                        Some(catalog) => format!("{catalog}/{}", i.reference),
+                        None => format!("{}/{}", super::mine::ID, i.reference),
+                    };
+                    match &i.surahs {
+                        Some(s) => format!("{target} surah {s}"),
+                        None => target,
+                    }
+                })
+                .collect(),
+            Entry::Verses(v) => v
+                .entries
+                .iter()
+                .map(|n| match &n.note {
+                    Some(note) => format!("{} ({})", n.range, note.get(lang)),
+                    None => n.range.to_string(),
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    };
+    if json {
+        let rows: Vec<Value> = entries
+            .iter()
+            .map(|e| {
+                json!({"id": e.id(), "kind": e.kind(), "title": e.title(lang),
+                       "detail": detail(e, lang), "items": items(e)})
+            })
+            .collect();
+        return Ok(json_doc(json!({"schema_version": 1, "entries": rows})));
+    }
+    if entries.is_empty() {
+        return Ok(
+            b"My catalog is empty. Save a reciter with saleh catalog mine save CATALOG/ENTRY, \
+or start a playlist with saleh catalog mine add CATALOG/ENTRY.\n"
+                .to_vec(),
+        );
+    }
+    let mut out = String::new();
+    for entry in &entries {
+        let _ = writeln!(
+            out,
+            "{}  {}  {}  {}",
+            entry.id(),
+            entry.kind(),
+            entry.title(lang),
+            detail(entry, lang)
+        );
+        for (n, item) in items(entry).iter().enumerate() {
+            let _ = writeln!(out, "    {}. {item}", n + 1);
+        }
+    }
+    Ok(out.into_bytes())
+}
+
+fn export(
+    catalogs: &Catalogs,
+    entries: &[String],
+    output: &Path,
+    id: &str,
+    title: &str,
+    publisher: &str,
+    secret_key: Option<&Path>,
+) -> Outcome {
+    use super::mine;
+    let secret = secret_key
+        .map(|path| fs::read_to_string(path).map_err(|e| fail(format!("{}: {e}", path.display()))))
+        .transpose()?;
+    let password = password();
+    let path = if output.is_dir() {
+        output.join("catalog.json")
+    } else {
+        output.to_owned()
+    };
+    let exported = mine::export(
+        &catalogs.store,
+        entries,
+        &path,
+        &mine::Export {
+            id,
+            title,
+            publisher,
+            secret_key: secret.as_deref().map(|key| (key, password.as_str())),
+        },
+        now(),
+    )
+    .map_err(fail)?;
+    let mut text = format!(
+        "Wrote {} with {} entr{}",
+        path.display(),
+        exported.entries,
+        if exported.entries == 1 { "y" } else { "ies" }
+    );
+    if !exported.included.is_empty() {
+        let _ = write!(
+            text,
+            " (with {}, which its playlists play)",
+            exported.included.join(", ")
+        );
+    }
+    text.push('\n');
+    match exported.signed {
+        Some(key) => {
+            let _ = writeln!(text, "Signed {}.minisig with key {key}", path.display());
+        }
+        None => text.push_str("Not signed: others will see it as unverified.\n"),
+    }
+    Ok(text.into_bytes())
 }

@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-use saleh_catalog::Trust;
+use saleh_catalog::{Entry, Trust};
 
 use crate::profile::{StoreResult, create_directory};
 
@@ -17,6 +17,8 @@ pub(crate) enum Kind {
     Url,
     /// A root file on this computer.
     File,
+    /// My catalog: entries the user saved, kept in this file.
+    Mine,
 }
 
 impl Kind {
@@ -25,6 +27,7 @@ impl Kind {
             Self::Builtin => "builtin",
             Self::Url => "url",
             Self::File => "file",
+            Self::Mine => "mine",
         }
     }
 
@@ -33,6 +36,7 @@ impl Kind {
             "builtin" => Some(Self::Builtin),
             "url" => Some(Self::Url),
             "file" => Some(Self::File),
+            "mine" => Some(Self::Mine),
             _ => None,
         }
     }
@@ -65,7 +69,7 @@ pub(crate) struct Store {
     db: Connection,
 }
 
-const VERSION: i32 = 1;
+const VERSION: i32 = 2;
 pub(crate) const FILE: &str = "catalogs.sqlite3";
 
 impl Store {
@@ -76,8 +80,13 @@ impl Store {
         db.busy_timeout(std::time::Duration::from_secs(5))?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: i32 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        match version {
-            0 => tx.execute_batch(
+        if version > VERSION {
+            return Err(
+                format!("catalogs.sqlite3 uses schema {version}; update Saleh to read it").into(),
+            );
+        }
+        if version < 1 {
+            tx.execute_batch(
                 "CREATE TABLE catalogs (
                     id TEXT PRIMARY KEY,
                     source TEXT NOT NULL,
@@ -92,16 +101,19 @@ impl Store {
                     cached_url TEXT,
                     added_at INTEGER NOT NULL,
                     fetched_at INTEGER
+                 );",
+            )?;
+        }
+        if version < 2 {
+            tx.execute_batch(
+                "CREATE TABLE mine (
+                    id TEXT PRIMARY KEY,
+                    entry TEXT NOT NULL,
+                    position INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL
                  );
-                 PRAGMA user_version = 1;",
-            )?,
-            VERSION => {}
-            newer => {
-                return Err(format!(
-                    "catalogs.sqlite3 uses schema {newer}; update Saleh to read it"
-                )
-                .into());
-            }
+                 PRAGMA user_version = 2;",
+            )?;
         }
         tx.commit()?;
         Ok(Self { db })
@@ -187,6 +199,50 @@ impl Store {
             .db
             .execute("DELETE FROM catalogs WHERE id = ?1", [id])?
             > 0)
+    }
+}
+
+impl Store {
+    /// The entries of My catalog, in the order they were saved.
+    pub(crate) fn mine(&self) -> StoreResult<Vec<Entry>> {
+        let mut statement = self
+            .db
+            .prepare("SELECT entry FROM mine ORDER BY position, id")?;
+        let rows = statement.query_map([], |r| r.get::<_, String>(0))?;
+        let mut entries = Vec::new();
+        for text in rows {
+            entries.push(serde_json::from_str(&text?)?);
+        }
+        Ok(entries)
+    }
+
+    /// Save several entries at once, or none when one fails.
+    pub(crate) fn put_mine_all(&mut self, entries: &[Entry], now: i64) -> StoreResult<()> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for entry in entries {
+            tx.execute(
+                "INSERT INTO mine (id, entry, position, updated_at)
+                 VALUES (?1, ?2, (SELECT COALESCE(MAX(position), 0) + 1 FROM mine), ?3)
+                 ON CONFLICT(id) DO UPDATE SET entry = excluded.entry,
+                    updated_at = excluded.updated_at",
+                params![entry.id(), serde_json::to_string(entry)?, now],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub(crate) fn remove_mine(&self, id: &str) -> StoreResult<bool> {
+        Ok(self.db.execute("DELETE FROM mine WHERE id = ?1", [id])? > 0)
+    }
+
+    /// The last change to My catalog, in Unix seconds.
+    pub(crate) fn mine_updated(&self) -> StoreResult<Option<i64>> {
+        Ok(self
+            .db
+            .query_row("SELECT MAX(updated_at) FROM mine", [], |r| r.get(0))?)
     }
 }
 

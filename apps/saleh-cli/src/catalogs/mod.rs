@@ -2,6 +2,7 @@
 
 pub(crate) mod cli;
 pub(crate) mod edition;
+pub(crate) mod mine;
 pub(crate) mod play;
 pub(crate) mod rss;
 pub(crate) mod store;
@@ -231,6 +232,13 @@ impl Catalogs {
             other => (None, other?),
         };
         let root = &loaded.catalog.root;
+        if root.id == mine::ID {
+            return Err(format!(
+                "the catalog ID {} is kept for My catalog; import it with saleh catalog mine import",
+                mine::ID
+            )
+            .into());
+        }
         let mut all = locations;
         if kind == Kind::Url {
             for mirror in &root.mirrors {
@@ -276,6 +284,11 @@ impl Catalogs {
     }
 
     pub(crate) fn remove(&self, id: &str) -> StoreResult<bool> {
+        if id == mine::ID {
+            return Err(
+                "mine is My catalog; remove its entries with saleh catalog mine remove".into(),
+            );
+        }
         if let Some(record) = self.store.get(id)? {
             if record.kind == Kind::Builtin {
                 return Err(format!("{id} is the built-in catalog and cannot be removed").into());
@@ -334,6 +347,13 @@ impl Catalogs {
     /// Open a catalog: the cached copy while it is current, otherwise a new
     /// download, falling back to the last valid copy when that fails.
     pub(crate) fn open_catalog(&self, id: &str, force: bool, now: i64) -> StoreResult<Opened> {
+        if id == mine::ID {
+            return Ok(Opened {
+                record: mine::record(&self.store)?,
+                loaded: mine::open(&self.store, now)?,
+                warning: None,
+            });
+        }
         let record = self
             .store
             .get(id)?

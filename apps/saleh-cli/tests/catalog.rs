@@ -476,3 +476,163 @@ fn imports_an_rss_feed_as_an_unverified_catalog() {
     ));
     assert_eq!(shown["catalog"]["entries"].as_array().unwrap().len(), 1);
 }
+
+#[test]
+fn keeps_my_catalog_and_shares_it_as_a_file() {
+    let temp = tempdir().unwrap();
+    let data = temp.path().join("data");
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../crates/saleh-catalog/tests/fixtures/inline"
+    );
+    let site = temp.path().join("site");
+    copy_dir(Path::new(fixture), &site);
+    success(cli(&data, &["catalog", "add", path(&site), "--yes"]));
+
+    let empty = success(cli(&data, &["catalog", "mine", "list"]));
+    assert!(empty.contains("is empty"), "{empty}");
+    let saved = success(cli(
+        &data,
+        &["catalog", "mine", "save", "contoh-ahmad/husary-murattal"],
+    ));
+    assert!(saved.contains("as husary-murattal"), "{saved}");
+    let again = success(cli(
+        &data,
+        &["catalog", "mine", "save", "contoh-ahmad/husary-murattal"],
+    ));
+    assert!(again.contains("already"), "{again}");
+    success(cli(
+        &data,
+        &[
+            "catalog",
+            "mine",
+            "add",
+            "mine/husary-murattal",
+            "--surahs",
+            "18",
+            "--title",
+            "Jumat",
+        ],
+    ));
+    success(cli(
+        &data,
+        &["catalog", "mine", "add", "contoh-ahmad/ayat-kursi"],
+    ));
+    let outside = cli(
+        &data,
+        &[
+            "catalog",
+            "mine",
+            "add",
+            "contoh-ahmad/ahmad-juz-amma",
+            "--surahs",
+            "2",
+        ],
+    );
+    assert!(!outside.status.success());
+    success(cli(
+        &data,
+        &["catalog", "mine", "read", "18:1-10", "--note", "Jumat"],
+    ));
+    success(cli(
+        &data,
+        &["catalog", "mine", "rename", "playlist", "Jumat pagi"],
+    ));
+
+    let listed = json(cli(&data, &["catalog", "mine", "list", "--json"]));
+    let entries = listed["entries"].as_array().unwrap();
+    let ids: Vec<_> = entries.iter().map(|e| e["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["husary-murattal", "playlist", "reading-list"]);
+    assert_eq!(entries[1]["title"], "Jumat pagi");
+    assert_eq!(
+        entries[1]["items"],
+        serde_json::json!(["mine/husary-murattal surah 18", "contoh-ahmad/ayat-kursi"])
+    );
+    assert_eq!(entries[2]["items"], serde_json::json!(["18:1-10 (Jumat)"]));
+    // My catalog opens like any catalog.
+    let shown = json(cli(&data, &["catalog", "show", "mine", "--json"]));
+    assert_eq!(shown["catalog"]["entries"].as_array().unwrap().len(), 3);
+
+    success(cli(
+        &data,
+        &["catalog", "keygen", path(&temp.path().join("keys"))],
+    ));
+    let file = temp.path().join("share.json");
+    let written = success(cli(
+        &data,
+        &[
+            "catalog",
+            "export",
+            "playlist",
+            "-o",
+            path(&file),
+            "--id",
+            "jumat-upik",
+            "--title",
+            "Jumat Upik",
+            "--secret-key",
+            path(&temp.path().join("keys/catalog.key")),
+        ],
+    ));
+    assert!(
+        written.contains("2 entries") && written.contains("Signed"),
+        "{written}"
+    );
+
+    // Someone else adds it as a catalog, or merges it into their own.
+    let other = temp.path().join("other");
+    success(cli(&other, &["catalog", "add", path(&site), "--yes"]));
+    let key = fs::read_to_string(temp.path().join("keys/catalog.pub")).unwrap();
+    let key = key.lines().last().unwrap();
+    let added = json(cli(
+        &other,
+        &[
+            "catalog",
+            "add",
+            path(&file),
+            "--key",
+            key,
+            "--yes",
+            "--json",
+        ],
+    ));
+    assert_eq!(added["added"]["trust"], "signed");
+    let imported = success(cli(
+        &other,
+        &["catalog", "mine", "import", path(&file), "--key", key],
+    ));
+    assert!(imported.contains("Imported 2 entries"), "{imported}");
+    let again = success(cli(
+        &other,
+        &["catalog", "mine", "import", path(&file), "--key", key],
+    ));
+    assert!(
+        again.contains("Imported 0") && again.contains("Skipped"),
+        "{again}"
+    );
+    let theirs = json(cli(&other, &["catalog", "mine", "list", "--json"]));
+    assert_eq!(
+        theirs["entries"].as_array().unwrap()[..],
+        listed["entries"].as_array().unwrap()[..2]
+    );
+
+    // The removed reciter takes its playlist item with it.
+    let removed = success(cli(
+        &data,
+        &["catalog", "mine", "remove", "husary-murattal"],
+    ));
+    assert!(removed.contains("1 playlist item"), "{removed}");
+    success(cli(
+        &data,
+        &["catalog", "mine", "remove", "playlist", "--item", "1"],
+    ));
+    let left = json(cli(&data, &["catalog", "mine", "list", "--json"]));
+    let ids: Vec<_> = left["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["reading-list"]);
+    assert!(!cli(&data, &["catalog", "remove", "mine"]).status.success());
+}

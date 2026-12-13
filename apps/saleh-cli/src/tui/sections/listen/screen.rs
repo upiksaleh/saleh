@@ -278,6 +278,12 @@ pub(super) fn details(screen: &Screen, messages: &Messages) -> Option<String> {
             )
         }),
         Screen::Catalogs(rows) => rows.selected().map(|row| match row {
+            CatalogRow::Catalog(item) if item.mine.is_some() => format!(
+                "{}\n{}\n\n{}",
+                item.title,
+                item.hint(messages),
+                messages.text("mine-about")
+            ),
             CatalogRow::Catalog(item) => {
                 let mut lines = vec![
                     item.title.clone(),
@@ -312,7 +318,7 @@ pub(super) fn details(screen: &Screen, messages: &Messages) -> Option<String> {
             }
             CatalogRow::Search => {
                 let mut text = messages.text("catalog-search-note").into_owned();
-                if rows.rows.len() == 1 {
+                if rows.rows.len() == 2 {
                     text.push_str("\n\n");
                     text.push_str(&messages.text("catalogs-empty"));
                 }

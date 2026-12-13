@@ -112,6 +112,7 @@ fn menus_preserve_registry_order_and_filter_only_selection_actions() {
             CommandId::ListenToSelection,
             CommandId::Translations,
             CommandId::Bookmark,
+            CommandId::ReadingList,
             CommandId::Sources,
             CommandId::Copy
         ]
@@ -122,6 +123,8 @@ fn menus_preserve_registry_order_and_filter_only_selection_actions() {
             selected: true,
             busy: false,
             playable: true,
+            keep: super::Keep::Nothing,
+            listable: false,
         }),
         ..library
     };

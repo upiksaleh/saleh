@@ -1,7 +1,10 @@
 mod collection;
+mod keep;
 mod screen;
 mod shelf;
 mod view;
+
+pub(in crate::tui) use keep::{Removing, Saving};
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -201,6 +204,8 @@ impl Browser {
             selected: screen.has_selection(),
             busy: self.busy(),
             playable: self.playable(),
+            keep: self.keep(),
+            listable: self.listable(),
         }
     }
 
@@ -414,12 +419,12 @@ impl Browser {
         self.screen_mut().select(&RowId::Reciter(code.to_owned()))
     }
 
-    pub fn open_reciter_search(&mut self, query: String) -> bool {
+    pub fn open_reciter_search(&mut self, query: String, messages: &Messages) -> bool {
         if self.offline || self.busy() {
             return false;
         }
         self.screens.truncate(1);
-        if let Ok(rows) = catalog_rows(&self.profile, self.offline) {
+        if let Ok(rows) = catalog_rows(&self.profile, self.offline, messages) {
             let search = rows.len() - 1;
             self.push(Screen::Catalogs(Choices::new(rows, Some(search))));
         }
@@ -428,7 +433,10 @@ impl Browser {
     }
 
     /// Show what is inside a catalog that finished opening.
-    fn open_shelf(&mut self, opened: Opened, messages: &Messages) -> Outcome {
+    fn open_shelf(&mut self, mut opened: Opened, messages: &Messages) -> Outcome {
+        if opened.record.kind == crate::catalogs::store::Kind::Mine {
+            opened.record.title = messages.text("my-catalog").into_owned();
+        }
         let warning = opened.warning.is_some();
         if let Screen::Catalogs(rows) = self.screen_mut() {
             if let Some(CatalogRow::Catalog(item)) = rows
@@ -526,7 +534,7 @@ impl Browser {
         match (self.screen(), action) {
             (Screen::Installed(_) | Screen::Queue(_), CommandId::Catalog) => {
                 self.screens.truncate(1);
-                let rows = catalog_rows(&profile, offline)?;
+                let rows = catalog_rows(&profile, offline, messages)?;
                 self.push(Screen::Catalogs(Choices::new(rows, None)));
             }
             (Screen::Catalogs(rows), CommandId::OpenSelection) => match rows.selected() {

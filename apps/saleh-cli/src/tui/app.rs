@@ -3,6 +3,7 @@ mod dialogs;
 mod input;
 mod listen;
 mod menus;
+mod mine;
 mod palette;
 mod playback;
 mod queue;

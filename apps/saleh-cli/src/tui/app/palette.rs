@@ -213,8 +213,9 @@ impl App {
             }
             Action::SearchReciters(query) => {
                 self.show_listen()?;
-                if let Page::Listen(browser) = self.page_mut() {
-                    if browser.open_reciter_search(query) {
+                let messages = &self.messages;
+                if let Some(Page::Listen(browser)) = self.pages.last_mut().map(|l| &mut l.content) {
+                    if browser.open_reciter_search(query, messages) {
                         self.browser_action(CommandId::OpenSelection)?;
                     }
                 }
