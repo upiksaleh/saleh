@@ -348,6 +348,18 @@ impl CommandContext {
             )
     }
 
+    pub(super) fn local_recordings(&self) -> bool {
+        self.page()
+            && matches!(
+                self.screen,
+                Screen::Listen(ListenContext {
+                    panel: ListenPanel::Search | ListenPanel::Catalog | ListenPanel::CatalogSurahs,
+                    busy: false,
+                    ..
+                })
+            )
+    }
+
     pub(super) fn restart(&self) -> bool {
         self.recovering(CommandId::Restart)
             || self.page()

@@ -27,7 +27,7 @@ use crate::profile::{StoreResult, data_directory};
 use crate::tui::{
     messages::Language,
     shell,
-    theme::{ColorLevel, Theme},
+    theme::{ColorLevel, Theme, ascii_by_default},
     ui::VerseLayout,
 };
 
@@ -49,6 +49,7 @@ pub(crate) fn run(
     }
     app.theme = theme;
     let color_level = ColorLevel::detect(|key| std::env::var_os(key));
+    app.ascii_icons = ascii_by_default(|key| std::env::var_os(key));
     let interrupted = Arc::new(AtomicBool::new(false));
     #[cfg(unix)]
     for signal in [

@@ -55,7 +55,7 @@ pub(super) fn draw(
         hints::shortcut(search, context, keymap)
             .map_or_else(|| label.to_string(), |key| format!("{key} {label}"))
     } else {
-        "⌕".into()
+        ui.styles.icons.search.into()
     };
     draw_command(
         ui,
@@ -75,25 +75,24 @@ pub(super) fn draw(
     let compact_section = (terminal_width < 60).then(|| {
         let (_, title) = sections.iter().find(|(id, _)| *id == selected).unwrap();
         // The trigram acquired a second cell in Unicode 16, newer than the renderer's tables.
-        format!("≡ {title}")
+        format!("{} {title}", ui.styles.icons.menu)
     });
-    let brand = if compact_section
-        .as_ref()
-        .is_some_and(|label| width(label) + width("◆ Saleh ") > row.width)
-    {
-        "◆"
+    let brand = if compact_section.as_ref().is_some_and(|label| {
+        width(label) + width(&format!("{} Saleh ", ui.styles.icons.brand)) > row.width
+    }) {
+        ui.styles.icons.brand.to_owned()
     } else {
-        "◆ Saleh"
+        format!("{} Saleh", ui.styles.icons.brand)
     };
     draw_command(
         ui,
         row,
         CommandId::Menu,
-        brand,
+        &brand,
         context,
         ui.styles.raised.patch(ui.styles.accent).patch(BOLD),
     );
-    row = after(row, width(brand) + 1);
+    row = after(row, width(&brand) + 1);
     if let Some(label) = compact_section {
         draw_command(
             ui,
@@ -130,7 +129,11 @@ pub(super) fn draw(
             ),
             _ => m.text(page.section().title()).into_owned(),
         };
-        ui.label(after(row, 2), &format!("› {location}"), ui.styles.muted);
+        ui.label(
+            after(row, 2),
+            &format!("{} {location}", ui.styles.icons.path),
+            ui.styles.muted,
+        );
     }
     ui.rule(below(chrome, 1));
 }

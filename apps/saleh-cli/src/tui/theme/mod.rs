@@ -1,5 +1,6 @@
 mod builtins;
 mod caps;
+mod icons;
 mod loader;
 mod tokens;
 
@@ -9,6 +10,7 @@ use ratatui::style::{Modifier, Style};
 
 pub(super) use builtins::Builtin;
 pub(super) use caps::ColorLevel;
+pub(super) use icons::{ASCII, Icons, UNICODE, ascii_by_default};
 use tokens::{Swatch, Token};
 
 pub(super) const BOLD: Style = Style::new().add_modifier(Modifier::BOLD);
@@ -100,6 +102,7 @@ impl Theme {
             arabic: paint(Arabic, None),
             arabic_dim: paint(ArabicDim, None),
             line: paint(Line, None),
+            icons: &UNICODE,
         }
     }
 }
@@ -121,6 +124,7 @@ pub(super) struct Styles {
     pub arabic: Style,
     pub arabic_dim: Style,
     pub line: Style,
+    pub icons: &'static Icons,
 }
 
 #[cfg(test)]

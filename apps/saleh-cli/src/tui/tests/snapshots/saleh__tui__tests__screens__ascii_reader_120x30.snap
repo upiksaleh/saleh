@@ -1,0 +1,34 @@
+---
+source: apps/saleh-cli/src/tui/tests/screens.rs
+expression: "outputs[1]"
+---
+  + Saleh Quran · Listen · Saved  > Al-Fatihah 1:1                                             Offline Ctrl+P Search ?  
+  Ayahs · Al-Fatihah        │ Al-Fatihah · The Opening                                         Arabic + ID    Ayah 1/7  
+                            │                                                                                           
+  |  1 Contoh A ayat 1      │      |  1*                                                              1 ﻲٌّﺒِﻳﺮِﺠْﺗَ ﺺٌّﻧَ       
+     2 Contoh A ayat 2      │      |    Contoh A ayat 1                                                                 
+     3 Contoh A ayat 3      │                                                                                           
+     4 Contoh A ayat 4      │         2                                                               2 ﻲٌّﺒِﻳﺮِﺠْﺗَ ﺺٌّﻧَ       
+     5 Contoh A ayat 5      │           Contoh A ayat 2                                                                 
+     6 Contoh A ayat 6      │                                                                                           
+     7 Contoh A ayat 7      │         3                                                               3 ﻲٌّﺒِﻳﺮِﺠْﺗَ ﺺٌّﻧَ       
+                            │           Contoh A ayat 3                                                                 
+                            │                                                                                           
+                            │         4                                                               4 ﻲٌّﺒِﻳﺮِﺠْﺗَ ﺺٌّﻧَ       
+                            │           Contoh A ayat 4                                                                 
+                            │                                                                                           
+                            │         5                                                               5 ﻲٌّﺒِﻳﺮِﺠْﺗَ ﺺٌّﻧَ       
+                            │           Contoh A ayat 5                                                                 
+                            │                                                                                           
+                            │         6                                                               6 ﻲٌّﺒِﻳﺮِﺠْﺗَ ﺺٌّﻧَ       
+                            │           Contoh A ayat 6                                                                 
+                            │                                                                                           
+                            │         7                                                               7 ﻲٌّﺒِﻳﺮِﺠْﺗَ ﺺٌّﻧَ       
+                            │           Contoh A ayat 7                                                                 
+                            │                                                                                           
+                            │                                                                                           
+                            │                                                                                           
+                            │                                                                                           
+                            │                                                                                           
+  ○ No recitation   c Resume                                                                                            
+  ↓ next ayah   ␣ play / pause   m bookmark ayah   a actions   g go to ayah   t change translation              ? help

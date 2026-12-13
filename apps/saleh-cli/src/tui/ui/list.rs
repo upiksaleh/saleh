@@ -11,8 +11,8 @@ use crate::tui::hit::{Focus, RowId};
 
 use super::{Ui, text_view::width};
 
-const SELECTED_PREFIX: &str = "▌  ";
-const UNSELECTED_PREFIX: &str = "   ";
+/// Cursor cell plus two spaces of padding before every row label.
+const PREFIX_COLS: u16 = 3;
 
 #[derive(Clone)]
 pub(in crate::tui) struct ListCursor {
@@ -155,7 +155,7 @@ impl ListRow {
     }
 
     pub fn width(&self) -> u16 {
-        let cols = width(&self.label).saturating_add(width(SELECTED_PREFIX));
+        let cols = width(&self.label).saturating_add(PREFIX_COLS);
         if self.hint.is_empty() {
             cols
         } else {
@@ -186,13 +186,13 @@ impl Ui<'_, '_, '_> {
                 };
                 let (prefix, label_style, hint_style) = if selected {
                     let style = ui.styles.selected;
-                    (SELECTED_PREFIX, style, style)
+                    (ui.styles.icons.cursor, style, style)
                 } else {
-                    (UNSELECTED_PREFIX, Style::new(), ui.styles.muted)
+                    (" ", Style::new(), ui.styles.muted)
                 };
                 ui.paired(
                     row_area,
-                    &format!("{prefix}{}", row.label),
+                    &format!("{prefix}  {}", row.label),
                     &row.hint,
                     label_style,
                     hint_style,

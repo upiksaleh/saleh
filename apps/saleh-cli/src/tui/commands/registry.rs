@@ -183,6 +183,9 @@ commands! {
     NextTheme: "view.theme-next", "command-next-theme", Appearance, 0;
     |_| true; &[control(Char('t'))]; Control(effect!(app => app.next_theme())),
 
+    AsciiIcons: "view.ascii-icons", "command-ascii-icons", Appearance, 0;
+    |_| true; &[]; Control(effect!(app => app.toggle_ascii_icons())),
+
     Menu: "app.menu", "menu", Saleh, 0;
     |context| context.page() && !context.busy(); &[plain(F(10))];
     Command(effect!(app => app.show_menu_bar())),
@@ -324,6 +327,10 @@ commands! {
     CommandContext::details;
     &[plain(Char('i')).when(CommandContext::details_shortcut)];
     Command(effect!(app => app.details())); selection,
+
+    LocalRecordings: "listen.local", "tab-local", Playback, 0;
+    CommandContext::local_recordings; &[];
+    Control(effect!(app => app.show_local_recordings())),
 
     Catalog: "listen.catalog", "catalog-search", Playback, 0;
     CommandContext::catalog; &[plain(Char('/'))];

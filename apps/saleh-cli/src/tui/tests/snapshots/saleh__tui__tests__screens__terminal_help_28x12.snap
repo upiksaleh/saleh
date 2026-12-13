@@ -1,0 +1,16 @@
+---
+source: apps/saleh-cli/src/tui/tests/screens.rs
+expression: text
+---
+ ◆ Saleh ≡ Quran Offline ⌕? 
+ ┌ Help ──────────────────┐ 
+ │  Saleh                 ┃ 
+ │  q Ctrl+C     Quit     │ 
+ │  Ctrl+P       Quick …  │ 
+ │  : F1         Comman…  │ 
+ │  F10          Menu     │ 
+ │  View                  │ 
+ │  1 Alt+1      Library  │ 
+ └────────────────────────┘ 
+                            
+ ○ No recitation

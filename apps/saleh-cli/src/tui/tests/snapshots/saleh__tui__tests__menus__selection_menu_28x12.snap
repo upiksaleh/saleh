@@ -4,8 +4,7 @@ expression: terminal.backend()
 ---
 " ◆ Saleh ≡ Quran  Luring ⌕? "
 " Al-Fatihah             1/7 "
-"                            "
-"  ▌  1         1 ﻲٌّﺒِﻳﺮِﺠْﺗَ ﺺٌّﻧَ  "
+" ▌  1           1 ﻲٌّﺒِﻳﺮِﺠْﺗَ ﺺٌّﻧَ "
 " ┌ Aksi ──────────────────┐ "
 " │ Dengarkan surah te…  l │ "
 " │ Ganti terjemahan     t │ "
@@ -13,4 +12,5 @@ expression: terminal.backend()
 " │ Sumber dan Lisensi   s │ "
 " │ Salin teks Arab      y │ "
 " └────────────────────────┘ "
+"    5           5 ﻲٌّﺒِﻳﺮِﺠْﺗَ ﺺٌّﻧَ "
 " ○ Diam   c Lanjutkan       "

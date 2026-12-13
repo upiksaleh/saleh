@@ -1,0 +1,28 @@
+---
+source: apps/saleh-cli/src/tui/tests/screens.rs
+expression: text
+---
+  ◆ Saleh Quran · Listen · Saved  › Library            Offline Ctrl+P Search ?  
+  ────────────────┌ Help ───────────────────────────────────┐─────────────────  
+   / Search name, │  Saleh                                  ┃          ﺔﺤﺗﺎﻔﻟﺍ  
+                  │  q Ctrl+C     Quit                      ┃· 7 ayahs          
+  ▌  1  Al-Fatihah│  Ctrl+P       Quick open                ┃ ● 1 bookmark      
+                  │  : F1         Commands                  ┃                   
+                  │  F10          Menu                      ┃Actions a]         
+                  │  View                                   ┃                   
+                  │  1 Alt+1      Library                   ┃                   
+                  │  2 Alt+2      Listen                    ┃      1 ﻲٌّﺒِﻳﺮِﺠْﺗَ ﺺٌّﻧَ  
+                  │  3 Alt+3 b    Bookmarks                 ┃                   
+                  │  Enter        Open selection            ┃                   
+                  │  Tab          Focus next control        │                   
+                  │  Shift+Tab    Focus previous control    │ Example · 1       
+                  │  ↑ k          Up                        │on A · ID          
+                  │  ↓ j          Down                      │                   
+                  │  PgUp         Move up one page          │                   
+                  │  PgDn         Move down one page        │                   
+                  │  Home         Move to beginning         │                   
+                  │  End          Move to end               │                   
+                  └─────────────────────────────────────────┘                   
+                                      │                                         
+  ○ No recitation                                                               
+  ↑↓ select   ⏎ run   Esc close

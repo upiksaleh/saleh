@@ -1,0 +1,44 @@
+---
+source: apps/saleh-cli/src/tui/tests/screens.rs
+expression: text
+---
+  ◆ Saleh Quran · Listen · Saved  › Library                                                                                            Offline Ctrl+P Search ?  
+  ────────────────────────────────────────────────────────┌ Help ───────────────────────────────────┐─────────────────────────────────────────────────────────  
+   / Search name, meaning, or surah number                │  Saleh                                  │                                                  ﺔﺤﺗﺎﻔﻟﺍ  
+                                                          │  q Ctrl+C     Quit                      │                                                           
+  ▌  1  Al-Fatihah                 ♪●    7      ﺔﺤﺗﺎﻔﻟﺍ   │  Ctrl+P       Quick open                │                                                           
+                                                          │  : F1         Commands                  │                                                           
+                                                          │  F10          Menu                      │                                                           
+                                                          │  View                                   │                                                           
+                                                          │  1 Alt+1      Library                   │                                                           
+                                                          │  2 Alt+2      Listen                    │                                              1 ﻲٌّﺒِﻳﺮِﺠْﺗَ ﺺٌّﻧَ  
+                                                          │  3 Alt+3 b    Bookmarks                 │                                                           
+                                                          │  Enter        Open selection            │                                                           
+                                                          │  Tab          Focus next control        │                                                           
+                                                          │  Shift+Tab    Focus previous control    │                                                           
+                                                          │  ↑ k          Up                        │                                                           
+                                                          │  ↓ j          Down                      │                                                           
+                                                          │  PgUp         Move up one page          │                                                           
+                                                          │  PgDn         Move down one page        │                                                           
+                                                          │  Home         Move to beginning         │                                                           
+                                                          │  End          Move to end               │                                                           
+                                                          │  /            Filter surahs             │                                                           
+                                                          │  r            Refresh                   │                                                           
+                                                          │  a            Actions                   │                                                           
+                                                          │  Read                                   │                                                           
+                                                          │  e            Editions                  │                                                           
+                                                          │  Playback                               │                                                           
+                                                          │  l            Listen to selected surah  │                                                           
+                                                          │  c            Resume                    │                                                           
+                                                          │  Space        Play / pause              │                                                           
+                                                          │  Appearance                             │                                                           
+                                                          │               Change theme              │                                                           
+                                                          │  Ctrl+T       Next theme                │                                                           
+                                                          │               ASCII icons               │                                                           
+                                                          │  Help                                   │                                                           
+                                                          │  ?            Help                      │                                                           
+                                                          └─────────────────────────────────────────┘                                                           
+                                                          │                                                                                                     
+                                                          │                                                                                                     
+  ○ No recitation                                                                                                                                               
+  ↑↓ select   ⏎ run   Esc close

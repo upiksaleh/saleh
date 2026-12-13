@@ -274,6 +274,17 @@ impl App {
         Ok(())
     }
 
+    pub(in crate::tui) fn toggle_ascii_icons(&mut self) {
+        self.ascii_icons = !self.ascii_icons;
+        let key = if self.ascii_icons {
+            "icons-ascii"
+        } else {
+            "icons-unicode"
+        };
+        self.notify(self.messages.text(key).into_owned());
+        self.invalidate_frame();
+    }
+
     pub(in crate::tui) fn next_theme(&mut self) {
         let next = Builtin::ALL
             .iter()

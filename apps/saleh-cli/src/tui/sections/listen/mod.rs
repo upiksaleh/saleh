@@ -28,6 +28,8 @@ pub(in crate::tui) struct Browser {
     screens: Vec<Layer<Screen>>,
     pending: Option<Pending>,
     pub status: Option<String>,
+    /// The surah and reciter that the player holds, to mark their row.
+    pub now_playing: Option<(SurahId, String)>,
 }
 
 struct Pending {
@@ -82,6 +84,7 @@ impl Browser {
             screens: vec![Layer::new(Screen::Installed(Choices::new(rows, index)))],
             pending: None,
             status: None,
+            now_playing: None,
         })
     }
 
@@ -118,6 +121,13 @@ impl Browser {
 
     pub fn busy(&self) -> bool {
         self.pending.is_some()
+    }
+
+    /// Leaves the catalog for the recordings in the profile.
+    pub fn show_local(&mut self) {
+        if !self.busy() {
+            self.screens.truncate(1);
+        }
     }
 
     pub fn command_context(&self) -> ListenContext {

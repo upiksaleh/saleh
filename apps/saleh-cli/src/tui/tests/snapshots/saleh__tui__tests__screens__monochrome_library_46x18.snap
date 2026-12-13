@@ -1,0 +1,22 @@
+---
+source: apps/saleh-cli/src/tui/tests/screens.rs
+expression: text
+---
+ ◆ Saleh ≡ Quran  › Library       Offline ⌕ ? 
+  / Search name, meaning, or surah number     
+                                              
+ ▌  1  Al-Fatihah      ♪●    7      ﺔﺤﺗﺎﻔﻟﺍ   
+                                              
+                                              
+                                              
+                                              
+                                              
+                                              
+                                              
+                                              
+                                              
+                                              
+                                              
+                                              
+ ○ No recitation   c Resume                   
+ Enter open selection                  ? help

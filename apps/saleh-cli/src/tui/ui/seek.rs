@@ -69,7 +69,11 @@ impl Ui<'_, '_, '_> {
         self.label(left_of(area, 1), open, self.styles.muted);
         self.label(
             after(area, 1),
-            &format!("{}●", "━".repeat(thumb)),
+            &format!(
+                "{}{}",
+                self.styles.icons.track.repeat(thumb),
+                self.styles.icons.thumb
+            ),
             self.styles.accent,
         );
         self.label(

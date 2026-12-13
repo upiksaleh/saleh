@@ -8,7 +8,7 @@ expression: terminal.backend()
 " │  q Ctrl+C     Quit                      ┃  "
 " │  Ctrl+P       Quick open                ┃  "
 " │  : F1         Commands                  ┃  "
-" │  F10          Menu                      ┃  "
+" │  F10          Menu                      │  "
 " │  View                                   │  "
 " │  1 Alt+1      Library                   │  "
 " │  2 Alt+2      Listen                    │  "

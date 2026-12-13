@@ -10,13 +10,15 @@ use crate::tui::surahs;
 use crate::tui::theme::BOLD;
 use crate::tui::ui::{
     Button, Ui, button_rows, edit_input,
-    layout::{above, below, bottom, top},
+    layout::{above, after, below, bottom, left_of, top},
     list::{Choices, ListRow},
+    text_view::width,
 };
+use ratatui::style::Style;
 
 use super::{
     Browser,
-    screen::{Screen, details, recording_status},
+    screen::{Screen, recording_status},
 };
 
 impl Section for Browser {
@@ -61,83 +63,72 @@ impl Section for Browser {
         }
     }
 
-    fn render(&mut self, ui: &mut Ui<'_, '_, '_>, area: Rect, wide: bool) {
+    fn render(&mut self, ui: &mut Ui<'_, '_, '_>, area: Rect, _wide: bool) {
         let m = ui.messages;
         let busy = self.busy();
-        let screen = self.screen();
-        let search = matches!(screen, Screen::Search(_));
-        let mut actions = vec![];
-        if !busy {
-            if screen.has_selection() {
-                actions.push(
-                    Button::new(CommandId::OpenSelection, m.text(screen.primary_label())).primary(),
-                );
-                match screen {
-                    Screen::Installed(_) => actions.push(Button::with_title(CommandId::Restart, m)),
-                    Screen::Surahs { .. } => {
-                        actions.push(Button::with_title(CommandId::Download, m))
-                    }
-                    _ => (),
-                }
-                if !search {
-                    actions.push(Button::with_title(CommandId::Details, m));
-                }
-            }
-            if matches!(screen, Screen::Installed(_)) {
-                actions.push(Button::with_title(CommandId::Catalog, m));
-            }
-        }
-        if !busy || self.downloading() {
-            actions.push(Button::with_title(CommandId::Back, m));
-        }
+        let area = self.tabs(ui, area);
 
         let status = self.status.as_deref();
-        let action_height = button_rows(area.width, &actions);
         let status_height = if status.is_some() && busy {
             2
         } else {
             u16::from(status.is_some())
         };
         if let Some(status) = status {
-            ui.paragraph(
-                top(bottom(area, status_height + action_height), status_height),
-                status,
-                ui.styles.accent,
-            );
+            ui.paragraph(bottom(area, status_height), status, ui.styles.accent);
         }
-        ui.buttons(bottom(area, action_height), &actions);
-        let area = above(area, status_height + action_height);
-        let (list, right) = if wide && !search {
-            let (list, right) = ui.split(area, area.width - 43);
-            (list, Some(right))
+        let area = above(area, status_height);
+
+        let screen = self.screen();
+        let search = matches!(screen, Screen::Search(_));
+        let local = matches!(screen, Screen::Installed(_));
+        let (list, panel) = if !search && area.width >= PANEL_MIN_COLS {
+            let (list, panel) = ui.split(area, area.width / 2 - 1);
+            (list, Some(panel))
         } else {
             (area, None)
         };
 
-        let title = match screen {
-            Screen::Surahs { code, .. } => format!("{} · {code}", m.text(screen.title())),
-            _ => m.text(screen.title()).into_owned(),
-        };
-        if search {
-            ui.label(list, &title, BOLD);
+        // Without a side panel, the catalog keeps its buttons under the list.
+        let mut list = list;
+        if panel.is_none() && !local {
+            let actions = self.actions(m, false);
+            let height = button_rows(list.width, &actions);
+            ui.buttons(bottom(list, height), &actions);
+            list = above(list, height + 1);
+        }
+        if let Some(panel) = panel {
+            self.panel(ui, panel);
+        }
+
+        if local {
+            ui.focus_area(list, Focus::List);
         } else {
-            ui.panel_title(list, &title, Focus::List, !busy);
-        }
-        let mut list = below(list, 1);
-        let selection = self
-            .pending_label()
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .or_else(|| screen.selection());
-        if let Some(right) = right {
-            if let Some(details) = details(screen, m) {
-                ui.paragraph(below(right, 1), &details, ui.styles.muted);
+            let title = match screen {
+                Screen::Surahs { code, .. } => format!("{} · {code}", m.text(screen.title())),
+                _ => m.text(screen.title()).into_owned(),
+            };
+            if search {
+                ui.label(list, &title, BOLD);
+            } else {
+                ui.panel_title(list, &title, Focus::List, !busy);
             }
-        } else if let Some(selected) = selection {
-            ui.label(list, &selected, ui.styles.muted);
             list = below(list, 1);
+            if panel.is_none() && !search {
+                if let Some(selected) = self
+                    .pending_label()
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+                    .or_else(|| screen.selection())
+                {
+                    ui.label(list, &selected, ui.styles.muted);
+                    list = below(list, 1);
+                }
+            }
         }
+
         let offline = self.offline;
+        let playing = self.now_playing.clone();
         match self.screen_mut() {
             Screen::Search(query) => {
                 ui.paragraph(top(list, 2), &m.text("audio-search"), ui.styles.muted);
@@ -156,27 +147,60 @@ impl Section for Browser {
                 }
                 ui.paragraph(list, &label, ui.styles.muted);
             }
-            Screen::Installed(rows) => draw_choices(ui, list, rows, !busy, |r| {
-                let installation = r.installation.map_or(String::new(), |id| format!("#{id} "));
-                let label = format!(
-                    "{installation}{:03}  {} · {}",
-                    r.surah.number(),
-                    surahs::name(r.surah),
-                    r.reciter
+            Screen::Installed(rows) => {
+                let len = rows.rows.len();
+                let enabled = !busy;
+                ui.list_with(
+                    list,
+                    &mut rows.cursor,
+                    len,
+                    enabled,
+                    |ui, row, index, selected| {
+                        let r = &rows.rows[index];
+                        let now = playing.as_ref().is_some_and(|(surah, reciter)| {
+                            *surah == r.surah && *reciter == r.reciter
+                        });
+                        let (marker, marker_style) = if now {
+                            (ui.styles.icons.play, ui.styles.ok)
+                        } else if selected {
+                            (ui.styles.icons.cursor, ui.styles.accent)
+                        } else {
+                            (" ", Style::new())
+                        };
+                        let installation =
+                            r.installation.map_or(String::new(), |id| format!("#{id} "));
+                        let label =
+                            format!("{installation}{} · {}", surahs::name(r.surah), r.reciter);
+                        let (state, state_style) = if r.available {
+                            ("audio-local", ui.styles.muted)
+                        } else {
+                            ("missing", ui.styles.warn)
+                        };
+                        let (label_style, state_style) = if selected {
+                            (ui.styles.selected, ui.styles.selected)
+                        } else {
+                            (Style::new(), state_style)
+                        };
+                        ui.label(
+                            top(row, 1),
+                            marker,
+                            marker_style.patch(
+                                label_style
+                                    .bg
+                                    .map_or(Style::new(), |bg| Style::new().bg(bg)),
+                            ),
+                        );
+                        ui.paired(
+                            after(row, 3),
+                            &label,
+                            &m.text(state),
+                            label_style,
+                            state_style,
+                        );
+                        Some(RowId::Recording(r.surah, r.installation, r.digest.clone()))
+                    },
                 );
-                let state = if list.width >= 38 {
-                    recording_status(r)
-                } else if r.available {
-                    "audio-local"
-                } else {
-                    "missing"
-                };
-                ListRow::new(
-                    RowId::Recording(r.surah, r.installation, r.digest.clone()),
-                    label,
-                )
-                .hint(m.text(state))
-            }),
+            }
             Screen::Reciters(rows) => draw_choices(ui, list, rows, !busy, |r| {
                 ListRow::new(RowId::Reciter(r.code.clone()), &r.name).hint(&r.code)
             }),
@@ -220,6 +244,119 @@ impl Section for Browser {
         }
     }
 }
+
+/// The side panel appears from an 80-column terminal, as in the library.
+const PANEL_MIN_COLS: u16 = 76;
+
+impl Browser {
+    /// Draws the Lokal and Katalog tabs and returns the area under them.
+    fn tabs(&self, ui: &mut Ui<'_, '_, '_>, area: Rect) -> Rect {
+        let m = ui.messages;
+        let local = matches!(self.screen(), Screen::Installed(_));
+        let mut row = top(area, 1);
+        for (id, key, chosen) in [
+            (CommandId::LocalRecordings, "tab-local", local),
+            (CommandId::Catalog, "tab-catalog", !local),
+        ] {
+            let label = format!(" {} ", m.text(key));
+            let cols = width(&label);
+            let cell = top(left_of(row, cols), 1);
+            if chosen {
+                ui.label(cell, &label, ui.styles.selected.patch(BOLD));
+            } else if self.busy() {
+                ui.label(cell, &label, ui.styles.muted);
+            } else {
+                ui.chip(cell, id, &label, ui.styles.raised);
+            }
+            row = after(row, cols + 2);
+        }
+        below(area, 2)
+    }
+
+    /// The buttons for the selection, and Back inside the catalog.
+    fn actions<'a>(&self, m: &'a Messages, panel: bool) -> Vec<Button<'a>> {
+        let screen = self.screen();
+        let busy = self.busy();
+        let mut actions = vec![];
+        if !busy && screen.has_selection() {
+            actions.push(
+                Button::new(CommandId::OpenSelection, m.text(screen.primary_label())).primary(),
+            );
+            match screen {
+                Screen::Installed(_) => actions.push(Button::with_title(CommandId::Restart, m)),
+                Screen::Surahs { .. } => actions.push(Button::with_title(CommandId::Download, m)),
+                _ => (),
+            }
+            if !panel && !matches!(screen, Screen::Search(_) | Screen::Installed(_)) {
+                actions.push(Button::with_title(CommandId::Details, m));
+            }
+        }
+        if !matches!(screen, Screen::Installed(_)) && (!busy || self.downloading()) {
+            actions.push(Button::with_title(CommandId::Back, m));
+        }
+        actions
+    }
+
+    fn panel(&self, ui: &mut Ui<'_, '_, '_>, area: Rect) {
+        let m = ui.messages;
+        let line = |y: u16| Rect::new(area.x, area.y + y, area.width, u16::from(y < area.height));
+        let mut y = 0;
+        if let Screen::Installed(rows) = self.screen() {
+            let Some(r) = rows.selected() else {
+                return;
+            };
+            ui.label(line(0), surahs::name(r.surah), BOLD);
+            ui.label(line(1), &r.reciter, Style::new());
+            ui.label(line(2), &r.code, ui.styles.muted);
+            let (state, style) = match recording_status(r) {
+                "active-local" => (m.text("offline-ready"), ui.styles.ok),
+                "installed" => (m.text("installed"), Style::new()),
+                other => (m.text(other), ui.styles.warn),
+            };
+            let label = m.text("status");
+            ui.label(line(4), &label, ui.styles.muted);
+            ui.label(after(line(4), STATUS_COLS), &state, style);
+            y = 6;
+        } else if let Some(details) = self.details(m) {
+            let lines = ui.layout.lines(&details, area.width, false).len();
+            ui.paragraph(
+                top(area, area.height.saturating_sub(1)),
+                &details,
+                ui.styles.muted,
+            );
+            y = u16::try_from(lines).unwrap_or(u16::MAX).saturating_add(1);
+        }
+        if y >= area.height {
+            return;
+        }
+        let actions: Vec<_> = self
+            .actions(m, true)
+            .into_iter()
+            .map(|button| {
+                if button.action == CommandId::OpenSelection {
+                    button.key(ui.shortcut(CommandId::OpenSelection))
+                } else {
+                    button
+                }
+            })
+            .collect();
+        let height = button_rows(area.width, &actions);
+        ui.buttons(
+            Rect::new(area.x, area.y + y, area.width, height.min(area.height - y)),
+            &actions,
+        );
+        y += height + 1;
+        if matches!(self.screen(), Screen::Installed(_)) && y < area.height {
+            ui.paragraph(
+                Rect::new(area.x, area.y + y, area.width, area.height - y),
+                &m.text("listen-actions-note"),
+                ui.styles.muted,
+            );
+        }
+    }
+}
+
+const STATUS_COLS: u16 = 10;
 
 fn draw_choices<T>(
     ui: &mut Ui<'_, '_, '_>,

@@ -483,7 +483,7 @@ def check_local(binary, profile):
         term.send(b"\r")
         term.expect("Pasang mpv")
         term.click_button("Tutup")
-        term.click_button("Kembali")
+        term.send(b"\x1b")
         term.expect("Ayat 2/7")
         term.send("y")
         term.expect_bytes(clipboard(2))
@@ -576,13 +576,17 @@ def check_pointer(binary, profile):
         term.click("◆")
         term.click("Lihat")
         term.click_button("Dengar")
-        term.expect("Rekaman lokal")
-        term.click_button("Putar")
+        term.expect(" Lokal ")
+        # Small terminals drop the side panel, so a double click plays the row.
+        term.click("Al-Fatihah · Sy", count=2)
         term.expect_dock("playing", "0:03/0:12 Al-Fatihah")
         term.expect("0:03")
         term.expect("3/7")
         # The dock has the same height while idle and playing on this terminal.
         assert text_lines == unmarked(term.screen.lines()[2:10]), term.screen.lines()
+        translation = [line for line in term.screen.lines()[2:11]
+                       if line[2:6] == "    " and line.strip(" ♪▌")]
+        assert len(translation) >= 4, term.screen.lines()
         term.click_dock()
         term.click_button("Jeda")
         term.expect(" Lanjut ")
@@ -720,7 +724,7 @@ def check_download(binary, profile, runner):
         term.expect_dock("playing")
         term.expect("Stream")
         term.click("Listen")
-        term.click_button("Search MP3Quran")
+        term.click(" Catalog ")
         term.expect("Reciter name")
         term.send(b"hussary\r")
         term.expect("> MP3Quran reciters")

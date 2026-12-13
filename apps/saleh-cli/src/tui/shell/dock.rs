@@ -117,14 +117,18 @@ fn idle(
     }
 }
 
-fn state_icon(player: &PlayerView) -> &'static str {
-    if player.paused { "❚❚" } else { "▶" }
+fn state_icon(ui: &Ui<'_, '_, '_>, player: &PlayerView) -> &'static str {
+    if player.paused {
+        ui.styles.icons.pause
+    } else {
+        ui.styles.icons.play
+    }
 }
 
 fn source_label(ui: &Ui<'_, '_, '_>, player: &PlayerView, mark: bool) -> String {
     let text = ui.messages.text(source(player));
     if mark && !player.streaming {
-        format!("{text} ✓")
+        format!("{text} {}", ui.styles.icons.done)
     } else {
         text.into_owned()
     }
@@ -132,7 +136,7 @@ fn source_label(ui: &Ui<'_, '_, '_>, player: &PlayerView, mark: bool) -> String 
 
 fn two_rows(ui: &mut Ui<'_, '_, '_>, area: Rect, player: &PlayerView) {
     let row = top(area, 1);
-    let icon = state_icon(player);
+    let icon = state_icon(ui, player);
     let source = source_label(ui, player, true);
     let source_style = if player.streaming {
         ui.styles.warn
@@ -186,11 +190,21 @@ fn two_rows(ui: &mut Ui<'_, '_, '_>, area: Rect, player: &PlayerView) {
 
 fn controls(ui: &mut Ui<'_, '_, '_>, mut row: Rect, player: &PlayerView) {
     let seekable = player.info.seekable && player.info.duration.is_some();
-    let toggle = if player.paused { " ▶ " } else { " ❚❚ " };
+    let icons = ui.styles.icons;
+    let toggle = format!(
+        " {} ",
+        if player.paused {
+            icons.play
+        } else {
+            icons.pause
+        }
+    );
+    let back = format!(" {} ", icons.back);
+    let forward = format!(" {} ", icons.forward);
     let buttons = [
-        (CommandId::SeekBackward, " ◀◀ ", seekable),
-        (CommandId::Toggle, toggle, true),
-        (CommandId::SeekForward, " ▶▶ ", seekable),
+        (CommandId::SeekBackward, back.as_str(), seekable),
+        (CommandId::Toggle, toggle.as_str(), true),
+        (CommandId::SeekForward, forward.as_str(), seekable),
     ];
     for (id, label, shown) in buttons {
         if !shown {
@@ -208,7 +222,7 @@ fn controls(ui: &mut Ui<'_, '_, '_>, mut row: Rect, player: &PlayerView) {
 }
 
 fn one_row(ui: &mut Ui<'_, '_, '_>, area: Rect, player: &PlayerView) {
-    let icon = state_icon(player);
+    let icon = state_icon(ui, player);
     ui.chip(
         area,
         CommandId::Player,

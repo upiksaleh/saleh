@@ -1,0 +1,22 @@
+---
+source: apps/saleh-cli/src/tui/tests/screens.rs
+expression: text
+---
+ ◆ Saleh ≡ Saved  › Bookmarks     Offline ⌕ ? 
+ > Bookmarks                                  
+ Morning reading · 1:1                        
+ ▌  Morning reading                       1:1 
+                                              
+                                              
+                                              
+                                              
+                                              
+                                              
+                                              
+                                              
+                                              
+                                              
+                                              
+  Open   Details   Back                       
+ ○ No recitation   c Resume                   
+ Enter open selection                  ? help

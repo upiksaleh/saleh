@@ -36,6 +36,7 @@ use super::ui::{
 };
 
 mod menus;
+mod screens;
 
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/saleh-reader/tests/fixtures")

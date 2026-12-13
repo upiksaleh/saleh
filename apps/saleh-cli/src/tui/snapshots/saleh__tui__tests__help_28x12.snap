@@ -5,7 +5,7 @@ expression: terminal.backend()
 " ◆ Saleh ≡ Quran Offline ⌕? "
 " ┌ Help ──────────────────┐ "
 " │  Saleh                 ┃ "
-" │  q Ctrl+C     Quit     ┃ "
+" │  q Ctrl+C     Quit     │ "
 " │  Ctrl+P       Quick …  │ "
 " │  : F1         Comman…  │ "
 " │  F10          Menu     │ "

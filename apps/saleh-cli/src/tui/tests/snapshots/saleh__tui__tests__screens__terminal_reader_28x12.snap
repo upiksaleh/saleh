@@ -1,0 +1,16 @@
+---
+source: apps/saleh-cli/src/tui/tests/screens.rs
+expression: text
+---
+ ◆ Saleh ≡ Quran Offline ⌕? 
+ Al-Fatihah             1/7 
+ ▌  1●          1 ﻲٌّﺒِﻳﺮِﺠْﺗَ ﺺٌّﻧَ 
+ ▌    Contoh A ayat 1       
+                            
+    2           2 ﻲٌّﺒِﻳﺮِﺠْﺗَ ﺺٌّﻧَ 
+      Contoh A ayat 2       
+                            
+    3           3 ﻲٌّﺒِﻳﺮِﺠْﺗَ ﺺٌّﻧَ 
+      Contoh A ayat 3       
+                            
+ ○ No recitation   c Resume

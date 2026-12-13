@@ -207,7 +207,11 @@ impl Home {
             details.push(format!("· {}", read_when(m, resume.read_at, self.now())));
         }
         if terminal >= 96 {
-            details.extend(self.recitation.as_ref().map(|text| format!("♪ {text}")));
+            details.extend(
+                self.recitation
+                    .as_ref()
+                    .map(|text| format!("{} {text}", ui.styles.icons.recitation)),
+            );
         }
         for text in details {
             let end = x + width_of(&text);
@@ -484,10 +488,20 @@ impl Home {
         );
         let marks = self.marks.get(&surah.number()).copied().unwrap_or_default();
         let info = [
-            (marks.recordings > 0)
-                .then(|| format!("♪ {}", counted(m, "local-recordings", marks.recordings))),
-            (marks.bookmarks > 0)
-                .then(|| format!("● {}", counted(m, "bookmark-count", marks.bookmarks))),
+            (marks.recordings > 0).then(|| {
+                format!(
+                    "{} {}",
+                    ui.styles.icons.recitation,
+                    counted(m, "local-recordings", marks.recordings)
+                )
+            }),
+            (marks.bookmarks > 0).then(|| {
+                format!(
+                    "{} {}",
+                    ui.styles.icons.bookmark,
+                    counted(m, "bookmark-count", marks.bookmarks)
+                )
+            }),
         ]
         .into_iter()
         .flatten()
@@ -617,7 +631,7 @@ fn surah_row(
     let cols = row.width;
     let at = |x: u16, width: u16| Rect::new(row.x + x, row.y, width.min(cols.saturating_sub(x)), 1);
     if selected {
-        ui.label(at(0, 1), "▌", mark);
+        ui.label(at(0, 1), ui.styles.icons.cursor, mark);
     }
     ui.label(at(1, 3), &format!("{:>3}", surah.number()), number);
     let arabic_cols = if cols >= 40 { ARABIC_ROW_COLS } else { 0 };
@@ -630,8 +644,16 @@ fn surah_row(
         let marks = marks.unwrap_or_default();
         let text = format!(
             "{}{}",
-            if marks.recordings > 0 { "♪" } else { " " },
-            if marks.bookmarks > 0 { "●" } else { " " }
+            if marks.recordings > 0 {
+                ui.styles.icons.recitation
+            } else {
+                " "
+            },
+            if marks.bookmarks > 0 {
+                ui.styles.icons.bookmark
+            } else {
+                " "
+            }
         );
         ui.label(at(cols - arabic_cols - 10, 2), &text, marks_style);
         let count = VerseNumbering::Kufan.verse_count(surah);

@@ -21,7 +21,7 @@ expression: terminal.backend()
 "                                      │  PgUp         Move up one page          ┃                                       "
 "                                      │  PgDn         Move down one page        ┃                                       "
 "                                      │  Home         Move to beginning         ┃                                       "
-"                                      │  End          Move to end               ┃                                       "
+"                                      │  End          Move to end               │                                       "
 "                                      │  /            Filter surahs             │                                       "
 "                                      │  r            Refresh                   │                                       "
 "                                      │  a            Actions                   │                                       "

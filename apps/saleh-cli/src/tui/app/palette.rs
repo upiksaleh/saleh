@@ -5,23 +5,27 @@ use crate::tui::commands::CommandId;
 use crate::tui::hit::Layer;
 use crate::tui::palette::{Action, Item, Mode, Palette};
 use crate::tui::sections::{Page, Section, listen::Browser, quran::Reading, saved::Saved};
-use crate::tui::theme::{ColorLevel, Styles};
+use crate::tui::theme::{ASCII, ColorLevel, Styles};
 use crate::tui::ui::dialog::Dialog;
 
 use super::{App, Effect};
 
 impl App {
     pub(in crate::tui) fn styles(&self, color_level: ColorLevel) -> Styles {
-        if let Some(Layer {
-            content: Dialog::Palette(palette),
-            ..
-        }) = self.dialogs.last()
-        {
-            if let Some(Action::Theme(builtin)) = palette.selected() {
-                return builtin.theme().styles(color_level);
-            }
+        let mut styles = match self.dialogs.last() {
+            Some(Layer {
+                content: Dialog::Palette(palette),
+                ..
+            }) => match palette.selected() {
+                Some(Action::Theme(builtin)) => builtin.theme().styles(color_level),
+                _ => self.theme.styles(color_level),
+            },
+            _ => self.theme.styles(color_level),
+        };
+        if self.ascii_icons {
+            styles.icons = &ASCII;
         }
-        self.theme.styles(color_level)
+        styles
     }
 
     pub(super) fn remember_reading(&mut self) {

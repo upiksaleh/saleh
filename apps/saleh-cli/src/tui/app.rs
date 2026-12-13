@@ -71,6 +71,8 @@ pub(super) struct App {
     messages: Messages,
     keymap: Keymap,
     theme: Theme,
+    /// Draws plain ASCII symbols in place of the Unicode icons.
+    pub(super) ascii_icons: bool,
     toast: Option<Toast>,
     playback: Option<Box<Playback>>,
     last_playback: Option<PlaybackRecord>,
@@ -116,6 +118,7 @@ impl App {
             messages: Messages::new(language),
             keymap,
             theme: Theme::default(),
+            ascii_icons: false,
             toast: None,
             playback: None,
             last_playback,
@@ -197,6 +200,13 @@ impl App {
             reading.recited = recited
                 .filter(|(surah, _)| *surah == reading.surah)
                 .map(|(_, ayah)| ayah);
+        }
+        let playing = self
+            .playback
+            .as_ref()
+            .map(|playback| (playback.surah, playback.reciter.clone()));
+        if let Page::Listen(browser) = self.page_mut() {
+            browser.now_playing = playing;
         }
         let focus = self.requested_focus();
         let preferred = self.preferred_focus();

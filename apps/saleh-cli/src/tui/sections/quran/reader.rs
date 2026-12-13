@@ -31,6 +31,10 @@ const NAVIGATOR_COLS: u16 = 25;
 const COLUMN_MAX_COLS: u16 = 78;
 /// The marker, the ayah number, and the bookmark mark before the text.
 const GUTTER_COLS: u16 = 5;
+/// The reader area of a 50-column terminal; narrower ones drop the side margins.
+const FULL_WIDTH_BELOW_COLS: u16 = 46;
+/// The reader area of a 14-row terminal; shorter ones drop the blank row under the heading.
+const GAP_MIN_ROWS: u16 = 12;
 // Widths of the reading column at 60, 70, and 46 terminal columns.
 const MEANING_MIN_COLS: u16 = 56;
 const MODE_CHIP_MIN_COLS: u16 = 66;
@@ -456,7 +460,7 @@ impl Reading {
                     (ui.styles.muted, ui.styles.muted)
                 };
                 if selected {
-                    ui.label(top(row, 1), "▌", number);
+                    ui.label(top(row, 1), ui.styles.icons.cursor, number);
                 }
                 let cols = row.width;
                 let at = |x: u16| Rect::new(row.x + x, row.y, cols.saturating_sub(x), 1);
@@ -479,8 +483,16 @@ impl Reading {
 
     fn verses_area(&mut self, ui: &mut Ui<'_, '_, '_>, body: Rect) {
         let free = self.bookmark.is_none();
-        let column = body.width.saturating_sub(2).min(COLUMN_MAX_COLS);
-        let x = body.x + (body.width.saturating_sub(column) / 2).max(1);
+        // Narrow terminals give the whole width to the text; wider ones centre a column.
+        let (column, x) = if body.width < FULL_WIDTH_BELOW_COLS {
+            (body.width, body.x)
+        } else {
+            let column = body.width.saturating_sub(2).min(COLUMN_MAX_COLS);
+            (
+                column,
+                body.x + (body.width.saturating_sub(column) / 2).max(1),
+            )
+        };
         let column_area = Rect::new(
             x,
             body.y,
@@ -536,15 +548,15 @@ impl Reading {
                             width: 1,
                             ..row
                         },
-                        "●",
+                        ui.styles.icons.bookmark,
                         ui.styles.ok,
                     );
                 }
             }
             if on {
-                ui.label(left_of(row, 1), "▌", ui.styles.accent);
+                ui.label(left_of(row, 1), ui.styles.icons.cursor, ui.styles.accent);
             } else if self.recited == Some(ayah) {
-                ui.label(left_of(row, 1), "♪", ui.styles.ok);
+                ui.label(left_of(row, 1), ui.styles.icons.recitation, ui.styles.ok);
             }
             let style = match (kind, on) {
                 (Kind::Arabic, true) => ui.styles.arabic,
@@ -611,8 +623,10 @@ impl Section for Reading {
             ui.label(below(main, rows), text, style);
             rows += 1;
         }
-        // One blank row separates the heading and notices from the ayahs.
-        self.verses_area(ui, below(main, rows + 1));
+        // One blank row separates the heading and notices from the ayahs, except on the
+        // shortest terminals, where that row goes to the text.
+        let gap = u16::from(main.height >= GAP_MIN_ROWS);
+        self.verses_area(ui, below(main, rows + gap));
     }
 
     fn select_row(&mut self, row: &RowId) -> bool {

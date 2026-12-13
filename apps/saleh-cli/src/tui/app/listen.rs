@@ -139,6 +139,13 @@ impl App {
         Ok(())
     }
 
+    pub(in crate::tui) fn show_local_recordings(&mut self) {
+        if let Page::Listen(browser) = self.page_mut() {
+            browser.show_local();
+            self.invalidate_frame();
+        }
+    }
+
     pub(in crate::tui) fn show_listen(&mut self) -> StoreResult<()> {
         if matches!(&self.current().content, Page::Listen(_)) {
             return Ok(());
