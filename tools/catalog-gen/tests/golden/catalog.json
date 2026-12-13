@@ -1,0 +1,39 @@
+{
+  "description": {
+    "en": "Recitations from MP3Quran, updated daily.",
+    "id": "Tilawah dari MP3Quran, diperbarui setiap hari."
+  },
+  "expires": "2027-01-12T00:00:00Z",
+  "id": "saleh",
+  "media_hosts": [
+    "mp3quran.net"
+  ],
+  "mirrors": [
+    "https://cdn.jsdelivr.net/gh/upiksaleh/saleh-catalog@main/catalog.json"
+  ],
+  "publisher": {
+    "name": "Saleh",
+    "url": "https://github.com/upiksaleh/saleh-catalog"
+  },
+  "schema": "saleh.catalog/1",
+  "sections": [
+    {
+      "bytes": 2738,
+      "href": "mp3quran/recitations.json",
+      "id": "mp3quran",
+      "sha256": "c117bb4dd39b1317d65c12b9e34ba64c7dd5a5f38c444d7c5c39d92ad8e5f228",
+      "title": {
+        "ar": "تلاوات MP3Quran",
+        "en": "MP3Quran recitations",
+        "id": "Tilawah MP3Quran"
+      }
+    }
+  ],
+  "sequence": 1,
+  "title": {
+    "ar": "فهرس صالح",
+    "en": "Saleh catalog",
+    "id": "Katalog Saleh"
+  },
+  "updated": "2026-12-13T00:00:00Z"
+}

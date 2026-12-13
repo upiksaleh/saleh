@@ -1,0 +1,21 @@
+[package]
+name = "saleh-catalog-gen"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Build the built-in Saleh catalog from MP3Quran v4"
+publish = false
+
+[[bin]]
+name = "catalog-gen"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+saleh-catalog = { path = "../../crates/saleh-catalog", version = "0.1.0" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = "3.6"
+
+[dev-dependencies]
+tempfile = "3.27.0"

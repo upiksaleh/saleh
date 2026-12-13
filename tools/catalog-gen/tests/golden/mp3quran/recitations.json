@@ -1,0 +1,111 @@
+{
+  "items": [
+    {
+      "attribution": {
+        "publisher": "MP3Quran",
+        "terms_url": "https://apiquran.mp3quran.net/eng/privacy/"
+      },
+      "id": "hussain-sheikh-r1",
+      "kind": "recitation",
+      "reciter": {
+        "name": {
+          "ar": "حسين آل الشيخ",
+          "en": "Hussain Alshaik",
+          "id": "Hussain Alshaik"
+        }
+      },
+      "rights": {
+        "download": "allowed",
+        "redistribute": "unknown",
+        "stream": "allowed"
+      },
+      "riwayah": "hafs_an_asim",
+      "source": {
+        "code": "hussain-sheikh/r1",
+        "provider": "mp3quran"
+      },
+      "style": "murattal",
+      "surahs": "1,36,67,78-80"
+    },
+    {
+      "attribution": {
+        "publisher": "MP3Quran",
+        "terms_url": "https://apiquran.mp3quran.net/eng/privacy/"
+      },
+      "id": "mahmoud-husary-r1",
+      "kind": "recitation",
+      "reciter": {
+        "name": {
+          "ar": "محمود خليل الحصري",
+          "en": "Mahmoud Khalil Al-Hussary",
+          "id": "Mahmoud Khalil Al-Hussary"
+        }
+      },
+      "rights": {
+        "download": "allowed",
+        "redistribute": "unknown",
+        "stream": "allowed"
+      },
+      "riwayah": "hafs_an_asim",
+      "source": {
+        "code": "mahmoud-husary/r1",
+        "provider": "mp3quran"
+      },
+      "style": "murattal",
+      "surahs": "1-114"
+    },
+    {
+      "attribution": {
+        "publisher": "MP3Quran",
+        "terms_url": "https://apiquran.mp3quran.net/eng/privacy/"
+      },
+      "id": "mahmoud-husary-r2",
+      "kind": "recitation",
+      "reciter": {
+        "name": {
+          "ar": "محمود خليل الحصري",
+          "en": "Mahmoud Khalil Al-Hussary",
+          "id": "Mahmoud Khalil Al-Hussary"
+        }
+      },
+      "rights": {
+        "download": "allowed",
+        "redistribute": "unknown",
+        "stream": "allowed"
+      },
+      "riwayah": "hafs_an_asim",
+      "source": {
+        "code": "mahmoud-husary/r2",
+        "provider": "mp3quran"
+      },
+      "style": "mujawwad",
+      "surahs": "1-114"
+    },
+    {
+      "attribution": {
+        "publisher": "MP3Quran",
+        "terms_url": "https://apiquran.mp3quran.net/eng/privacy/"
+      },
+      "id": "sample-reader-r1",
+      "kind": "recitation",
+      "reciter": {
+        "name": {
+          "ar": "قارئ تجريبي",
+          "en": "Sample Reader"
+        }
+      },
+      "rights": {
+        "download": "allowed",
+        "redistribute": "unknown",
+        "stream": "allowed"
+      },
+      "source": {
+        "code": "sample-reader/r1",
+        "provider": "mp3quran"
+      },
+      "style": "murattal",
+      "surahs": "112-114"
+    }
+  ],
+  "schema": "saleh.catalog/1"
+}

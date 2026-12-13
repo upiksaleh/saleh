@@ -1,0 +1,28 @@
+{
+  "data": [
+    {
+      "code": "hussain-sheikh/r1",
+      "reciter": {
+        "code": "hussain-sheikh",
+        "name": "Hussain Alshaik"
+      },
+      "style": "murattal",
+      "riwayahs": [
+        {
+          "code": "hafs_an_asim",
+          "name": "Hafs an Asim"
+        }
+      ],
+      "coverage": {
+        "surahs": [
+          1,
+          36,
+          67,
+          78,
+          79,
+          80
+        ]
+      }
+    }
+  ]
+}

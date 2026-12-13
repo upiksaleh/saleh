@@ -1,0 +1,55 @@
+{
+  "data": [
+    {
+      "code": null,
+      "reciter": {
+        "code": "sample-reader",
+        "name": "Sample Reader"
+      },
+      "style": "murattal",
+      "riwayahs": [],
+      "coverage": {
+        "surahs": [
+          1
+        ]
+      }
+    },
+    {
+      "code": "sample-reader/r1",
+      "reciter": {
+        "code": "sample-reader",
+        "name": "Sample Reader"
+      },
+      "style": "murattal",
+      "riwayahs": [
+        {
+          "code": "hafs_an_asim",
+          "name": "Hafs"
+        },
+        {
+          "code": "warsh_an_nafi",
+          "name": "Warsh"
+        }
+      ],
+      "coverage": {
+        "surahs": [
+          114,
+          113,
+          112
+        ]
+      }
+    },
+    {
+      "code": "sample-reader/r2",
+      "reciter": {
+        "code": "sample-reader",
+        "name": "Sample Reader"
+      },
+      "style": "muallim",
+      "riwayahs": [],
+      "coverage": {
+        "surahs": []
+      }
+    }
+  ]
+}

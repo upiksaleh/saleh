@@ -1501,6 +1501,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "saleh-catalog-gen"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "saleh-catalog",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ureq",
+]
+
+[[package]]
 name = "saleh-cli"
 version = "0.1.0"
 dependencies = [
