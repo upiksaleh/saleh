@@ -1,0 +1,28 @@
+---
+source: apps/saleh-cli/src/tui/tests/screens.rs
+expression: terminal.backend()
+---
+"  ◆ Saleh Quran · Dengar · Tersimpan  › Koleksi                  Ctrl+P Cari ?  "
+"   Lokal    Katalog    Antrean · 0                                              "
+"                                                                                "
+"  > Koleksi · Jumat: Al-Kahfi dan penu… │ Mahmoud Khalil Al-Hussary             "
+"  ▌  Mahmoud Khalil Al-Hussary  Al-Kahf │ contoh-ahmad/husary-murattal          "
+"     Mahmoud Khalil Al-Hussary  112–113 │ Surah: Al-Kahf                        "
+"     mishari-alafasy-r1  belum tersedia │                                       "
+"     Ayat Kursi                         │ Putar mulai dari sini, lalu lanjut    "
+"                                        │ ke item berikutnya.                   "
+"                                        │                                       "
+"                                        │ Jumat: Al-Kahfi dan penutup · 4 item  "
+"                                        │ Penerbit: Ahmad                       "
+"                                        │ Kepercayaan: Belum diverifikasi       "
+"                                        │ Diperbarui: 2026-12-13 03:00 UTC      "
+"                                        │                                       "
+"                                        │  Putar ⏎   Kembali                    "
+"                                        │                                       "
+"                                        │                                       "
+"                                        │                                       "
+"                                        │                                       "
+"                                        │                                       "
+"                                        │                                       "
+"  ○ Tidak ada tilawah   c Lanjutkan                                             "
+"  Enter buka pilihan   ␣ putar / jeda   a aksi   Ctrl+P cari         ? bantuan  "

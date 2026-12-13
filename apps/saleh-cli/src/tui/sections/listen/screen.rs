@@ -13,6 +13,7 @@ use crate::tui::ui::list::Choices;
 
 use crate::catalogs::Freshness;
 
+use super::collection::ItemRow;
 use super::shelf::{
     CatalogRow, EntryRow, SectionRow, Shelf, fetched_time, freshness_key, trust_key,
 };
@@ -27,6 +28,12 @@ pub(super) enum Screen {
     Entries {
         shelf: Rc<Shelf>,
         choices: Choices<EntryRow>,
+    },
+    /// The items of a collection, which play in order as a queue.
+    Collection {
+        shelf: Rc<Shelf>,
+        entry: String,
+        choices: Choices<ItemRow>,
     },
     /// The surahs of an entry that plays files listed in the catalog.
     Tracks {
@@ -62,6 +69,7 @@ impl Screen {
                 .selected()
                 .map(|r| RowId::CatalogSection(r.id.clone())),
             Self::Entries { choices, .. } => choices.selected().map(|r| RowId::Entry(r.id.clone())),
+            Self::Collection { choices, .. } => choices.cursor.selected().map(RowId::Item),
             Self::Queue(choices) => choices.cursor.selected().map(RowId::Queued),
             Self::Search(_) => None,
         }
@@ -90,6 +98,7 @@ impl Screen {
             }),
             Self::Sections { choices, .. } => choices.selected().map(|r| r.title.clone()),
             Self::Entries { choices, .. } => choices.selected().map(|r| r.title.clone()),
+            Self::Collection { choices, .. } => choices.selected().map(|r| r.title.clone()),
             Self::Queue(choices) => choices.selected().map(Track::label),
         }
     }
@@ -106,13 +115,14 @@ impl Screen {
             Self::Catalogs(rows) => rows.selected().is_some(),
             Self::Sections { choices, .. } => choices.selected().is_some(),
             Self::Entries { choices, .. } => choices.selected().is_some(),
+            Self::Collection { choices, .. } => choices.selected().is_some(),
             Self::Queue(choices) => choices.selected().is_some(),
         }
     }
 
     pub fn primary_label(&self) -> &'static str {
         match self {
-            Self::Installed(_) | Self::Queue(_) => "action-play",
+            Self::Installed(_) | Self::Queue(_) | Self::Collection { .. } => "action-play",
             Self::Search(_) => "action-find",
             Self::Reciters(_) | Self::Sets(_) => "action-select",
             Self::Surahs { .. } | Self::Tracks { .. } => "action-stream",
@@ -120,6 +130,7 @@ impl Screen {
             Self::Entries { choices, .. } => match choices.selected().map(|r| r.kind) {
                 Some("entry-recording") => "action-stream",
                 Some("entry-recitation") => "action-select",
+                Some("entry-collection") => "action-open",
                 _ => "action-details",
             },
         }
@@ -135,6 +146,7 @@ impl Screen {
             Self::Catalogs(_) => "catalogs",
             Self::Sections { .. } => "catalog-sections",
             Self::Entries { .. } => "catalog-entries",
+            Self::Collection { .. } => "collection",
             Self::Queue(_) => "queue",
         }
     }
@@ -156,6 +168,12 @@ impl Screen {
                 choices.select(|r| r.id == *id)
             }
             (Self::Entries { choices, .. }, RowId::Entry(id)) => choices.select(|r| r.id == *id),
+            (Self::Collection { choices, .. }, RowId::Item(index))
+                if *index < choices.rows.len() =>
+            {
+                choices.cursor.select(Some(*index));
+                true
+            }
             (Self::Queue(choices), RowId::Queued(index)) if *index < choices.rows.len() => {
                 choices.cursor.select(Some(*index));
                 true
@@ -173,6 +191,7 @@ impl Screen {
             Self::Catalogs(rows) => rows.navigate(key),
             Self::Sections { choices, .. } => choices.navigate(key),
             Self::Entries { choices, .. } => choices.navigate(key),
+            Self::Collection { choices, .. } => choices.navigate(key),
             Self::Queue(choices) => choices.navigate(key),
             Self::Search(_) => (),
         }
@@ -187,6 +206,7 @@ impl Screen {
             Self::Catalogs(rows) => rows.scroll(delta),
             Self::Sections { choices, .. } => choices.scroll(delta),
             Self::Entries { choices, .. } => choices.scroll(delta),
+            Self::Collection { choices, .. } => choices.scroll(delta),
             Self::Queue(choices) => choices.scroll(delta),
             Self::Search(_) => (),
         }
@@ -323,6 +343,39 @@ pub(super) fn details(screen: &Screen, messages: &Messages) -> Option<String> {
                 r.id,
                 shelf.about(entry, messages)
             )
+        }),
+        Screen::Collection {
+            shelf,
+            entry,
+            choices,
+        } => choices.selected().map(|item| {
+            let mut lines = vec![item.title.clone(), item.target()];
+            let surahs = item.surah_hint();
+            if !surahs.is_empty() {
+                lines.push(format!("{}: {surahs}", messages.text("surahs")));
+            }
+            lines.push(String::new());
+            lines.push(if item.missing {
+                messages
+                    .format("collection-missing", &[("catalog", &item.catalog)])
+                    .into_owned()
+            } else {
+                messages.text("collection-plays-from").into_owned()
+            });
+            let collection = shelf.entry(entry);
+            let title = collection
+                .map(|e| e.title(shelf.language))
+                .unwrap_or_default();
+            lines.push(String::new());
+            lines.push(format!(
+                "{title} · {}",
+                messages.format(
+                    "collection-count",
+                    &[("count", &choices.rows.len().to_string())]
+                )
+            ));
+            lines.push(shelf.about(collection, messages));
+            lines.join("\n")
         }),
         Screen::Search(_) => None,
     }

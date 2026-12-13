@@ -111,6 +111,14 @@ impl Section for Browser {
                 Screen::Sections { shelf, .. } | Screen::Entries { shelf, .. } => {
                     format!("{} · {}", m.text(screen.title()), shelf.title())
                 }
+                Screen::Collection { shelf, entry, .. } => format!(
+                    "{} · {}",
+                    m.text(screen.title()),
+                    shelf
+                        .entry(entry)
+                        .map(|e| e.title(shelf.language))
+                        .unwrap_or_default()
+                ),
                 Screen::Tracks { shelf, entry, .. } => format!(
                     "{} · {}",
                     m.text(screen.title()),
@@ -296,6 +304,14 @@ impl Section for Browser {
                 ListRow::new(RowId::Entry(r.id.clone()), &r.title)
                     .hint(m.text(r.kind))
                     .minor()
+            }),
+            Screen::Collection { choices, .. } => draw_choices(ui, list, choices, !busy, |item| {
+                let row = ListRow::new(RowId::Item(item.position), &item.title);
+                if item.missing {
+                    row.hint(m.text("collection-unavailable")).minor()
+                } else {
+                    row.hint(item.surah_hint())
+                }
             }),
         }
     }

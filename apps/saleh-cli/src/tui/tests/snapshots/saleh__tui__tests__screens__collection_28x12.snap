@@ -1,0 +1,16 @@
+---
+source: apps/saleh-cli/src/tui/tests/screens.rs
+expression: terminal.backend()
+---
+" ◆ Saleh ≡ Dengar        ⌕? "
+"  Lokal    Katalog          "
+"                            "
+" > Koleksi · Jumat: Al-Kah… "
+" Mahmoud Khalil Al-Hussary  "
+" ▌  Mahmoud Khali…  Al-Kahf "
+"    Mahmoud Khali…  112–113 "
+"    mishari-alafasy-r1      "
+"    Ayat Kursi              "
+"                            "
+"  Putar   Detail   Kembali  "
+" ○ Diam   c Lanjutkan       "

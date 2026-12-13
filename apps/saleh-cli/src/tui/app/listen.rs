@@ -45,8 +45,12 @@ impl App {
             match browser.poll(&self.messages) {
                 Ok(Outcome::Stay) => (),
                 Ok(Outcome::Failed(message, recovery)) => {
-                    // Reopen the recordings so another one can be chosen.
                     let browser = self.starting.take().expect("checked above");
+                    let failed = self.queue_target.take().filter(|_| self.skip_failed);
+                    if failed.is_some_and(|index| self.skip_failed_track(index, &message)) {
+                        return;
+                    }
+                    // Reopen the recordings so another one can be chosen.
                     self.pages.push(Layer::new(Page::Listen(browser)));
                     self.invalidate_frame();
                     self.text_dialog("error", message, recovery);
@@ -84,6 +88,7 @@ impl App {
                 self.start_playback(player, *track);
                 self.invalidate_frame();
             }
+            Outcome::Queue(tracks, start, note) => self.load_queue(tracks, start, note),
             Outcome::Notify(message) => self.notify(message),
             Outcome::Stay | Outcome::Close | Outcome::Failed(..) => (),
         }
@@ -102,6 +107,7 @@ impl App {
                 ..
             }) = self.pages.pop()
             {
+                self.skip_failed = false;
                 self.starting = Some(browser);
                 self.invalidate_frame();
             }
@@ -119,6 +125,10 @@ impl App {
                 self.pages.pop();
                 self.start_playback(player, *track);
                 self.invalidate_frame();
+            }
+            Outcome::Queue(tracks, start, note) => {
+                self.pages.pop();
+                self.load_queue(tracks, start, note);
             }
             Outcome::Notify(message) => self.notify(message),
             Outcome::Failed(message, recovery) => self.text_dialog("error", message, recovery),

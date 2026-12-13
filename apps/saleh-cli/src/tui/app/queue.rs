@@ -49,6 +49,7 @@ impl App {
         let mut browser = Browser::new(&self.profile, self.language, self.offline, None)?;
         browser.set_queue(&self.queue);
         self.queue_target = Some(index);
+        self.skip_failed = true;
         browser.play(
             track,
             CommandId::OpenSelection,
@@ -67,6 +68,36 @@ impl App {
             .take()
             .filter(|&index| self.queue.get(index).is_some_and(|t| t.same(track)))
             .or_else(|| self.queue.iter().position(|t| t.same(track)))
+    }
+
+    /// Replaces the queue with `tracks`, such as a collection's, and plays from `start`.
+    pub(super) fn load_queue(&mut self, tracks: Vec<Track>, start: usize, note: String) {
+        self.queue = tracks;
+        self.current = None;
+        self.sync_queue();
+        self.notify(note);
+        if let Err(error) = self.play_queued(start) {
+            self.error(error);
+        }
+    }
+
+    /// After the queued track at `index` failed to open, plays the one after it.
+    pub(super) fn skip_failed_track(&mut self, index: usize, reason: &str) -> bool {
+        if index + 1 >= self.queue.len() {
+            return false;
+        }
+        let text = self
+            .messages
+            .format(
+                "queue-skipped",
+                &[("track", &self.queue[index].label()), ("reason", reason)],
+            )
+            .into_owned();
+        self.notify(text);
+        if let Err(error) = self.play_queued(index + 1) {
+            self.error(error);
+        }
+        true
     }
 
     pub(in crate::tui) fn show_queue(&mut self) -> StoreResult<()> {
@@ -191,5 +222,50 @@ impl App {
             .format("speed-changed", &[("speed", &label)])
             .into_owned();
         self.notify(text);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use saleh_reader::SurahId;
+    use tempfile::tempdir;
+
+    use crate::tui::app::App;
+    use crate::tui::messages::Language;
+    use crate::tui::queue::{Source, Track};
+
+    fn missing(surah: u8) -> Track {
+        Track {
+            surah: SurahId::try_from(u16::from(surah)).unwrap(),
+            reciter: "Gone".into(),
+            source: Source::Local {
+                installation: Some(999),
+                digest: format!("missing-{surah}"),
+            },
+        }
+    }
+
+    #[test]
+    fn a_queued_track_that_fails_to_open_is_skipped_for_the_next_one() {
+        let temp = tempdir().unwrap();
+        let mut app = App::new(temp.path().to_owned(), Language::En, true).unwrap();
+        app.load_queue(vec![missing(1), missing(2)], 0, "queued".into());
+        for _ in 0..500 {
+            app.tick();
+            if !app.ticking() && app.starting.is_none() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let toast = app
+            .toast
+            .as_ref()
+            .map(|t| t.text.clone())
+            .unwrap_or_default();
+        assert!(toast.starts_with("Skipped · Al-Fatihah"), "{toast}");
+        // The last track has nothing after it, so its failure is shown and the queue stays.
+        assert_eq!(app.dialogs.len(), 1);
+        assert_eq!(app.queue.len(), 2);
+        assert!(app.playback.is_none());
     }
 }

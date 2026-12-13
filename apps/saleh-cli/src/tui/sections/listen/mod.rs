@@ -1,3 +1,4 @@
+mod collection;
 mod screen;
 mod shelf;
 mod view;
@@ -21,8 +22,6 @@ use crate::tui::queue::{Source, Track};
 use crate::tui::surahs;
 use crate::tui::ui::list::Choices;
 use crate::{catalog, download};
-
-use saleh_catalog::source::{Play, resolve};
 
 use screen::Screen;
 use shelf::{CatalogItem, CatalogRow, Shelf, catalog_rows, surah_rows};
@@ -55,6 +54,7 @@ enum Response {
     Installed(i64),
     Playing(Box<Playback>, Box<Track>),
     Catalog(Box<Opened>),
+    Queue(Box<collection::Built>, String),
 }
 
 enum Event {
@@ -72,6 +72,8 @@ pub(in crate::tui) enum Outcome {
     Stay,
     Close,
     Playing(Box<Playback>, Box<Track>),
+    /// A new play queue, the position to start at, and a note on what it holds.
+    Queue(Vec<Track>, usize, String),
     Notify(String),
     Failed(String, Option<CommandId>),
 }
@@ -189,6 +191,7 @@ impl Browser {
             | Screen::Catalogs(_)
             | Screen::Sections { .. }
             | Screen::Entries { .. }
+            | Screen::Collection { .. }
             | Screen::Tracks { .. } => ListenPanel::Catalog,
             Screen::Surahs { .. } => ListenPanel::CatalogSurahs,
             Screen::Queue(_) => ListenPanel::Queue,
@@ -333,6 +336,9 @@ impl Browser {
             Ok(Response::Sets(rows)) => self.push(Screen::Sets(Choices::new(rows, None))),
             Ok(Response::Playing(player, track)) => return Ok(Outcome::Playing(player, track)),
             Ok(Response::Catalog(opened)) => return Ok(self.open_shelf(*opened, messages)),
+            Ok(Response::Queue(built, title)) => {
+                return Ok(queue_outcome(*built, &title, messages));
+            }
             Ok(Response::Installed(id)) => {
                 let rows = AudioLibrary::local_entries(&self.profile)?;
                 let selected = rows.iter().position(|r| r.installation == Some(id));
@@ -563,6 +569,45 @@ impl Browser {
                 }
             }
             (
+                Screen::Collection {
+                    shelf,
+                    entry,
+                    choices,
+                },
+                CommandId::OpenSelection,
+            ) => {
+                let Some(from) = choices.cursor.selected() else {
+                    return Ok(Outcome::Stay);
+                };
+                if offline {
+                    return Err(messages.text("catalog-needs-network").into_owned().into());
+                }
+                let item = &choices.rows[from];
+                if item.missing {
+                    return Ok(Outcome::Failed(
+                        messages
+                            .format("collection-missing", &[("catalog", &item.catalog)])
+                            .into_owned(),
+                        None,
+                    ));
+                }
+                let title = shelf
+                    .entry(entry)
+                    .map(|e| e.title(shelf.language))
+                    .unwrap_or_else(|| entry.clone());
+                let items = choices.rows.clone();
+                let language = shelf.language;
+                self.start(
+                    action,
+                    title.clone(),
+                    messages.text("collection-preparing").into_owned(),
+                    move |_| {
+                        let built = collection::build(&profile, offline, language, &items, from)?;
+                        Ok(Response::Queue(Box::new(built), title))
+                    },
+                );
+            }
+            (
                 Screen::Tracks {
                     shelf,
                     entry,
@@ -698,13 +743,12 @@ impl Browser {
                 self.play(track, CommandId::OpenSelection, false, messages, playback)?;
             }
             Entry::Collection(_) => {
-                let root = &shelf.opened.loaded.catalog.root;
-                let target = format!("{}/{id}", root.id);
-                return Ok(Outcome::Notify(
-                    messages
-                        .format("catalog-collection", &[("target", &target)])
-                        .into_owned(),
-                ));
+                let items = collection::items(shelf, id, &self.profile);
+                self.push(Screen::Collection {
+                    shelf: Rc::clone(shelf),
+                    entry: id.to_owned(),
+                    choices: Choices::new(items, None),
+                });
             }
             Entry::Edition(_) => {
                 let root = &shelf.opened.loaded.catalog.root;
@@ -739,28 +783,13 @@ impl Browser {
         let entry = catalog
             .entry(id)
             .ok_or("the entry is no longer in the catalog")?;
-        let track = match resolve(catalog, id, surah)? {
-            Play::Media(file) => catalogs::play::media_track(catalog, entry, file, shelf.language)?,
-            Play::Provider { provider, .. } => {
-                return Err(messages
-                    .format("catalog-provider", &[("provider", &provider)])
-                    .into_owned()
-                    .into());
-            }
-        };
-        let reciter = if track.reciter.is_empty() {
-            entry.title(shelf.language).to_owned()
-        } else {
-            track.reciter.clone()
-        };
-        Ok(Track {
-            surah: track.surah,
-            reciter,
-            source: Source::Media {
-                track,
-                hosts: catalog.root.media_hosts.clone(),
-            },
-        })
+        if let Some(source) = entry_provider(entry).filter(|p| *p != "mp3quran") {
+            return Err(messages
+                .format("catalog-provider", &[("provider", source)])
+                .into_owned()
+                .into());
+        }
+        collection::track(catalog, entry, surah, shelf.language)
     }
 
     /// Whether the selection is a recording that can be played or added to the queue.
@@ -845,4 +874,53 @@ impl Browser {
     pub fn details(&self, messages: &Messages) -> Option<String> {
         screen::details(self.screen(), messages)
     }
+}
+
+/// The provider an entry streams from, if it names one.
+fn entry_provider(entry: &saleh_catalog::Entry) -> Option<&str> {
+    match entry {
+        saleh_catalog::Entry::Recitation(e) => e.source.as_ref().map(|s| s.provider.as_str()),
+        _ => None,
+    }
+}
+
+/// The outcome of a collection's queue: play it, or say why nothing can play.
+fn queue_outcome(built: collection::Built, title: &str, messages: &Messages) -> Outcome {
+    let items = built
+        .skipped
+        .iter()
+        .map(|(target, _)| target.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    if built.tracks.is_empty() {
+        let mut text = messages
+            .format("collection-empty", &[("title", title), ("items", &items)])
+            .into_owned();
+        for (target, reason) in &built.skipped {
+            let reason = reason.clone().unwrap_or_else(|| {
+                let catalog = target.split('/').next().unwrap_or(target);
+                messages
+                    .format("collection-missing", &[("catalog", catalog)])
+                    .into_owned()
+            });
+            text.push_str(&format!("\n{target}: {reason}"));
+        }
+        return Outcome::Failed(text, None);
+    }
+    let count = built.tracks.len().to_string();
+    let note = if built.skipped.is_empty() {
+        messages.format("collection-queued", &[("title", title), ("count", &count)])
+    } else {
+        let skipped = built.skipped.len().to_string();
+        messages.format(
+            "collection-queued-skipped",
+            &[
+                ("title", title),
+                ("count", &count),
+                ("skipped", &skipped),
+                ("items", &items),
+            ],
+        )
+    };
+    Outcome::Queue(built.tracks, built.start, note.into_owned())
 }

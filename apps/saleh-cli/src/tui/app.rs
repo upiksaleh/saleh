@@ -89,6 +89,8 @@ pub(super) struct App {
     current: Option<usize>,
     /// The queue position that a starting track came from.
     queue_target: Option<usize>,
+    /// The starting track came from the queue, so a failure moves on to the next one.
+    skip_failed: bool,
     repeat: Repeat,
     speed: f64,
     last_playback: Option<PlaybackRecord>,
@@ -147,6 +149,7 @@ impl App {
             queue: Vec::new(),
             current: None,
             queue_target: None,
+            skip_failed: false,
             repeat: preferences.repeat.unwrap_or_default(),
             speed: preferences.speed.unwrap_or(1.0),
             last_playback,

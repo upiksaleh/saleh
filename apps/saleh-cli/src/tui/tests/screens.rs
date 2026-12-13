@@ -386,6 +386,62 @@ fn catalog_tab_lists_catalogs_with_trust_and_opens_their_entries() {
     assert!(output.contains("Belum diverifikasi"), "{output}");
 }
 
+/// The sample catalog, plus a file catalog whose collection reaches into it and into a
+/// catalog that is not added.
+fn collection_profile(profile: &Path) {
+    use crate::catalogs::Catalogs;
+    catalog_profile(profile);
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../crates/saleh-catalog/tests/fixtures/inline/catalog.json");
+    let text = std::fs::read_to_string(fixture).unwrap().replace(
+        r#"{"catalog": "saleh", "ref""#,
+        r#"{"catalog": "saleh-sample", "ref": "mahmoud-husary-r1", "surahs": "112-113"},
+        {"catalog": "teman-ahmad", "ref""#,
+    );
+    let file = profile.join("ahmad.json");
+    std::fs::write(&file, text).unwrap();
+    let catalogs = Catalogs::for_profile(profile, true).unwrap();
+    let preview = catalogs
+        .preview(file.to_str().unwrap(), None, 1_797_130_800)
+        .unwrap();
+    catalogs.add(&preview).unwrap();
+}
+
+#[test]
+fn collection_lists_its_items_with_the_ones_not_available_yet() {
+    let temp = tempdir().unwrap();
+    collection_profile(temp.path());
+    let layout = VerseLayout::new(false);
+    for (width, height) in [(120, 30), (80, 24), (28, 12)] {
+        let mut app = App::new(temp.path().to_owned(), Language::Id, false).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        screen(&mut terminal, &mut app, &layout);
+        press(&mut app, KeyCode::Char('l'));
+        press(&mut app, KeyCode::Char('/'));
+        screen(&mut terminal, &mut app, &layout);
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Enter);
+        settle(&mut app);
+        screen(&mut terminal, &mut app, &layout);
+        for _ in 0..3 {
+            press(&mut app, KeyCode::Down);
+        }
+        press(&mut app, KeyCode::Enter);
+        let output = screen(&mut terminal, &mut app, &layout);
+        assert!(output.contains("Al-Kahf"), "{output}");
+        insta::assert_snapshot!(format!("collection_{width}x{height}"), terminal.backend());
+
+        if width >= 80 {
+            press(&mut app, KeyCode::Down);
+            press(&mut app, KeyCode::Down);
+            let output = screen(&mut terminal, &mut app, &layout);
+            assert!(output.contains("belum tersedia"), "{output}");
+            assert!(output.contains("Katalog teman-ahmad belum"), "{output}");
+        }
+    }
+}
+
 #[test]
 fn queue_tab_lists_enqueued_recordings_in_order() {
     let temp = tempdir().unwrap();
