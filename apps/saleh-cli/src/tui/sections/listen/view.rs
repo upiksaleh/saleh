@@ -102,7 +102,8 @@ impl Section for Browser {
             self.panel(ui, panel);
         }
 
-        if local {
+        // Local and Queue are tabs of their own, so their lists need no title.
+        if local || matches!(screen, Screen::Queue(_)) {
             ui.focus_area(list, Focus::List);
         } else {
             let title = match screen {
