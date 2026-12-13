@@ -285,7 +285,8 @@ pub struct VerseNote {
     pub note: Option<Text>,
 }
 
-/// A text edition package. Installing editions from catalogs comes later.
+/// A text edition package: an uncompressed tar archive holding the edition's
+/// `manifest.json` and `verses.json`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Edition {
     pub id: String,
@@ -303,6 +304,7 @@ pub struct Edition {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Package {
+    /// The archive, on one of the catalog's media hosts.
     pub url: String,
     pub sha256: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -1,6 +1,7 @@
 //! Catalogs the user added: download, cache, pinned keys and fallbacks.
 
 pub(crate) mod cli;
+pub(crate) mod edition;
 pub(crate) mod play;
 pub(crate) mod store;
 

@@ -644,6 +644,7 @@
         },
         "package": {
           "type": "object",
+          "description": "An uncompressed tar archive holding manifest.json and verses.json of an edition package.",
           "required": [
             "url",
             "sha256"

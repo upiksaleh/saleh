@@ -154,6 +154,7 @@ saleh catalog add https://example.org/quran/catalog.json --key RWQ...
 saleh catalog list
 saleh catalog show CATALOG
 saleh catalog play CATALOG/ENTRY --surah 1
+saleh catalog install CATALOG/ENTRY
 saleh catalog refresh
 saleh catalog remove CATALOG
 ```
@@ -163,6 +164,8 @@ saleh catalog remove CATALOG
 A signed catalog is verified with minisign. Pass the publisher's public key with `--key`, or let Saleh read `catalog.pub` beside the catalog. Compare that key with the one the publisher shares. Saleh pins the key, refuses a different key on refresh and refuses an older catalog than the one it has seen. An unsigned catalog is shown as unverified. Use `--replace` to accept a new key for the same catalog ID.
 
 Saleh keeps the last valid copy of each catalog. Without a connection, or with `--offline`, it uses that copy. Entries stream from the domains in the catalog's `media_hosts`, and MP3Quran entries play as `quran play --stream` does. Collections play their entries in order.
+
+`catalog install` installs a text edition entry. Its package is an uncompressed tar archive holding `manifest.json` and `verses.json`, the same files `quran install` reads from a folder. Saleh downloads it from the catalog's `media_hosts`, checks it against the catalog's `sha256`, `bytes` and `manifest_sha256`, then installs it as the active revision. A damaged package leaves the current revision active. Pass `--package FILE` to install a package you already downloaded.
 
 To publish a catalog:
 

@@ -263,6 +263,7 @@ catalog-fetched = Downloaded
 catalog-entry-count = { $count } entries
 catalog-provider = This entry uses { $provider }, which this version of Saleh cannot play.
 catalog-collection = Collections play one after another from the terminal: saleh catalog play { $target }
+catalog-edition = Install this text edition from the terminal: saleh catalog install { $target }
 catalog-no-audio = This entry has nothing to play. See Details.
 catalog-needs-network = Catalog entries stream from the network. Restart without --offline.
 trust-builtin = Built in

@@ -263,6 +263,7 @@ catalog-fetched = Diunduh
 catalog-entry-count = { $count } entri
 catalog-provider = Entri ini memakai { $provider }, yang belum bisa diputar versi Saleh ini.
 catalog-collection = Koleksi diputar berurutan lewat terminal: saleh catalog play { $target }
+catalog-edition = Pasang edisi teks ini lewat terminal: saleh catalog install { $target }
 catalog-no-audio = Entri ini tidak punya audio. Lihat Detail.
 catalog-needs-network = Entri katalog diputar dari internet. Jalankan ulang tanpa --offline.
 trust-builtin = Bawaan

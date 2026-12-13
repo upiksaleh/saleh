@@ -661,7 +661,16 @@ impl Browser {
                         .into_owned(),
                 ));
             }
-            Entry::Verses(_) | Entry::Edition(_) | Entry::Link(_) => {
+            Entry::Edition(_) => {
+                let root = &shelf.opened.loaded.catalog.root;
+                let target = format!("{}/{id}", root.id);
+                return Ok(Outcome::Notify(
+                    messages
+                        .format("catalog-edition", &[("target", &target)])
+                        .into_owned(),
+                ));
+            }
+            Entry::Verses(_) | Entry::Link(_) => {
                 return Ok(Outcome::Notify(
                     messages.text("catalog-no-audio").into_owned(),
                 ));

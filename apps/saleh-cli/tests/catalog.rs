@@ -290,3 +290,120 @@ fn copy_dir(from: &Path, to: &Path) {
         }
     }
 }
+
+/// A ustar archive of `files`.
+fn tar(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (name, body) in files {
+        let mut header = [0u8; 512];
+        header[..name.len()].copy_from_slice(name.as_bytes());
+        header[100..107].copy_from_slice(b"0000644");
+        header[124..135].copy_from_slice(format!("{:011o}", body.len()).as_bytes());
+        header[156] = b'0';
+        header[257..263].copy_from_slice(b"ustar\0");
+        header[148..156].copy_from_slice(b"        ");
+        let sum: u32 = header.iter().map(|&b| u32::from(b)).sum();
+        header[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+        out.extend_from_slice(&header);
+        out.extend_from_slice(body);
+        out.resize(out.len().div_ceil(512) * 512, 0);
+    }
+    out.resize(out.len() + 1024, 0);
+    out
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write;
+    Sha256::digest(bytes)
+        .iter()
+        .fold(String::new(), |mut out, b| {
+            let _ = write!(out, "{b:02x}");
+            out
+        })
+}
+
+#[test]
+fn installs_a_text_edition_listed_in_a_catalog() {
+    let temp = tempdir().unwrap();
+    let data = temp.path().join("data");
+    let site = temp.path().join("site");
+    fs::create_dir_all(&site).unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../crates/saleh-reader/tests/fixtures/translation-a");
+    let manifest = fs::read(fixture.join("manifest.json")).unwrap();
+    let verses = fs::read(fixture.join("verses.json")).unwrap();
+    let package = tar(&[("manifest.json", &manifest), ("verses.json", &verses)]);
+    let package_path = temp.path().join("translation-a.tar");
+    fs::write(&package_path, &package).unwrap();
+    let catalog = serde_json::json!({
+        "schema": "saleh.catalog/1",
+        "id": "texts",
+        "title": {"en": "Texts"},
+        "publisher": {"name": "Saleh tests"},
+        "sequence": 1,
+        "media_hosts": ["example.org"],
+        "items": [{
+            "kind": "edition",
+            "id": "translation-a",
+            "type": "translation",
+            "language": "id",
+            "package": {
+                "url": "https://example.org/translation-a.tar",
+                "sha256": sha256(&package),
+                "manifest_sha256": sha256(&manifest),
+                "bytes": package.len(),
+            },
+            "rights": {"download": "allowed"}
+        }]
+    });
+    fs::write(
+        site.join("catalog.json"),
+        serde_json::to_vec_pretty(&catalog).unwrap(),
+    )
+    .unwrap();
+    success(cli(&data, &["catalog", "add", path(&site), "--yes"]));
+
+    let offline = cli(&data, &["catalog", "install", "texts/translation-a"]);
+    assert_eq!(offline.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&offline.stderr).contains("--package FILE"),
+        "{}",
+        String::from_utf8_lossy(&offline.stderr)
+    );
+
+    let mut damaged = package.clone();
+    damaged[600] ^= 1;
+    let damaged_path = temp.path().join("damaged.tar");
+    fs::write(&damaged_path, &damaged).unwrap();
+    let refused = cli(
+        &data,
+        &[
+            "catalog",
+            "install",
+            "texts/translation-a",
+            "--package",
+            path(&damaged_path),
+        ],
+    );
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("sha256"));
+
+    let installed = success(cli(
+        &data,
+        &[
+            "catalog",
+            "install",
+            "texts/translation-a",
+            "--package",
+            path(&package_path),
+        ],
+    ));
+    assert!(installed.starts_with("Available offline\n"), "{installed}");
+    assert!(
+        installed.contains("saleh-test/translation-a (revision 1)"),
+        "{installed}"
+    );
+    let editions = success(cli(&data, &["quran", "editions"]));
+    assert!(editions.contains("translation-a"), "{editions}");
+}

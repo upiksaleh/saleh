@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 
 use super::store::{Kind, Record};
 use super::{Catalogs, Opened, Preview, now};
+use crate::editions::Library;
 use crate::playback;
 use crate::tui::Language;
 
@@ -97,6 +98,16 @@ pub(crate) enum CatalogCommand {
         #[arg(long)]
         secret_key: PathBuf,
     },
+    /// Install a text edition listed in a catalog: CATALOG/ENTRY.
+    ///
+    /// Downloads the package from the catalog's media hosts, checks it against
+    /// the catalog's sha256, and installs it like `saleh quran install`.
+    Install {
+        target: String,
+        /// Use this already downloaded package file instead of the network.
+        #[arg(long, value_name = "FILE")]
+        package: Option<PathBuf>,
+    },
     /// Play an entry: CATALOG/ENTRY. Collections play their entries in order.
     Play {
         target: String,
@@ -159,6 +170,9 @@ pub(crate) fn run(command: CatalogCommand, offline: bool, language: Language) ->
         } => new(&path, &id, &title, &publisher),
         CatalogCommand::Keygen { directory } => keygen(&directory),
         CatalogCommand::Sign { path, secret_key } => sign(&path, &secret_key),
+        CatalogCommand::Install { target, package } => {
+            install(&open()?, &target, package.as_deref(), offline)
+        }
         CatalogCommand::Play {
             target,
             surah,
@@ -749,6 +763,44 @@ fn sign(path: &Path, secret_key: &Path) -> Outcome {
     fs::write(&signature_path, &signature).map_err(fail)?;
     let key_id = signature_key_id(&signature).map_err(fail)?;
     Ok(format!("Signed {} with key {key_id}\n", signature_path.display()).into_bytes())
+}
+
+fn install(catalogs: &Catalogs, target: &str, package: Option<&Path>, offline: bool) -> Outcome {
+    let (catalog_id, entry_id) = target
+        .split_once('/')
+        .ok_or_else(|| usage("use CATALOG/ENTRY, for example saleh/quran-id"))?;
+    let opened = catalogs
+        .open_catalog(catalog_id, false, now())
+        .map_err(fail)?;
+    warn(&opened);
+    let catalog = &opened.loaded.catalog;
+    let Some(entry) = catalog.entry(entry_id) else {
+        return Err(fail(format!(
+            "{catalog_id} has no entry {entry_id}; see saleh catalog show {catalog_id}"
+        )));
+    };
+    let Entry::Edition(edition) = entry else {
+        return Err(fail(format!(
+            "{entry_id} is a {}, not a text edition; use saleh catalog play",
+            entry.kind()
+        )));
+    };
+    if edition.rights.download == Permission::Unknown {
+        eprintln!("The publisher's download permission for {entry_id} is not verified.");
+    }
+    let bytes = match package {
+        Some(path) => fs::read(path).map_err(|e| fail(format!("{}: {e}", path.display())))?,
+        None if offline => {
+            return Err(fail(
+                "the edition package downloads from the network; run without --offline or pass --package FILE",
+            ));
+        }
+        None => super::edition::download(catalog, edition).map_err(fail)?,
+    };
+    let library = Library::for_current_profile().map_err(fail)?;
+    let installed = super::edition::install(&library, edition, &bytes)
+        .map_err(|e| fail(format!("cannot install {target}: {e}")))?;
+    Ok(format!("Available offline\n{installed}\n").into_bytes())
 }
 
 fn play(
