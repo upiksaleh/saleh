@@ -17,9 +17,12 @@
 mod error;
 pub mod model;
 mod parse;
+#[cfg(feature = "sign")]
+pub mod sign;
 pub mod source;
 pub mod text;
 pub mod url;
+pub mod verify;
 
 pub use error::{Error, Problem, Result};
 pub use model::*;
@@ -27,3 +30,4 @@ pub use parse::{
     Catalog, Document, MAX_FILE_BYTES, MAX_ITEMS, MAX_SECTIONS, Shard, parse_root, parse_shard,
 };
 pub use text::Text;
+pub use verify::{Expect, PublicKey, Trust, Verified, verify_root, verify_shard};

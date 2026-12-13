@@ -41,6 +41,10 @@ pub enum Error {
     Expired { id: String, expires: String },
     #[error("catalog {id} must be signed")]
     Unsigned { id: String },
+    #[error("catalog {id} is signed by key {key_id}, but no public key is known for it")]
+    UnknownKey { id: String, key_id: String },
+    #[error("expected catalog {expected}, found catalog {found}")]
+    OtherCatalog { expected: String, found: String },
     #[error("catalog {id} is signed by key {found}, not the pinned key {pinned}")]
     KeyChanged {
         id: String,
