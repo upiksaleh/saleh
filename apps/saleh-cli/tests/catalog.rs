@@ -17,6 +17,16 @@ fn cli(data: &Path, args: &[&str]) -> Output {
         .unwrap()
 }
 
+fn online(data: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_saleh"))
+        .env("SALEH_DATA_DIR", data)
+        .env("SALEH_CACHE_DIR", data.join("cache"))
+        .stdin(Stdio::null())
+        .args(args)
+        .output()
+        .unwrap()
+}
+
 fn success(result: Output) -> String {
     assert!(
         result.status.success(),
@@ -198,6 +208,44 @@ fn checks_shard_digests_of_a_published_catalog() {
     assert_eq!(result.status.code(), Some(1));
     let message = String::from_utf8(result.stderr).unwrap();
     assert!(message.contains(&section), "{message}");
+}
+
+#[test]
+fn refreshes_a_local_catalog_and_needs_a_connection_offline() {
+    let temp = tempdir().unwrap();
+    let data = temp.path().join("data");
+    let site = temp.path().join("site");
+    fs::create_dir_all(&site).unwrap();
+    success(cli(
+        &data,
+        &[
+            "catalog",
+            "new",
+            path(&site),
+            "--id",
+            "family",
+            "--title",
+            "Family",
+            "--publisher",
+            "Upik",
+        ],
+    ));
+    success(cli(&data, &["catalog", "add", path(&site), "--yes"]));
+    let root = site.join("catalog.json");
+    let text = fs::read_to_string(&root)
+        .unwrap()
+        .replace("\"sequence\": 1", "\"sequence\": 2");
+    fs::write(&root, text).unwrap();
+
+    let refreshed = json(online(&data, &["catalog", "refresh", "--json"]));
+    assert_eq!(refreshed["catalogs"][0]["id"], "family");
+    assert_eq!(refreshed["catalogs"][0]["ok"], true);
+    assert_eq!(refreshed["catalogs"][0]["sequence"], 2);
+
+    let result = cli(&data, &["catalog", "refresh"]);
+    assert_eq!(result.status.code(), Some(1));
+    let message = String::from_utf8(result.stderr).unwrap();
+    assert!(message.contains("--offline"), "{message}");
 }
 
 #[test]

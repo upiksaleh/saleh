@@ -26,8 +26,9 @@ type Outcome = Result<Vec<u8>, (u8, String)>;
 
 #[derive(Subcommand)]
 pub(crate) enum CatalogCommand {
-    /// List added catalogs. --json prints {"schema_version":1,"catalogs":[...]}.
+    /// List added catalogs.
     List {
+        /// Print {"schema_version":1,"catalogs":[{id, title, source, kind, trust, key_id, sequence, locations, fetched_at}]}.
         #[arg(long)]
         json: bool,
     },
@@ -47,6 +48,7 @@ pub(crate) enum CatalogCommand {
         /// Replace a catalog with the same ID, for example after a key change.
         #[arg(long)]
         replace: bool,
+        /// Print {"schema_version":1,"added":{id, title, source, kind, trust, key_id, sequence, entries}}.
         #[arg(long)]
         json: bool,
     },
@@ -55,12 +57,14 @@ pub(crate) enum CatalogCommand {
     /// Download added catalogs again (all of them without an ID).
     Refresh {
         id: Option<String>,
+        /// Print {"schema_version":1,"catalogs":[{id, ok, sequence, trust} or {id, ok:false, error}]}.
         #[arg(long)]
         json: bool,
     },
     /// Show the entries of an added catalog.
     Show {
         id: String,
+        /// Print {"schema_version":1,"catalog":{id, title, publisher, trust, key_id, sequence, expires, expired, skipped, entries:[{id, kind, title, detail, section, stream}]}}.
         #[arg(long)]
         json: bool,
     },
@@ -70,6 +74,7 @@ pub(crate) enum CatalogCommand {
         /// Check the signature with this minisign public key.
         #[arg(long)]
         key: Option<String>,
+        /// Print {"schema_version":1,"ok":true, id, sequence, trust, key_id, entries, skipped, sections:[{id, href, sha256, bytes, matches}]}.
         #[arg(long)]
         json: bool,
     },
