@@ -160,6 +160,7 @@ impl App {
         self.invalidate_frame();
         if let Action::Theme(builtin) = action {
             self.theme = builtin.theme();
+            self.remember(|preferences| preferences.theme = Some(builtin));
             return Ok(Effect::None);
         }
         self.open_palette_content(action)?;

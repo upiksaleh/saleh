@@ -4,6 +4,7 @@ mod hit;
 mod messages;
 mod palette;
 mod player;
+mod preferences;
 mod sections;
 mod shell;
 mod surahs;

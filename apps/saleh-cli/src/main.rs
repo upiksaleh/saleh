@@ -28,9 +28,9 @@ struct Options {
     /// Use only local data.
     #[arg(long, global = true)]
     offline: bool,
-    /// Language of the interactive interface and catalog names.
-    #[arg(long, value_enum, default_value_t = tui::Language::En, global = true)]
-    lang: tui::Language,
+    /// Language of the interactive interface and catalog names [default: en, or the saved choice].
+    #[arg(long, value_enum, global = true)]
+    lang: Option<tui::Language>,
     /// Let the terminal handle bidirectional text and Arabic shaping.
     #[arg(long)]
     terminal_bidi: bool,
@@ -163,7 +163,11 @@ fn main() -> ExitCode {
 fn run(options: Options) -> ExitCode {
     let result = match options.command {
         Some(Command::Doctor) => playback::doctor().map_err(operation),
-        Some(Command::Quran { command }) => quran(command, options.offline, options.lang),
+        Some(Command::Quran { command }) => quran(
+            command,
+            options.offline,
+            options.lang.unwrap_or(tui::Language::En),
+        ),
         Some(Command::Bookmark { command }) => bookmarks::run(command),
         None if io::stdin().is_terminal() && io::stdout().is_terminal() => {
             return match tui::run(

@@ -26,6 +26,7 @@ use crate::profile::{StoreResult, data_directory};
 
 use crate::tui::{
     messages::Language,
+    preferences::PreferenceFile,
     shell,
     theme::{ColorLevel, Theme, ascii_by_default},
     ui::VerseLayout,
@@ -36,20 +37,29 @@ use super::{App, Effect};
 const TICK: Duration = Duration::from_millis(160);
 
 pub(crate) fn run(
-    language: Language,
+    language: Option<Language>,
     terminal_bidi: bool,
     offline: bool,
     mouse: bool,
     theme: Option<&Path>,
 ) -> StoreResult<()> {
-    let mut app = App::new(data_directory()?, language, offline)?;
-    let (theme, warning) = Theme::select(theme);
-    if let Some(warning) = warning {
-        eprintln!("{warning}");
+    // A flag wins over the saved choice, which wins over the default; flags last one session.
+    let profile = data_directory()?;
+    let language = language
+        .or_else(|| PreferenceFile::load(&profile).1.language)
+        .unwrap_or(Language::En);
+    let mut app = App::new(profile, language, offline)?;
+    if theme.is_some() {
+        let (theme, warning) = Theme::select(theme);
+        if let Some(warning) = warning {
+            eprintln!("{warning}");
+        }
+        app.theme = theme;
     }
-    app.theme = theme;
     let color_level = ColorLevel::detect(|key| std::env::var_os(key));
-    app.ascii_icons = ascii_by_default(|key| std::env::var_os(key));
+    if app.preferences.ascii_icons.is_none() {
+        app.ascii_icons = ascii_by_default(|key| std::env::var_os(key));
+    }
     let interrupted = Arc::new(AtomicBool::new(false));
     #[cfg(unix)]
     for signal in [

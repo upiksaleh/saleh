@@ -1,0 +1,44 @@
+---
+source: apps/saleh-cli/src/tui/tests/screens.rs
+expression: "output.replace(&profile, \"/profile\")"
+---
+  ◆ Saleh Quran · Dengar · Tersimpan  › Pengaturan                                                                                        Luring Ctrl+P Cari ?  
+  > Pengaturan                                                                  │                                                                               
+                                                                                │                                                                               
+  Tampilan                                                                      │ Tema                                                                          
+  ▌  Tema                                                           Saleh Malam │ Saleh Malam                                                                   
+     Ikon ASCII                                                            Mati │                                                                               
+     Navigator ayat                                                       Aktif │ Pratinjau tiap tema saat kamu berpindah di daftar. Esc mempertahankan tema    
+  Bahasa                                                                        │ sekarang. Ctrl+T beralih ke tema berikutnya.                                  
+     Bahasa antarmuka                                                 Indonesia │                                                                               
+  Baca                                                                          │  Ubah ⏎                                                                       
+     Edisi Arab                                           Synthetic Example · 1 │                                                                               
+     Terjemahan                                              Translation A · ID │                                                                               
+     Tampilan teks bawaan                                   Arab dan terjemahan │                                                                               
+  Dengar                                                                        │                                                                               
+     Qari                                                             Tidak ada │                                                                               
+  Tombol                                                                        │                                                                               
+     Berkas pintasan                                                     Bawaan │                                                                               
+  Data                                                                          │                                                                               
+     Folder profil                                                       Bawaan │                                                                               
+     Luring                                                               Aktif │                                                                               
+     Berkas pengaturan                                                   Bawaan │                                                                               
+                                                                                │                                                                               
+                                                                                │                                                                               
+                                                                                │                                                                               
+                                                                                │                                                                               
+                                                                                │                                                                               
+                                                                                │                                                                               
+                                                                                │                                                                               
+                                                                                │                                                                               
+                                                                                │                                                                               
+                                                                                │                                                                               
+                                                                                │                                                                               
+                                                                                │                                                                               
+                                                                                │                                                                               
+                                                                                │                                                                               
+                                                                                │                                                                               
+                                                                                │                                                                               
+                                                                                │                                                                               
+  ○ Tidak ada tilawah   c Lanjutkan                                                                                                                             
+  Enter buka pilihan   ␣ putar / jeda   Ctrl+P cari   : perintah                                                                                     ? bantuan

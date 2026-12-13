@@ -673,7 +673,7 @@ fn surah_row(
 }
 
 /// A readable name for an edition, such as "Tanzil Uthmani · 1.1" or "Translation A · ID".
-fn edition_label(edition: &Installation) -> String {
+pub(in crate::tui) fn edition_label(edition: &Installation) -> String {
     let title = edition
         .edition_id
         .split(['-', '_', '.'])

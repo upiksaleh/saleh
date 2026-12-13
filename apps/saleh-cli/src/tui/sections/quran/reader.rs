@@ -57,6 +57,20 @@ impl TextMode {
         }
     }
 
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Both => "arabic-translation",
+            Self::Arabic => "arabic",
+            Self::Translation => "translation",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        [Self::Both, Self::Arabic, Self::Translation]
+            .into_iter()
+            .find(|mode| mode.id() == id)
+    }
+
     pub fn message(self) -> &'static str {
         match self {
             Self::Both => "text-mode-both",

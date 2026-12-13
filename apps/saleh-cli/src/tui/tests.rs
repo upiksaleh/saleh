@@ -903,7 +903,7 @@ fn opens_palette_results_and_runs_localized_commands() {
 }
 
 #[test]
-fn previews_a_theme_restores_it_on_escape_and_applies_it_for_the_session() {
+fn previews_a_theme_restores_it_on_escape_and_keeps_the_choice_after_reopening() {
     let temp = tempdir().unwrap();
     let profile = temp.path().join("profile");
     let mut app = App::new(profile.clone(), Language::Id, true).unwrap();
@@ -940,7 +940,11 @@ fn previews_a_theme_restores_it_on_escape_and_applies_it_for_the_session() {
         assert_eq!(app.styles(cap).base.bg, expected);
         draw_screen(&mut terminal, &mut app, &layout);
     }
-    assert!(!profile.exists());
+    let chosen = app.styles(cap).base.bg;
+    let settings = std::fs::read_to_string(profile.join("settings.toml")).unwrap();
+    assert!(settings.contains("theme = \"saleh-day\""), "{settings}");
+    let reopened = App::new(profile, Language::Id, true).unwrap();
+    assert_eq!(reopened.styles(cap).base.bg, chosen);
 }
 
 #[test]

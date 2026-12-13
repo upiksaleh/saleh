@@ -1,6 +1,6 @@
 use super::{Kind, Theme, Token, tokens::palette};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::tui) enum Builtin {
     Night,
     Day,

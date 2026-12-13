@@ -6,6 +6,7 @@ mod menus;
 mod palette;
 mod playback;
 mod reading;
+mod settings;
 mod terminal;
 
 use std::path::PathBuf;
@@ -23,12 +24,13 @@ use super::commands::{CommandContext, Keymap};
 use super::hit::{Focus, FrameMap, Layer, Pointer};
 use super::messages::{Language, Messages};
 use super::player::PlayerView;
+use super::preferences::{PreferenceFile, Preferences};
 use super::sections::{
     Page,
     listen::Browser,
     quran::{Home, Resume, TextMode},
 };
-use super::theme::Theme;
+use super::theme::{Builtin, Theme};
 use super::ui::{dialog::Dialog, menu::Menu, toast::Toast};
 
 use listen::BackgroundDownload;
@@ -70,6 +72,11 @@ pub(super) struct App {
     starting: Option<Browser>,
     messages: Messages,
     keymap: Keymap,
+    /// Why `keys.toml` could not be used, shown on the settings page.
+    keymap_problem: Option<String>,
+    preference_file: PreferenceFile,
+    /// The choices saved in the profile; changing one rewrites the file.
+    preferences: Preferences,
     theme: Theme,
     /// Draws plain ASCII symbols in place of the Unicode icons.
     pub(super) ascii_icons: bool,
@@ -98,9 +105,13 @@ impl App {
         let bookmarks = Bookmarks::new(&profile);
         let library = Library::new(profile.clone());
         let home = Home::load(&library, &profile)?;
-        let (keymap, warning) = Keymap::load(&profile);
-        if let Some(warning) = warning {
+        let (keymap, keymap_problem) = Keymap::load(&profile);
+        if let Some(warning) = &keymap_problem {
             eprintln!("{warning}");
+        }
+        let (preference_file, preferences) = PreferenceFile::load(&profile);
+        if let Some(problem) = preference_file.problem() {
+            eprintln!("{problem}. Using default settings.");
         }
         let last_playback = AudioLibrary::last_playback(&profile).unwrap_or_default();
         let last_position = last_position(&profile, last_playback.as_ref());
@@ -117,8 +128,11 @@ impl App {
             starting: None,
             messages: Messages::new(language),
             keymap,
-            theme: Theme::default(),
-            ascii_icons: false,
+            keymap_problem,
+            theme: preferences
+                .theme
+                .map_or_else(Theme::default, Builtin::theme),
+            ascii_icons: preferences.ascii_icons.unwrap_or(false),
             toast: None,
             playback: None,
             last_playback,
@@ -127,8 +141,10 @@ impl App {
             last_reading: None,
             pending_read: None,
             saved_read: None,
-            text_mode: TextMode::default(),
-            navigator: true,
+            text_mode: preferences.text_mode.unwrap_or_default(),
+            navigator: preferences.navigator.unwrap_or(true),
+            preference_file,
+            preferences,
             #[cfg(test)]
             test_recitation: None,
             session: 0,

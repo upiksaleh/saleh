@@ -186,6 +186,14 @@ commands! {
     AsciiIcons: "view.ascii-icons", "command-ascii-icons", Appearance, 0;
     |_| true; &[]; Control(effect!(app => app.toggle_ascii_icons())),
 
+    Settings: "view.settings", "settings", Saleh, 0;
+    |context| context.page() && !context.busy();
+    &[control(Char(','))];
+    Command(effect!(app => app.show_settings())),
+
+    Language: "view.language", "command-language", Appearance, 0;
+    |_| true; &[]; Control(effect!(app => app.toggle_language())),
+
     Menu: "app.menu", "menu", Saleh, 0;
     |context| context.page() && !context.busy(); &[plain(F(10))];
     Command(effect!(app => app.show_menu_bar())),

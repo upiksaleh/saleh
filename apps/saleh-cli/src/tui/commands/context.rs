@@ -1,5 +1,5 @@
 use crate::tui::hit::Focus;
-use crate::tui::sections::Page;
+use crate::tui::sections::{Page, settings_page::SettingId};
 use crate::tui::ui::dialog::Dialog;
 
 use super::registry::{COMMANDS, Command, CommandId};
@@ -33,6 +33,9 @@ pub(super) enum Screen {
     Listen(ListenContext),
     Saved {
         selected: bool,
+    },
+    Settings {
+        changeable: bool,
     },
 }
 
@@ -89,6 +92,11 @@ impl CommandContext {
             Page::Bookmarks(saved) => Screen::Saved {
                 selected: saved.selected().is_some(),
             },
+            Page::Settings(settings) => Screen::Settings {
+                changeable: settings
+                    .selected_setting()
+                    .is_some_and(SettingId::changeable),
+            },
         };
         let overlay = dialog.map(|dialog| match dialog {
             Dialog::Editions(editions) => Overlay::Editions {
@@ -131,6 +139,7 @@ impl CommandContext {
                 Screen::Listen(listen) => {
                     listen.selected && !listen.busy && !matches!(listen.panel, ListenPanel::Search)
                 }
+                Screen::Settings { .. } => false,
             };
         COMMANDS
             .iter()
@@ -160,6 +169,9 @@ impl CommandContext {
                 },
                 Screen::Reader { free: selected },
                 Screen::Saved { selected },
+                Screen::Settings {
+                    changeable: selected,
+                },
             ]);
             for panel in [
                 ListenPanel::Local,
@@ -317,6 +329,7 @@ impl CommandContext {
             None => match self.screen {
                 Screen::Library { selected, .. } | Screen::Saved { selected } => selected,
                 Screen::Listen(listen) => !listen.busy && listen.selected,
+                Screen::Settings { changeable } => changeable,
                 Screen::Reader { .. } => false,
             },
         }
@@ -458,7 +471,7 @@ impl CommandContext {
             | (Some(Overlay::Palette { selected: true }), Some(Focus::Input))
             | (Some(Overlay::Text { .. }), Some(Focus::Text)) => true,
             (None, Some(Focus::List | Focus::Text)) => match self.screen {
-                Screen::Reader { .. } => true,
+                Screen::Reader { .. } | Screen::Settings { .. } => true,
                 Screen::Library { selected, .. } | Screen::Saved { selected } => selected,
                 Screen::Listen(listen) => {
                     !listen.busy && listen.selected && !matches!(listen.panel, ListenPanel::Search)

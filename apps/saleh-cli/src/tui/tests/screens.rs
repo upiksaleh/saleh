@@ -3,6 +3,8 @@ use std::path::Path;
 
 use ratatui::style::Color;
 
+use crossterm::event::{KeyEvent, KeyModifiers};
+
 use super::{
     App, ColorLevel, KeyCode, Language, Library, Terminal, TestBackend, Theme, VerseLayout,
     buffer_text, draw_screen, draw_with_styles, fixtures, press, screen, tempdir,
@@ -205,4 +207,106 @@ fn renders_every_screen_at_each_size_in_the_reference_themes() {
     let mut app = App::new(temp.path().to_owned(), Language::En, true).unwrap();
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
     draw_screen(&mut terminal, &mut app, &layout);
+}
+
+#[test]
+fn settings_page_groups_every_setting_and_keeps_changes_after_reopening() {
+    let temp = tempdir().unwrap();
+    recording_profile(temp.path());
+    let layout = VerseLayout::new(false);
+    let settings = KeyEvent::new(KeyCode::Char(','), KeyModifiers::CONTROL);
+    for (width, height) in SIZES {
+        let mut app = App::new(temp.path().to_owned(), Language::Id, true).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        screen(&mut terminal, &mut app, &layout);
+        app.on_key(settings);
+        let output = screen(&mut terminal, &mut app, &layout);
+        assert!(
+            output.contains("Pengaturan") && output.contains("Tema"),
+            "{output}"
+        );
+        if height >= 24 {
+            for group in ["Tampilan", "Bahasa", "Baca"] {
+                assert!(output.contains(group), "{width}x{height}\n{output}");
+            }
+        }
+        if width >= 80 {
+            assert!(
+                output.contains("Saleh Malam") && output.contains("Ubah"),
+                "{output}"
+            );
+        }
+        let profile = temp.path().display().to_string();
+        insta::assert_snapshot!(
+            format!("settings_{width}x{height}"),
+            output.replace(&profile, "/profile")
+        );
+    }
+
+    let mut app = App::new(temp.path().to_owned(), Language::Id, true).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
+    screen(&mut terminal, &mut app, &layout);
+    app.on_key(settings);
+    screen(&mut terminal, &mut app, &layout);
+    // Down skips the group headings; Enter changes the selected setting.
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    let output = screen(&mut terminal, &mut app, &layout);
+    assert!(
+        output.contains("Interface language") && output.contains("English"),
+        "{output}"
+    );
+    press(&mut app, KeyCode::End);
+    let output = screen(&mut terminal, &mut app, &layout);
+    assert!(output.contains("settings.toml"), "{output}");
+    press(&mut app, KeyCode::Home);
+    press(&mut app, KeyCode::Enter);
+    for ch in "mushaf".chars() {
+        press(&mut app, KeyCode::Char(ch));
+    }
+    press(&mut app, KeyCode::Enter);
+    let output = screen(&mut terminal, &mut app, &layout);
+    assert!(output.contains("Mushaf"), "{output}");
+
+    let saved = std::fs::read_to_string(temp.path().join("settings.toml")).unwrap();
+    for line in [
+        "theme = \"mushaf\"",
+        "language = \"en\"",
+        "navigator = false",
+        "ascii_icons = true",
+    ] {
+        assert!(saved.contains(line), "{saved}");
+    }
+    let mut reopened = App::new(temp.path().to_owned(), Language::En, true).unwrap();
+    assert!(reopened.ascii_icons);
+    reopened.on_key(settings);
+    let output = screen(&mut terminal, &mut reopened, &layout);
+    assert!(
+        output.contains("Mushaf") && output.contains("Off"),
+        "{output}"
+    );
+}
+
+#[test]
+fn a_settings_file_that_cannot_be_read_is_reported_and_left_as_written() {
+    let temp = tempdir().unwrap();
+    recording_profile(temp.path());
+    let path = temp.path().join("settings.toml");
+    std::fs::write(&path, "theme = 3\n").unwrap();
+    let layout = VerseLayout::new(false);
+    let mut app = App::new(temp.path().to_owned(), Language::En, true).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
+    screen(&mut terminal, &mut app, &layout);
+    app.next_theme();
+    let output = screen(&mut terminal, &mut app, &layout);
+    assert!(output.contains("Settings not saved"), "{output}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "theme = 3\n");
+    app.on_key(KeyEvent::new(KeyCode::Char(','), KeyModifiers::CONTROL));
+    press(&mut app, KeyCode::End);
+    let output = screen(&mut terminal, &mut app, &layout);
+    assert!(output.contains("theme"), "{output}");
 }

@@ -1,0 +1,22 @@
+---
+source: apps/saleh-cli/src/tui/tests/screens.rs
+expression: "output.replace(&profile, \"/profile\")"
+---
+ ◆ Saleh ≡ Quran  › Pengaturan     Luring ⌕ ? 
+ > Pengaturan                                 
+                                              
+ Tampilan                                   ┃ 
+ ▌  Tema                         Saleh Malam┃ 
+    Ikon ASCII                          Mati┃ 
+    Navigator ayat                     Aktif┃ 
+ Bahasa                                     ┃ 
+    Bahasa antarmuka               Indonesia┃ 
+ Baca                                       ┃ 
+    Edisi Arab         Synthetic Example · 1┃ 
+    Terjemahan            Translation A · ID┃ 
+    Tampilan teks bawaan  Arab dan terjemah…  
+ Dengar                                       
+    Qari                           Tidak ada  
+ Tombol                                       
+ ○ Tidak ada tilawah   c Lanjutkan            
+ Enter buka pilihan                 ? bantuan

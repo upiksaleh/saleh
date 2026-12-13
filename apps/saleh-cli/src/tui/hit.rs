@@ -4,6 +4,7 @@ use ratatui::layout::{Position, Rect};
 use saleh_reader::SurahId;
 
 use super::commands::{Category, CommandId};
+use super::sections::settings_page::SettingId;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Focus {
@@ -24,6 +25,7 @@ pub(super) enum RowId {
     Reciter(String),
     Set(String),
     Palette(usize),
+    Setting(SettingId),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

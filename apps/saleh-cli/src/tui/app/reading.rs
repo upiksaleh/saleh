@@ -41,15 +41,19 @@ impl App {
         }
     }
 
+    /// Changes the open reader's text view, or the default when no reader is open.
     pub(in crate::tui) fn cycle_text_mode(&mut self) {
-        let Page::Reading(reading) = self.page_mut() else {
-            return;
+        let mode = self.text_mode.next();
+        let mode = if let Page::Reading(reading) = self.page_mut() {
+            reading.mode = reading.mode.next();
+            reading.mode
+        } else {
+            mode
         };
-        reading.mode = reading.mode.next();
-        let mode = reading.mode;
         self.text_mode = mode;
         self.invalidate_frame();
         self.notify(self.messages.text(mode.message()).into_owned());
+        self.remember(|preferences| preferences.text_mode = Some(mode));
     }
 
     pub(in crate::tui) fn toggle_navigator(&mut self) {
@@ -59,6 +63,7 @@ impl App {
             reading.navigator = navigator;
         }
         self.invalidate_frame();
+        self.remember(|preferences| preferences.navigator = Some(navigator));
     }
 
     pub(in crate::tui) fn change_surah(&mut self, forward: bool) -> StoreResult<()> {

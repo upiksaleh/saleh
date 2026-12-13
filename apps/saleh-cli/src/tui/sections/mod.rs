@@ -2,6 +2,7 @@ pub(super) mod listen;
 pub(super) mod quran;
 pub(super) mod saved;
 pub(super) mod settings;
+pub(super) mod settings_page;
 
 use crossterm::event::KeyCode;
 use ratatui::layout::Rect;
@@ -14,6 +15,7 @@ use super::ui::Ui;
 use listen::Browser;
 use quran::{Home, Reading};
 use saved::Saved;
+use settings_page::SettingsPage;
 
 /// The active page supplies its content and handles input within the shell.
 pub(super) trait Section {
@@ -38,6 +40,7 @@ pub(super) enum Page {
     Reading(Box<Reading>),
     Listen(Browser),
     Bookmarks(Saved),
+    Settings(SettingsPage),
 }
 
 impl Page {
@@ -47,6 +50,7 @@ impl Page {
             Self::Reading(reading) => reading.as_ref(),
             Self::Listen(browser) => browser,
             Self::Bookmarks(saved) => saved,
+            Self::Settings(settings) => settings,
         }
     }
 
@@ -56,6 +60,7 @@ impl Page {
             Self::Reading(reading) => reading.as_mut(),
             Self::Listen(browser) => browser,
             Self::Bookmarks(saved) => saved,
+            Self::Settings(settings) => settings,
         }
     }
 
@@ -67,6 +72,7 @@ impl Page {
             Self::Bookmarks(saved) => saved
                 .selected()
                 .map(|(name, _)| RowId::Bookmark(name.clone())),
+            Self::Settings(settings) => settings.selected_setting().map(RowId::Setting),
         }
     }
 

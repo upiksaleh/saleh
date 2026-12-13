@@ -138,6 +138,11 @@ impl App {
                 }
             }
             Page::Listen(_) => self.browser_action(CommandId::OpenSelection)?,
+            Page::Settings(settings) => {
+                if let Some(id) = settings.selected_setting() {
+                    self.change_setting(id)?;
+                }
+            }
             Page::Reading(_) => (),
         }
         Ok(Effect::None)
@@ -205,6 +210,7 @@ impl App {
         }
         self.refresh_home()?;
         self.close_dialog();
+        self.refresh_settings();
         Ok(())
     }
 
@@ -283,6 +289,8 @@ impl App {
         };
         self.notify(self.messages.text(key).into_owned());
         self.invalidate_frame();
+        let ascii = self.ascii_icons;
+        self.remember(|preferences| preferences.ascii_icons = Some(ascii));
     }
 
     pub(in crate::tui) fn next_theme(&mut self) {
@@ -297,6 +305,7 @@ impl App {
             .messages
             .format("toast-theme", &[("name", builtin.name())]);
         self.notify(text.into_owned());
+        self.remember(|preferences| preferences.theme = Some(builtin));
     }
 
     pub(in crate::tui) fn time_dialog(&mut self) {

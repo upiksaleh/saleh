@@ -37,9 +37,13 @@ To change shortcuts, create `keys.toml` in the profile directory reported by `sa
 
 Use characters or named keys such as `Space`, `Esc`, `Enter`, `Tab`, `PgUp`, `PgDn`, and `F1`, with modifiers such as `Ctrl+`, `Alt+`, and `Shift+`. If two commands use the same shortcut in an active context, Saleh reports both command IDs and starts with the defaults.
 
+### Settings
+
+Press **Ctrl+,** or search for Settings in the command palette to change the theme, ASCII icons, the ayah navigator, the interface language, editions, and the default text view. Saleh saves these choices in `settings.toml` in the profile directory and uses them the next time it opens. The `--lang` and `--theme` flags override the saved choice for one session.
+
 ### Themes
 
-Saleh Malam (`saleh-night`) is the default. Run `saleh --theme mushaf` to try Mushaf, or choose `saleh-day`, `high-contrast`, `terminal`, or `monochrome`. Saleh adapts to the terminal's color support. Set `NO_COLOR=1` to use monochrome with any theme.
+Saleh Malam (`saleh-night`) is the default. Choose a theme with **Ctrl+T** or on the settings page, or run `saleh --theme mushaf` to try Mushaf for one session, or choose `saleh-day`, `high-contrast`, `terminal`, or `monochrome`. Saleh adapts to the terminal's color support. Set `NO_COLOR=1` to use monochrome with any theme.
 
 Pass a TOML file to `saleh --theme ./my-theme.toml`. Missing colors come from the theme named in `extends`, which can be a built-in or another TOML file in the same directory. Without `extends`, the file inherits Saleh Malam. `ansi256` is optional and defaults to the closest xterm palette color. Saleh accepts Quranify color names such as `"bg.app"` and `"text.secondary"`. If a file is invalid, Saleh reports the location and uses its default theme.
 

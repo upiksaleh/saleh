@@ -8,20 +8,20 @@ expression: text
                   │  q Ctrl+C     Quit                      ┃· 7 ayahs          
   ▌  1  Al-Fatihah│  Ctrl+P       Quick open                ┃ ● 1 bookmark      
                   │  : F1         Commands                  ┃                   
-                  │  F10          Menu                      ┃Actions a]         
+                  │  Ctrl+,       Settings                  ┃Actions a]         
+                  │  F10          Menu                      ┃                   
                   │  View                                   ┃                   
-                  │  1 Alt+1      Library                   ┃                   
-                  │  2 Alt+2      Listen                    ┃      1 ﻲٌّﺒِﻳﺮِﺠْﺗَ ﺺٌّﻧَ  
-                  │  3 Alt+3 b    Bookmarks                 ┃                   
-                  │  Enter        Open selection            ┃                   
-                  │  Tab          Focus next control        │                   
-                  │  Shift+Tab    Focus previous control    │ Example · 1       
-                  │  ↑ k          Up                        │on A · ID          
+                  │  1 Alt+1      Library                   ┃      1 ﻲٌّﺒِﻳﺮِﺠْﺗَ ﺺٌّﻧَ  
+                  │  2 Alt+2      Listen                    ┃                   
+                  │  3 Alt+3 b    Bookmarks                 │                   
+                  │  Enter        Open selection            │                   
+                  │  Tab          Focus next control        │ Example · 1       
+                  │  Shift+Tab    Focus previous control    │on A · ID          
+                  │  ↑ k          Up                        │                   
                   │  ↓ j          Down                      │                   
                   │  PgUp         Move up one page          │                   
                   │  PgDn         Move down one page        │                   
                   │  Home         Move to beginning         │                   
-                  │  End          Move to end               │                   
                   └─────────────────────────────────────────┘                   
                                       │                                         
   ○ No recitation                                                               
