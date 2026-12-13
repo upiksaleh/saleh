@@ -10,7 +10,7 @@ use saleh_catalog::fetch::Fetcher;
 use saleh_catalog::sign::{generate_keypair, sign_root};
 
 use super::store::{Kind, Record};
-use super::{Catalogs, OTHER_FRESH_SECONDS};
+use super::{Builtin, Catalogs, OTHER_FRESH_SECONDS};
 
 type Routes = Arc<Mutex<HashMap<String, (u16, Vec<u8>)>>>;
 
@@ -91,7 +91,7 @@ impl Server {
 }
 
 fn catalogs(profile: &Path, fetcher: Fetcher) -> Catalogs {
-    Catalogs::open(profile, profile.join("cache"), fetcher).unwrap()
+    Catalogs::open(profile, profile.join("cache"), fetcher, None).unwrap()
 }
 
 #[test]
@@ -248,4 +248,83 @@ fn understands_github_shorthand_urls_and_paths() {
     let (kind, paths) = super::locate(fixtures().to_str().unwrap()).unwrap();
     assert_eq!(kind, Kind::File);
     assert!(paths[0].ends_with("catalog.json"));
+}
+
+#[test]
+fn starts_every_profile_with_the_signed_builtin_catalog() {
+    let server = Server::start();
+    let root = std::fs::read(fixtures().join("catalog.json")).unwrap();
+    let (public, secret) = generate_keypair("").unwrap();
+    let (other_public, _) = generate_keypair("").unwrap();
+    server.serve("/b/catalog.json", 200, root.clone());
+    server.serve(
+        "/b/catalog.json.minisig",
+        200,
+        sign_root(&root, &secret, "").unwrap().into_bytes(),
+    );
+    server.serve(
+        "/b/mp3quran/id.json",
+        200,
+        std::fs::read(fixtures().join("mp3quran/id.json")).unwrap(),
+    );
+    let builtin = |key: &str| Builtin {
+        id: "saleh-sample".into(),
+        key: saleh_catalog::PublicKey::decode(key)
+            .unwrap()
+            .base64()
+            .to_owned(),
+        locations: vec![format!("{}/b/catalog.json", server.base)],
+    };
+    let profile = tempfile::tempdir().unwrap();
+    let open = |key: &str| {
+        Catalogs::open(
+            profile.path(),
+            profile.path().join("cache"),
+            Fetcher::new().allow_loopback_http(),
+            Some(builtin(key)),
+        )
+        .unwrap()
+    };
+
+    let catalogs = open(&public);
+    let listed = catalogs.store.list().unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].kind, Kind::Builtin);
+    let opened = catalogs.open_catalog("saleh-sample", false, NOW).unwrap();
+    assert_eq!(opened.loaded.trust, Trust::Builtin);
+    assert!(catalogs.remove("saleh-sample").is_err());
+
+    let changed = open(&other_public);
+    let error = changed
+        .open_catalog("saleh-sample", true, NOW)
+        .err()
+        .expect("a root signed by another key must not load");
+    assert!(error.to_string().contains("key"), "{error}");
+}
+
+#[test]
+fn leaves_a_user_catalog_with_the_builtin_id_alone() {
+    let profile = tempfile::tempdir().unwrap();
+    let plain = catalogs(profile.path(), Fetcher::offline());
+    let preview = plain
+        .preview(fixtures().to_str().unwrap(), None, NOW)
+        .unwrap();
+    plain.add(&preview).unwrap();
+    let (public, _) = generate_keypair("").unwrap();
+    let with_builtin = Catalogs::open(
+        profile.path(),
+        profile.path().join("cache"),
+        Fetcher::offline(),
+        Some(Builtin {
+            id: "saleh-sample".into(),
+            key: saleh_catalog::PublicKey::decode(&public)
+                .unwrap()
+                .base64()
+                .to_owned(),
+            locations: vec!["https://example.org/catalog.json".into()],
+        }),
+    )
+    .unwrap();
+    let record = with_builtin.store.get("saleh-sample").unwrap().unwrap();
+    assert_eq!(record.kind, Kind::File);
 }

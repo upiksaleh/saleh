@@ -379,7 +379,14 @@ pub fn build(source: &mut dyn Source, options: &Options) -> Result<Output, Strin
 }
 
 /// Write the catalog to `directory` and check it as Saleh would load it.
+/// A signature left from the previous root is removed: sign the new root.
 pub fn write(output: &Output, directory: &Path, now: i64) -> Result<(), String> {
+    let signature = directory.join("catalog.json.minisig");
+    match fs::remove_file(&signature) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("{}: {e}", signature.display())),
+    }
     let shard_path = directory.join(SHARD);
     let parent = shard_path.parent().expect("shard directory");
     fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;

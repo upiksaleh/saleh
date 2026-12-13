@@ -19,6 +19,31 @@ pub(crate) const OTHER_FRESH_SECONDS: i64 = 24 * 60 * 60;
 
 /// The public key of the built-in catalog. Set once the catalog is published.
 pub(crate) const BUILTIN_KEY: Option<&str> = None;
+pub(crate) const BUILTIN_ID: &str = "saleh";
+/// Where the built-in catalog is published, tried in order.
+pub(crate) const BUILTIN_LOCATIONS: [&str; 3] = [
+    "https://upiksaleh.github.io/saleh-catalog/catalog.json",
+    "https://cdn.jsdelivr.net/gh/upiksaleh/saleh-catalog@main/catalog.json",
+    "https://raw.githubusercontent.com/upiksaleh/saleh-catalog/main/catalog.json",
+];
+
+/// The catalog every profile starts with: its pinned key and locations.
+#[derive(Clone)]
+pub(crate) struct Builtin {
+    pub(crate) id: String,
+    pub(crate) key: String,
+    pub(crate) locations: Vec<String>,
+}
+
+impl Builtin {
+    pub(crate) fn published() -> Option<Self> {
+        BUILTIN_KEY.map(|key| Self {
+            id: BUILTIN_ID.into(),
+            key: key.into(),
+            locations: BUILTIN_LOCATIONS.iter().map(|l| (*l).to_owned()).collect(),
+        })
+    }
+}
 
 pub(crate) fn now() -> i64 {
     SystemTime::now()
@@ -49,6 +74,7 @@ pub(crate) struct Catalogs {
     pub(crate) store: Store,
     cache: Cache,
     fetcher: Fetcher,
+    builtin: Option<Builtin>,
 }
 
 impl Catalogs {
@@ -58,15 +84,68 @@ impl Catalogs {
         } else {
             Fetcher::new()
         };
-        Self::open(&data_directory()?, cache_directory()?, fetcher)
+        Self::open(
+            &data_directory()?,
+            cache_directory()?,
+            fetcher,
+            Builtin::published(),
+        )
     }
 
-    pub(crate) fn open(profile: &Path, cache: PathBuf, fetcher: Fetcher) -> StoreResult<Self> {
-        Ok(Self {
+    pub(crate) fn open(
+        profile: &Path,
+        cache: PathBuf,
+        fetcher: Fetcher,
+        builtin: Option<Builtin>,
+    ) -> StoreResult<Self> {
+        let catalogs = Self {
             store: Store::open(profile)?,
             cache: Cache::new(cache),
             fetcher,
-        })
+            builtin,
+        };
+        catalogs.register_builtin()?;
+        Ok(catalogs)
+    }
+
+    /// Add the built-in catalog to the profile, or update its key and
+    /// locations after an upgrade. A catalog the user added with the same ID
+    /// is left alone.
+    fn register_builtin(&self) -> StoreResult<()> {
+        let Some(builtin) = &self.builtin else {
+            return Ok(());
+        };
+        let existing = self.store.get(&builtin.id)?;
+        let record = match existing {
+            Some(r) if r.kind != Kind::Builtin => return Ok(()),
+            Some(r)
+                if r.public_key.as_deref() == Some(builtin.key.as_str())
+                    && r.locations == builtin.locations =>
+            {
+                return Ok(());
+            }
+            Some(r) => Record {
+                public_key: Some(builtin.key.clone()),
+                locations: builtin.locations.clone(),
+                ..r
+            },
+            None => Record {
+                id: builtin.id.clone(),
+                source: "built in".into(),
+                kind: Kind::Builtin,
+                locations: builtin.locations.clone(),
+                title: "Saleh catalog".into(),
+                trust: Trust::Builtin,
+                public_key: Some(builtin.key.clone()),
+                sequence: 0,
+                etag: None,
+                cached_url: None,
+                added_at: now(),
+                fetched_at: None,
+            },
+        };
+        self.store.put(&record)?;
+        Ok(())
     }
 
     pub(crate) fn is_offline(&self) -> bool {
@@ -154,6 +233,9 @@ impl Catalogs {
 
     pub(crate) fn remove(&self, id: &str) -> StoreResult<bool> {
         if let Some(record) = self.store.get(id)? {
+            if record.kind == Kind::Builtin {
+                return Err(format!("{id} is the built-in catalog and cannot be removed").into());
+            }
             for url in record.cached_url.iter().chain(&record.locations) {
                 if record.kind != Kind::File {
                     self.cache.remove(url)?;
@@ -213,7 +295,14 @@ impl Catalogs {
             .get(id)?
             .ok_or_else(|| format!("no catalog {id}; see saleh catalog list"))?;
         let key = match (record.kind, &record.public_key) {
-            (Kind::Builtin, _) => BUILTIN_KEY.map(PublicKey::decode).transpose()?,
+            (Kind::Builtin, _) => match &self.builtin {
+                Some(builtin) => Some(PublicKey::decode(&builtin.key)?),
+                None => {
+                    return Err(
+                        format!("the built-in catalog {id} has no key in this version").into(),
+                    );
+                }
+            },
             (_, Some(key)) => Some(PublicKey::decode(key)?),
             (_, None) => None,
         };

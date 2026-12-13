@@ -75,6 +75,16 @@ fn writes_a_catalog_that_saleh_loads() {
 }
 
 #[test]
+fn removes_the_signature_of_the_previous_root() {
+    let output = generate(NOW, None);
+    let temp = tempdir().unwrap();
+    let signature = temp.path().join("catalog.json.minisig");
+    fs::write(&signature, "untrusted comment: old\nRUQ=\n").unwrap();
+    write(&output, temp.path(), NOW).unwrap();
+    assert!(!signature.exists());
+}
+
+#[test]
 fn is_deterministic() {
     let a = generate(NOW, None);
     let b = generate(NOW, None);
